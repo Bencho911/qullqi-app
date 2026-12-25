@@ -101,6 +101,23 @@ void main() {
       expect(flow.spoken, 'Sin gastos en octubre.');
     });
 
+    test('en una tarjeta no entra plata: dice cuántos gastos', () {
+      PeriodFlow visa(DateTime? month) => PeriodFlow.of(
+        all.where((t) => t.accountId == 'visa'),
+        TransactionFilter(month: month),
+        now,
+      );
+      expect(visa(null).cardCaption, 'Hasta hoy, en 3 gastos.');
+      expect(
+        visa(DateTime(2026, 9)).cardCaption,
+        'En todo el mes, en un gasto.',
+      );
+      expect(
+        visa(DateTime(2026, 2)).cardCaption,
+        'En todo el mes no gastaste con ella.',
+      );
+    });
+
     test('la cifra no cambia al buscar', () {
       const searching = TransactionFilter(query: 'rappi');
       expect(PeriodFlow.of(all, searching, now).totals.expense, 511900);

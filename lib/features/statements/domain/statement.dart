@@ -329,7 +329,7 @@ List<StatementLine> parseCsvStatement(String text) {
   throw const StatementException(StatementProblem.noMovements);
 }
 
-/// "COMPRA EN  EXITO CALLE 80" → "Compra en Exito Calle 80".
+/// "COMPRA EN  EXITO CALLE 80" queda "Compra en Exito Calle 80".
 String tidyDescription(String raw) {
   final s = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (s != s.toUpperCase()) return s;

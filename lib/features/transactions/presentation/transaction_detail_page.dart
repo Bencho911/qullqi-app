@@ -421,7 +421,7 @@ class _AccountRow extends StatelessWidget {
     }
     return RowTile(
       leading: AccountBadge(a),
-      title: '$verb ${a.shortName}',
+      title: keepEnding('$verb ${a.shortName}'),
       subtitle: a.secondaryLine,
       semanticLabel: sayEnding('$verb ${a.shortName}. ${a.secondaryLine}'),
       onTap: () => context.push(Routes.account(a.id)),

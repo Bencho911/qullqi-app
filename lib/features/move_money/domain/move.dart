@@ -81,9 +81,9 @@ String moveProblemMessage(
   MoveProblem.sameAccount => 'Elige dos cuentas distintas.',
   MoveProblem.sourceIsCard =>
     'Desde una tarjeta de crédito no se puede mover plata.',
+  // Corto: debajo va el botón para reconectarla.
   MoveProblem.sourceDisconnected =>
-    'Venció el permiso de ${from?.institution ?? 'esa cuenta'}. Reconéctala '
-        'para mover plata desde ahí.',
+    'Venció el permiso de ${from?.institution ?? 'esa cuenta'}.',
   MoveProblem.sourceManual =>
     'A ${from?.shortName ?? 'esa cuenta'} la llevas a mano: desde ahí no se '
         'puede mover plata. Elige otra.',

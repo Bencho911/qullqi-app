@@ -83,7 +83,7 @@ class ListNothing extends StatelessWidget {
           : 'Nada coincide con “$query”',
       message: more == 0
           ? 'Quita un filtro o busca otra palabra.'
-          : 'En $name no hay. En otras fechas hay $more.',
+          : 'En $name no hay. Hay $more en otras fechas.',
       actionLabel: more == 0 ? 'Quitar filtros' : 'Buscar en todas las fechas',
       onAction: () =>
           onFilter(more == 0 ? f.cleared : f.copyWith(range: DateRange.all)),

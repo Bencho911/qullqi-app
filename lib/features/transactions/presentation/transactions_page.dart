@@ -110,7 +110,8 @@ class _Tools extends ConsumerWidget {
       children: [
         PeriodGround(flow: view.flow),
         TransactionsSearch(
-          hint: 'Comercio o cuenta',
+          // Con letra grande, la pista completa se corta.
+          hint: isLargeText(context) ? 'Buscar' : 'Comercio o cuenta',
           value: f.query,
           onChanged: (q) => onFilter(f.copyWith(query: q)),
           trailing: CircleButton(

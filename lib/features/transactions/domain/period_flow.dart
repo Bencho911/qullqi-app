@@ -25,7 +25,7 @@ class PeriodFlow {
     required this.range,
     required this.now,
     required this.totals,
-    required this.purchases,
+    required this.expenses,
     required this.bars,
     required this.today,
   });
@@ -71,7 +71,7 @@ class PeriodFlow {
       range: filter.range,
       now: now,
       totals: FlowTotals.of(inside),
-      purchases: inside.where((t) => t.kind == TransactionKind.expense).length,
+      expenses: inside.where((t) => t.kind == TransactionKind.expense).length,
       bars: [for (final d in dates) FlowBar(d, spent[d] ?? 0)],
       today: today < 0 ? null : today,
     );
@@ -82,7 +82,7 @@ class PeriodFlow {
   final FlowTotals totals;
 
   /// Cuántos gastos hubo.
-  final int purchases;
+  final int expenses;
 
   /// Una por día (o por mes), en orden.
   final List<FlowBar> bars;
@@ -118,14 +118,15 @@ class PeriodFlow {
         : 'Hasta hoy entraron $income.';
   }
 
-  /// Lo mismo para una tarjeta: ahí no entra plata, se compra.
+  /// Lo mismo para una tarjeta: ahí no entra plata, solo se gasta.
   String get cardCaption {
+    if (expenses == 0) {
+      return today == null
+          ? 'En todo el mes no gastaste con ella.'
+          : 'Hasta hoy no has gastado con ella.';
+    }
     final until = today == null ? 'En todo el mes' : 'Hasta hoy';
-    return switch (purchases) {
-      0 => '$until no has comprado con ella.',
-      1 => '$until, en una compra.',
-      final n => '$until, en $n compras.',
-    };
+    return '$until, en ${expenses == 1 ? 'un gasto' : '$expenses gastos'}.';
   }
 
   /// El dibujo dicho en una frase, para el lector de pantalla.

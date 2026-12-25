@@ -8,7 +8,9 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
@@ -180,7 +182,7 @@ void main() {
       await openTransactions(tester);
       await search(tester, 'arriendo');
       expect(
-        find.text('En octubre no hay. En otras fechas hay 1.'),
+        find.text('En octubre no hay. Hay 1 en otras fechas.'),
         findsOneWidget,
       );
       await tapText(tester, 'Buscar en todas las fechas');
@@ -368,6 +370,31 @@ void main() {
       expect(find.text('Gastaste en octubre'), findsOneWidget);
     });
 
+    testWidgets('en una tarjeta cuenta los gastos, no lo que entró', (
+      tester,
+    ) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.accountTransactions('visa'));
+      expect(find.text('Hasta hoy, en 3 gastos.'), findsOneWidget);
+      expect(find.byTooltip('Cómo lo calculamos'), findsNothing);
+    });
+
+    testWidgets('sin movimientos, el gasto se anota con esa cuenta', (
+      tester,
+    ) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.accountTransactions('nu'));
+      expect(
+        find.text('Aún no hay movimientos en Tarjeta Mastercard ••\u00A08812'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Registrar gasto');
+      expect(find.text('Tarjeta Mastercard •• 8812'), findsOneWidget);
+      // Venir con la cuenta puesta no cuenta como algo escrito.
+      await closeTask(tester);
+      expect(find.text('¿Descartar este gasto?'), findsNothing);
+    });
+
     testWidgets('si la cuenta ya no está, hay salida', (tester) async {
       final container = await openTransactions(tester);
       await open(tester, container, Routes.accountTransactions('otra'));
@@ -492,6 +519,73 @@ void main() {
       expect((rule.keyword, rule.categoryId), ('Éxito Chapinero', 'salud'));
       await tapText(tester, 'Deshacer');
       expect(container.read(categoryRulesProvider), isEmpty);
+    });
+
+    testWidgets('sin comercio no ofrece reglas de ese comercio', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        overrides: [
+          using(
+            FakeTransactions(
+              items: [
+                Transaction(
+                  id: 'm1',
+                  title: 'Gasto en efectivo',
+                  amount: 8000,
+                  kind: TransactionKind.expense,
+                  accountId: 'nequi',
+                  categoryId: 'otros',
+                  ownership: Ownership.personal,
+                  date: testNow,
+                  source: TransactionSource.manual,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      await open(tester, container, Routes.transaction('m1'));
+      expect(find.text('Crear una regla con este comercio'), findsNothing);
+      await tapText(tester, 'Categoría');
+      expect(find.text('Usar siempre para este comercio'), findsNothing);
+      await tapText(tester, 'Mercado');
+    });
+
+    testWidgets('un registro propio se elimina y se puede deshacer', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      int nequi() => container
+          .read(accountsProvider)
+          .requireValue
+          .firstWhere((a) => a.id == 'nequi')
+          .balance;
+      final saving = container
+          .read(ledgerProvider)
+          .record(
+            kind: TransactionKind.expense,
+            amount: 20000,
+            accountId: 'nequi',
+            categoryId: 'mercado',
+            ownership: Ownership.personal,
+            title: 'Tienda de la esquina',
+          );
+      await tester.pumpAndSettle();
+      final t = await saving;
+      expect(nequi(), 830000);
+      await open(tester, container, Routes.transaction(t.id));
+      await tapText(tester, 'Eliminar movimiento');
+      expect(find.text('Eliminamos Tienda de la esquina'), findsOneWidget);
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+      expect(nequi(), 850000);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Tienda de la esquina'), findsOneWidget);
+      expect(nequi(), 830000);
     });
 
     testWidgets('pasa un movimiento a Negocio', (tester) async {
@@ -703,7 +797,10 @@ void main() {
         size: const Size(390, 1200),
       );
       await open(tester, container, Routes.transaction('t6'));
-      expect(find.text('Pagaste con Tarjeta Visa •• 4521'), findsOneWidget);
+      expect(
+        find.text('Pagaste con Tarjeta Visa ••\u00A04521'),
+        findsOneWidget,
+      );
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/transaction_detail_card.png'),

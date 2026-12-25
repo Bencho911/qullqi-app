@@ -55,7 +55,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
     note: widget.prefill?.note ?? '',
     nit: widget.prefill?.nit ?? '',
   );
-  String? _accountId;
+  late String? _accountId = widget.prefill?.accountId;
   late String? _categoryId = widget.prefill?.categoryId;
 
   /// De dónde salió la categoría, si no la eligió la persona.
@@ -81,7 +81,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
       _digits.isNotEmpty ||
       !_details.isEmpty ||
       _categoryId != null ||
-      _accountId != null ||
+      _accountId != widget.prefill?.accountId ||
       _ownership != null ||
       _day != null;
 
