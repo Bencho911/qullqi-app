@@ -1,39 +1,57 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show immutable;
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:flutter/widgets.dart' show IconData;
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 
 /// Tipos de inversión que la persona puede registrar o conectar.
+///
+/// [risk] dice cómo se comporta esa plata, en palabras simples. Describe; no
+/// recomienda.
 enum InvestmentKind {
-  cdt('CDT', 'Certificado de depósito a término', Icons.savings_outlined),
+  cdt(
+    'CDT',
+    AppIcons.bank,
+    'Paga una tasa fija, y la plata queda quieta hasta el día en que vence.',
+  ),
   fund(
     'Fondo de inversión',
-    'Fondos de inversión colectiva y fiducias',
-    Icons.pie_chart_outline_rounded,
+    AppIcons.fund,
+    'Su valor sube y baja un poco cada día. No tiene una ganancia fija.',
   ),
   stock(
     'Acciones y ETF',
-    'Acciones, ETF y otros valores en bolsa',
-    Icons.show_chart_rounded,
+    AppIcons.stocks,
+    'Su precio cambia todos los días. Puede valer menos de lo que pusiste.',
   ),
-  crypto('Cripto', 'Bitcoin y otras criptomonedas', Icons.currency_bitcoin),
+  crypto(
+    'Cripto',
+    AppIcons.crypto,
+    'Su precio cambia mucho y muy rápido. Puedes perder buena parte de lo '
+        'que pusiste.',
+  ),
   pension(
     'Pensión voluntaria',
-    'Aportes voluntarios a pensión o cesantías',
-    Icons.beach_access_outlined,
+    AppIcons.pension,
+    'Es plata para largo plazo: sube y baja con los años. Sacarla antes de '
+        'tiempo puede costarte beneficios de impuestos.',
   ),
-  other('Otra', 'Cualquier otra inversión', Icons.account_balance_outlined);
+  other(
+    'Otra',
+    AppIcons.investments,
+    'Su valor puede subir o bajar. Puede valer menos de lo que pusiste.',
+  );
 
-  InvestmentKind(this.label, this.description, this.icon);
+  InvestmentKind(this.label, this.icon, this.risk);
 
   final String label;
-  final String description;
   final IconData icon;
+  final String risk;
 }
 
 /// Una inversión: lo que pusiste, lo que vale hoy y de dónde sale el dato.
@@ -80,7 +98,7 @@ class Investment {
   /// Vencimiento (CDT).
   final DateTime? maturity;
 
-  /// Tasa efectiva anual como fracción (0.098 = 9,8 % e. a.).
+  /// Tasa efectiva anual como fracción (0.098 = 9,8 % al año).
   final double? annualRate;
 
   bool get isManual => status == ConnectionStatus.manual;
@@ -89,7 +107,7 @@ class Investment {
   /// Ganancia (o pérdida, si es negativa) en pesos.
   int get gain => value - invested;
 
-  /// Rentabilidad sobre lo puesto: 0.063 = 6,3 %.
+  /// Ganancia sobre lo puesto: 0.063 = 6,3 %.
   double get returnRatio => invested <= 0 ? 0 : gain / invested;
 
   /// Días que faltan para el vencimiento; negativo si ya pasó.
@@ -192,7 +210,7 @@ class Portfolio {
   double get returnRatio => invested <= 0 ? 0 : gain / invested;
 }
 
-/// "+4,3 %" o "-6,3 %": la rentabilidad con signo y una cifra decimal.
+/// "+4,3 %" o "−6,3 %": la ganancia con signo y una cifra decimal.
 String signedPercent(double ratio) {
   final pct = ratio * 100;
   final text = Cop.percent(pct.abs(), decimals: 1);
@@ -200,9 +218,17 @@ String signedPercent(double ratio) {
   return pct < 0 ? '−$text' : '+$text';
 }
 
+/// "Ganaste $473.800", "Perdiste $126.000" o "Sin ganancia ni pérdida".
+String gainPhrase(int gain) {
+  if (gain == 0) return 'Sin ganancia ni pérdida';
+  return gain > 0
+      ? 'Ganaste ${Cop.format(gain)}'
+      : 'Perdiste ${Cop.format(-gain)}';
+}
+
 // ---------------------------------------------------------------------------
 // Simulador: cuánto podría crecer lo que aportas. Es una estimación con una
-// tasa que elige la persona; nunca una promesa de rentabilidad.
+// tasa que elige la persona; nunca una promesa de ganancia.
 // ---------------------------------------------------------------------------
 
 /// Tasa mensual equivalente a una tasa efectiva anual (0.08 → ~0.0064).

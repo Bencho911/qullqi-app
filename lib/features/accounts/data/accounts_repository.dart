@@ -51,6 +51,10 @@ abstract interface class AccountsRepository {
   /// Activa o desactiva mover plata desde la cuenta (pide el permiso de
   /// pagos al banco al activarlo).
   Future<void> setPaymentsEnabled(String accountId, {required bool enabled});
+
+  /// Pasa la cuenta a Personal o a Negocio. Los movimientos que ya tiene
+  /// conservan la suya.
+  Future<void> setOwnership(String accountId, Ownership ownership);
 }
 
 /// El banco no completó la conexión.
@@ -184,7 +188,7 @@ class MockAccountsRepository implements AccountsRepository {
       id: 'manual-${_seq++}',
       institution: name.trim(),
       kind: kind,
-      last4: last4.isEmpty ? '0000' : last4,
+      last4: last4,
       ownership: ownership,
       balance: balance,
       status: ConnectionStatus.manual,
@@ -213,6 +217,16 @@ class MockAccountsRepository implements AccountsRepository {
     _items = [
       for (final a in _items)
         if (a.id == accountId) a.copyWith(paymentsEnabled: enabled) else a,
+    ];
+    _emit();
+  }
+
+  @override
+  Future<void> setOwnership(String accountId, Ownership ownership) async {
+    await Future<void>.delayed(latency);
+    _items = [
+      for (final a in _items)
+        if (a.id == accountId) a.copyWith(ownership: ownership) else a,
     ];
     _emit();
   }
