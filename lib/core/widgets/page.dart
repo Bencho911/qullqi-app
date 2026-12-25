@@ -280,6 +280,37 @@ class _AppPageState extends State<AppPage> {
   }
 }
 
+/// Título que nunca parte una palabra. Con texto muy grande en una pantalla
+/// angosta, "Bancolombia" no cabe en una línea: baja de tamaño lo justo para
+/// que quepa, en vez de quedar "Bancolombi / a".
+class TitleText extends StatelessWidget {
+  const TitleText(this.text, {required this.style, super.key});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout();
+      // El ancho mínimo sin partir es el de la palabra más larga.
+      final fit = box.maxWidth / painter.minIntrinsicWidth;
+      painter.dispose();
+      return Text(
+        text,
+        style: fit >= 1
+            ? style
+            : style.copyWith(fontSize: style.fontSize! * fit * 0.98),
+      );
+    },
+  );
+}
+
 class _LargeTitle extends StatelessWidget {
   const _LargeTitle({required this.title, this.subtitle});
 
@@ -301,7 +332,7 @@ class _LargeTitle extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(
+            child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),
             ),

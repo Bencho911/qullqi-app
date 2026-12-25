@@ -5,6 +5,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
 import 'package:inti/core/widgets/landscape.dart';
+import 'package:inti/core/widgets/page.dart';
 
 /// Qué cuenta el paisaje de un estado. El sol dice cómo está la cosa.
 enum StateMood {
@@ -62,7 +63,7 @@ class StateView extends StatelessWidget {
           padding: AppSpace.side,
           child: Semantics(
             header: true,
-            child: Text(
+            child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),
             ),
