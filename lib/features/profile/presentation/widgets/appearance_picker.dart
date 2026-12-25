@@ -49,30 +49,24 @@ class AppearancePicker extends ConsumerWidget {
           // Con texto grande las muestras no caben una al lado de otra.
           if (isLargeText(context))
             Segmented(
-              label: 'Apariencia',
               options: _modes,
               selected: mode,
               onSelected: (m) =>
                   unawaited(ref.read(themeModeProvider.notifier).select(m)),
             )
           else
-            Semantics(
-              container: true,
-              explicitChildNodes: true,
-              label: 'Apariencia',
-              child: Row(
-                spacing: AppSpace.sm,
-                children: [
-                  for (final m in _modes)
-                    Expanded(
-                      child: _Sample(
-                        choice: m,
-                        selected: m.value == mode,
-                        onTap: () => pick(m.value),
-                      ),
+            Row(
+              spacing: AppSpace.sm,
+              children: [
+                for (final m in _modes)
+                  Expanded(
+                    child: _Sample(
+                      choice: m,
+                      selected: m.value == mode,
+                      onTap: () => pick(m.value),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
         ],
       ),

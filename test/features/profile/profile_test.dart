@@ -314,6 +314,8 @@ void main() {
         find.text('Tu sesión no está abierta en ningún otro.'),
         findsOneWidget,
       );
+      expect(find.text('¿No reconoces alguno?'), findsNothing);
+      expect(find.text('Cambiar contraseña'), findsOneWidget);
     });
 
     testWidgets('si no se pudo cerrar, lo dice y los sigue mostrando', (

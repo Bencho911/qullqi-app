@@ -66,7 +66,12 @@ class _NotificationSettingsPageState
   }
 
   Future<void> _test() async {
-    if (!await _askPhone() || !mounted) return;
+    if (!await _askPhone()) {
+      // Lo quitaron en los ajustes del teléfono: el interruptor no miente.
+      await _push.setEnabled(enabled: false);
+      return;
+    }
+    if (!mounted) return;
     final sent = await runOrExplain(
       context,
       () => ref
@@ -235,7 +240,7 @@ class _Quiet extends StatelessWidget {
             padding: AppSpace.side.copyWith(top: AppSpace.xxs),
             child: Text(
               to == null
-                  ? 'Un aviso puede llegar a cualquier hora.'
+                  ? 'El teléfono suena a la hora del aviso.'
                   : 'En ese horario no te llega ninguno. Los que caigan ahí '
                         'esperan hasta las ${_hour(to)}',
               style: AppTypography.small.copyWith(color: c.inkMuted),

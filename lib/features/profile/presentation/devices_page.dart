@@ -54,15 +54,14 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
   Widget build(BuildContext context) {
     final others = ref.watch(otherDevicesProvider);
     final list = others.value ?? const <SignedDevice>[];
+    final onlyHere = others.hasValue && list.isEmpty;
     return AppPage(
       title: 'Dispositivos',
       subtitle: 'Dónde está abierta tu cuenta de Inti.',
       grouped: true,
       children: [
         SettingsBlock(
-          note: others.hasValue && list.isEmpty
-              ? 'Tu sesión no está abierta en ningún otro.'
-              : null,
+          note: onlyHere ? 'Tu sesión no está abierta en ningún otro.' : null,
           children: [
             const RowTile(
               leading: LeadingIcon(AppIcons.phone),
@@ -88,7 +87,8 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
             builder: (_) => const SizedBox.shrink(),
           ),
         SettingsBlock(
-          title: '¿No reconoces alguno?',
+          // Sin otros dispositivos no hay nada que reconocer.
+          title: onlyHere ? 'Tu contraseña' : '¿No reconoces alguno?',
           children: [
             if (list.isNotEmpty)
               RowTile(

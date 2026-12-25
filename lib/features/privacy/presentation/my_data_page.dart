@@ -134,7 +134,9 @@ class MyDataPage extends ConsumerWidget {
             _CopyRow(
               icon: AppIcons.table,
               title: 'Movimientos en Excel',
-              subtitle: 'Con su fecha, cuenta, categoría y nota.',
+              subtitle: data.hasValue && movements == 0
+                  ? 'Todavía no tienes movimientos.'
+                  : 'Con su fecha, cuenta, categoría y nota.',
               fileName: 'inti-movimientos-$day.csv',
               mimeType: 'text/csv',
               copied: 'Copiamos tus movimientos',

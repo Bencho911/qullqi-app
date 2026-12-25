@@ -11,10 +11,12 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/share/share_service.dart';
+import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/privacy/data/my_data.dart';
 import 'package:inti/features/privacy/domain/data_export.dart';
+import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 
 import '../../helpers/actions.dart';
@@ -49,11 +51,13 @@ class FailingAuth extends MockAuthRepository {
 Future<ProviderContainer> openMyData(
   WidgetTester tester, {
   List<Override> overrides = const [],
+  Map<String, Object> prefs = const {},
 }) async {
   final container = await pumpApp(
     tester,
     size: const Size(390, 1300),
     overrides: overrides,
+    prefs: prefs,
   );
   unawaited(container.read(routerProvider).push<void>(Routes.myData));
   await tester.pumpAndSettle();
@@ -177,7 +181,15 @@ void main() {
   testWidgets('eliminar la cuenta pide el PIN y lo confirma al final', (
     tester,
   ) async {
-    final container = await openMyData(tester);
+    final container = await openMyData(
+      tester,
+      prefs: {
+        'category_rules': ['{"keyword":"uber","categoryId":"transport"}'],
+        'notices_seen': ['big:t2'],
+        'push_enabled': true,
+      },
+    );
+    expect(container.read(categoryRulesProvider), hasLength(1));
     await tapText(tester, 'Eliminar mi cuenta de Inti');
     await tester.tap(
       find.widgetWithText(FilledButton, 'Eliminar mi cuenta de Inti'),
@@ -191,6 +203,10 @@ void main() {
     expect(await container.read(identityVerifierProvider).hasPin(), isFalse);
     expect(find.text('Eliminamos tu cuenta de Inti'), findsOneWidget);
     expect(find.text('Crear cuenta').hitTestable(), findsOneWidget);
+    // Lo que era de la persona tampoco queda en el teléfono.
+    final left = container.read(sharedPreferencesProvider).getKeys();
+    expect(left.difference({'theme_mode', 'haptics'}), isEmpty);
+    expect(container.read(categoryRulesProvider), isEmpty);
   });
 
   testWidgets('si no se pudo eliminar, todo sigue como estaba', (tester) async {
