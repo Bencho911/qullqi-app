@@ -546,6 +546,27 @@ void main() {
       expect(find.byType(DebtChart), findsNothing);
     });
 
+    testWidgets('si con solo el mínimo nunca se termina, lo dice sin cifras', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.debtPlan,
+        overrides: [
+          // Solo de intereses cobra más que su mínimo.
+          _cards([_card('uno', debt: 5000000, rate: 0.5), _card('dos')]),
+        ],
+      );
+      expect(find.textContaining(r'Pagando $400.000 al mes'), findsOneWidget);
+      expect(
+        find.textContaining('Con solo el mínimo no terminarías.'),
+        findsNWidgets(DebtStrategy.values.length),
+      );
+      expect(find.textContaining('te ahorras'), findsNothing);
+      expect(find.text('Lo que pagas en intereses'), findsNothing);
+      expect(find.text('En qué orden terminas'), findsOneWidget);
+    });
+
     testWidgets('sin deuda en Negocio ofrece ver Personal', (tester) async {
       await openRoute(tester, Routes.debtPlan, prefs: {'scope': 'business'});
       expect(find.text('No debes en tarjetas en Negocio'), findsOneWidget);
