@@ -84,57 +84,55 @@ class AppField extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Etiqueta y campo son una sola cosa para el lector de pantalla.
-          MergeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  label,
-                  style: AppTypography.label.copyWith(
-                    color: error == null ? c.inkMuted : c.danger,
-                  ),
+          // Etiqueta y campo son una sola cosa para el lector de pantalla. El
+          // botón del campo (mostrar la contraseña) va aparte: si se uniera, no
+          // habría cómo tocarlo.
+          ExcludeSemantics(
+            child: Text(
+              label,
+              style: AppTypography.label.copyWith(
+                color: error == null ? c.inkMuted : c.danger,
+              ),
+            ),
+          ),
+          Semantics(
+            label: label,
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              keyboardType: multiline ? TextInputType.multiline : keyboardType,
+              textInputAction: textInputAction,
+              textCapitalization: textCapitalization,
+              autofillHints: autofillHints,
+              inputFormatters: inputFormatters,
+              maxLength: maxLength,
+              buildCounter: _counter,
+              obscureText: obscureText,
+              autofocus: autofocus,
+              enabled: enabled,
+              minLines: 1,
+              maxLines: multiline ? 4 : 1,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              // Al enfocar, deja ver también la ayuda y el error.
+              scrollPadding: const EdgeInsets.all(AppSpace.xxl * 2),
+              style: style,
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: style.copyWith(
+                  color: c.inkMuted,
+                  fontWeight: FontWeight.w400,
                 ),
-                TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  keyboardType: multiline
-                      ? TextInputType.multiline
-                      : keyboardType,
-                  textInputAction: textInputAction,
-                  textCapitalization: textCapitalization,
-                  autofillHints: autofillHints,
-                  inputFormatters: inputFormatters,
-                  maxLength: maxLength,
-                  buildCounter: _counter,
-                  obscureText: obscureText,
-                  autofocus: autofocus,
-                  enabled: enabled,
-                  minLines: 1,
-                  maxLines: multiline ? 4 : 1,
-                  onChanged: onChanged,
-                  onSubmitted: onSubmitted,
-                  // Al enfocar, deja ver también la ayuda y el error.
-                  scrollPadding: const EdgeInsets.all(AppSpace.xxl * 2),
-                  style: style,
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: style.copyWith(
-                      color: c.inkMuted,
-                      fontWeight: FontWeight.w400,
-                    ),
-                    // El color de error sin repetir el mensaje.
-                    error: error == null ? null : const SizedBox.shrink(),
-                    prefixText: prefix == null ? null : '$prefix ',
-                    prefixStyle: style.copyWith(color: c.inkMuted),
-                    suffixIcon: suffix,
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: AppSize.touch,
-                      minHeight: AppSize.touch,
-                    ),
-                  ),
+                // El color de error sin repetir el mensaje.
+                error: error == null ? null : const SizedBox.shrink(),
+                prefixText: prefix == null ? null : '$prefix ',
+                prefixStyle: style.copyWith(color: c.inkMuted),
+                suffixIcon: suffix,
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: AppSize.touch,
+                  minHeight: AppSize.touch,
                 ),
-              ],
+              ),
             ),
           ),
           FieldMessage(help: help, error: error),
