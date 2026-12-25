@@ -29,12 +29,20 @@ abstract interface class QuotesRepository {
     required bool send,
   });
 
+  /// Cambia el estado. Una aceptada ya tiene su factura y no cambia más.
   Future<void> setStatus(String id, QuoteStatus status);
 
-  /// La cotización se aceptó y se convirtió en la factura [invoiceId].
+  /// La cotización se aceptó y se convirtió en la factura [invoiceId]. Si ya
+  /// tenía una, se queda con la primera.
   Future<void> linkInvoice(String id, String invoiceId);
 
+  /// Vuelve a esperar respuesta, sin factura.
+  Future<void> reopen(String id);
+
   Future<void> delete(String id);
+
+  /// Devuelve una cotización eliminada. Si ya está, no cambia nada.
+  Future<void> restore(Quote quote);
 }
 
 final quotesRepositoryProvider = Provider<QuotesRepository>((ref) {
@@ -89,22 +97,38 @@ class MockQuotesRepository implements QuotesRepository {
   @override
   Future<void> setStatus(String id, QuoteStatus status) async {
     await _store.roundTrip();
-    _store.update((q) => q.id == id, (q) => q.copyWith(status: status));
+    _store.update(
+      (q) => q.id == id && q.status != QuoteStatus.accepted,
+      (q) => q.copyWith(status: status),
+    );
   }
 
   @override
   Future<void> linkInvoice(String id, String invoiceId) async {
     await _store.roundTrip();
     _store.update(
-      (q) => q.id == id,
+      (q) => q.id == id && q.invoiceId == null,
       (q) => q.copyWith(status: QuoteStatus.accepted, invoiceId: invoiceId),
     );
+  }
+
+  @override
+  Future<void> reopen(String id) async {
+    await _store.roundTrip();
+    _store.update((q) => q.id == id, (q) => q.reopened());
   }
 
   @override
   Future<void> delete(String id) async {
     await _store.roundTrip();
     _store.removeWhere((q) => q.id == id);
+  }
+
+  @override
+  Future<void> restore(Quote quote) async {
+    await _store.roundTrip();
+    if (_store.items.any((q) => q.id == quote.id)) return;
+    _store.prepend(quote);
   }
 
   void dispose() => _store.dispose();
@@ -155,7 +179,7 @@ class MockQuotesRepository implements QuotesRepository {
 }
 
 // ---------------------------------------------------------------------------
-// Facturas recurrentes
+// Facturas mensuales
 // ---------------------------------------------------------------------------
 
 abstract interface class InvoiceTemplatesRepository {
@@ -172,10 +196,14 @@ abstract interface class InvoiceTemplatesRepository {
 
   Future<void> setActive(String id, {required bool active});
 
-  /// Registra que ya se emitió la factura de este mes.
+  /// La factura de este mes ya se registró. Si ya estaba marcada, no cambia
+  /// nada.
   Future<void> markIssued(String id);
 
   Future<void> delete(String id);
+
+  /// Devuelve una factura mensual eliminada. Si ya está, no cambia nada.
+  Future<void> restore(InvoiceTemplate template);
 }
 
 final invoiceTemplatesRepositoryProvider = Provider<InvoiceTemplatesRepository>(
@@ -237,14 +265,24 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
   @override
   Future<void> markIssued(String id) async {
     await _store.roundTrip();
-    final t = dateOnly(now());
-    _store.update((x) => x.id == id, (x) => x.copyWith(lastIssued: t));
+    final today = dateOnly(now());
+    _store.update(
+      (t) => t.id == id && !t.issuedThisMonth(today),
+      (t) => t.copyWith(lastIssued: today),
+    );
   }
 
   @override
   Future<void> delete(String id) async {
     await _store.roundTrip();
     _store.removeWhere((t) => t.id == id);
+  }
+
+  @override
+  Future<void> restore(InvoiceTemplate template) async {
+    await _store.roundTrip();
+    if (_store.items.any((t) => t.id == template.id)) return;
+    _store.prepend(template);
   }
 
   void dispose() => _store.dispose();
@@ -260,7 +298,7 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
         chargesIva: true,
         dayOfMonth: 5,
         termDays: 15,
-        // Ya salió la de este mes: la próxima es en noviembre.
+        // Ya se registró la de este mes: la próxima es en noviembre.
         lastIssued: DateTime(today.year, today.month, 5),
       ),
     ];
@@ -282,6 +320,7 @@ abstract interface class PaymentLinksRepository {
     String? invoiceId,
   });
 
+  /// Lo desactiva. Uno que ya se pagó no cambia.
   Future<void> cancel(String id);
 }
 
@@ -342,7 +381,7 @@ class MockPaymentLinksRepository implements PaymentLinksRepository {
   Future<void> cancel(String id) async {
     await _store.roundTrip();
     _store.update(
-      (l) => l.id == id,
+      (l) => l.id == id && l.status == PaymentLinkStatus.active,
       (l) => l.copyWith(status: PaymentLinkStatus.cancelled),
     );
   }

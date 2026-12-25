@@ -1,0 +1,325 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/data/one_step.dart';
+import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/business/domain/reconcile.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
+
+DateTime _now() => DateTime(2026, 10, 24, 14, 45);
+const _latency = Duration(milliseconds: 4);
+
+/// Falla las primeras [failures] veces que se marca algo como pagado, como si
+/// se cayera la red a la mitad.
+class _FlakyInvoices extends MockInvoicesRepository {
+  _FlakyInvoices({this.failures = 0}) : super(now: _now, latency: _latency);
+
+  int failures;
+
+  @override
+  Future<void> markPaid(String id, {DateTime? on}) async {
+    if (failures-- > 0) throw Exception('sin red');
+    await super.markPaid(id, on: on);
+  }
+}
+
+class _FlakyBills extends MockBillsRepository {
+  _FlakyBills({this.failures = 0}) : super(now: _now, latency: _latency);
+
+  int failures;
+
+  @override
+  Future<void> markPaid(String id) async {
+    if (failures-- > 0) throw Exception('sin red');
+    await super.markPaid(id);
+  }
+}
+
+/// Falla al mover el saldo las primeras [failures] veces.
+class _FlakyAccounts extends MockAccountsRepository {
+  _FlakyAccounts({this.failures = 0}) : super(now: _now, latency: _latency);
+
+  int failures;
+
+  @override
+  Future<void> applyDelta(String accountId, int delta) async {
+    if (failures-- > 0) throw Exception('sin red');
+    await super.applyDelta(accountId, delta);
+  }
+}
+
+/// El negocio de demostración, con lo que se necesite que falle.
+class _World {
+  _World({int invoices = 0, int bills = 0, int accounts = 0})
+    : invoices = _FlakyInvoices(failures: invoices),
+      bills = _FlakyBills(failures: bills),
+      accounts = _FlakyAccounts(failures: accounts),
+      transactions = MockTransactionsRepository(now: _now, latency: _latency);
+
+  final _FlakyInvoices invoices;
+  final _FlakyBills bills;
+  final _FlakyAccounts accounts;
+  final MockTransactionsRepository transactions;
+
+  late final ledger = BusinessLedger(
+    invoices: invoices,
+    bills: bills,
+    ledger: Ledger(transactions: transactions, accounts: accounts, now: _now),
+    now: _now,
+  );
+
+  Future<Invoice> invoice(String id) async =>
+      (await currentOf(invoices.watch())).firstWhere((i) => i.id == id);
+
+  Future<Bill> bill(String id) async =>
+      (await currentOf(bills.watch())).firstWhere((b) => b.id == id);
+
+  Future<int> balance(String id) async =>
+      (await currentOf(accounts.watch())).firstWhere((a) => a.id == id).balance;
+
+  Future<List<Transaction>> movementsOf(int amount) async => [
+    for (final t in await currentOf(transactions.watch()))
+      if (t.amount == amount) t,
+  ];
+}
+
+const _invoice = 'f-42';
+const _invoiceTotal = 1785000;
+const _bill = 'b-2';
+const _billAmount = 180000;
+const _account = 'davivienda';
+
+void main() {
+  group('Cobrar una factura', () {
+    test('queda pagada, con un ingreso y el saldo arriba', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.collect(_invoice, accountId: _account);
+      expect((await w.invoice(_invoice)).paidOn, isNotNull);
+      final income = (await w.movementsOf(_invoiceTotal)).single;
+      expect(income.kind, TransactionKind.income);
+      expect(income.note, 'Factura F-0042');
+      expect(await w.balance(_account), before + _invoiceTotal);
+    });
+
+    test('un doble toque la cobra una sola vez', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await Future.wait([
+        w.ledger.collect(_invoice, accountId: _account),
+        w.ledger.collect(_invoice, accountId: _account),
+      ]);
+      expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+      expect(await w.balance(_account), before + _invoiceTotal);
+    });
+
+    test('volver a cobrarla después no hace nada', () async {
+      final w = _World();
+      await w.ledger.collect(_invoice, accountId: _account);
+      final after = await w.balance(_account);
+      await w.ledger.collect(_invoice, accountId: _account);
+      expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+      expect(await w.balance(_account), after);
+    });
+
+    test(
+      'si falla al final no queda nada, y el reintento no duplica',
+      () async {
+        final w = _World(invoices: 1);
+        final before = await w.balance(_account);
+        await expectLater(
+          w.ledger.collect(_invoice, accountId: _account),
+          throwsException,
+        );
+        expect(await w.movementsOf(_invoiceTotal), isEmpty);
+        expect(await w.balance(_account), before);
+        expect((await w.invoice(_invoice)).paidOn, isNull);
+
+        await w.ledger.collect(_invoice, accountId: _account);
+        expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+        expect(await w.balance(_account), before + _invoiceTotal);
+      },
+    );
+
+    test('si falla el saldo, el ingreso no queda suelto', () async {
+      final w = _World(accounts: 1);
+      await expectLater(
+        w.ledger.collect(_invoice, accountId: _account),
+        throwsException,
+      );
+      expect(await w.movementsOf(_invoiceTotal), isEmpty);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+    });
+
+    test('deshacer la deja como estaba, y se puede volver a cobrar', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.collect(_invoice, accountId: _account);
+      await w.ledger.undoCollect(_invoice);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+      expect(await w.movementsOf(_invoiceTotal), isEmpty);
+      expect(await w.balance(_account), before);
+
+      await w.ledger.collect(_invoice, accountId: _account);
+      expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+      expect(await w.balance(_account), before + _invoiceTotal);
+    });
+  });
+
+  group('Acciones cruzadas', () {
+    test('deshacer mientras se guarda espera su turno y sí deshace', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await Future.wait([
+        w.ledger.collect(_invoice, accountId: _account),
+        w.ledger.undoCollect(_invoice),
+      ]);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+      expect(await w.movementsOf(_invoiceTotal), isEmpty);
+      expect(await w.balance(_account), before);
+    });
+
+    test('si la primera falla, la que esperaba igual se hace', () async {
+      final once = OneAtATime();
+      final done = <String>[];
+      final first = once.run('f', 'cobrar', () async {
+        await Future<void>.delayed(_latency);
+        throw Exception('sin red');
+      });
+      final second = once.run('f', 'deshacer', () async => done.add('b'));
+      await expectLater(first, throwsException);
+      await second;
+      expect(done, ['b']);
+    });
+
+    test('documentos distintos no se esperan', () async {
+      final once = OneAtATime();
+      final slow = Completer<void>();
+      final first = once.run('f-1', 'cobrar', () => slow.future);
+      await once.run('f-2', 'cobrar', () async {});
+      slow.complete();
+      await first;
+    });
+  });
+
+  group('Confirmar un depósito', () {
+    Future<ReconcileSuggestion> suggestion(_World w) async => suggestMatches(
+      invoices: await currentOf(w.invoices.watch()),
+      transactions: await currentOf(w.transactions.watch()),
+      now: _now(),
+    ).single;
+
+    test(
+      'paga la factura el día en que llegó y no crea otro ingreso',
+      () async {
+        final w = _World();
+        final before = await w.balance(_account);
+        final s = await suggestion(w);
+        await Future.wait([w.ledger.confirm(s), w.ledger.confirm(s)]);
+        final paid = await w.invoice('f-41');
+        expect(paid.paidOn, s.deposit.date);
+        final deposit = (await w.movementsOf(1071000)).single;
+        expect(invoicesPaidBy(deposit), {'F-0041'});
+        expect(await w.balance(_account), before);
+      },
+    );
+
+    test('deshacer devuelve la factura y el depósito', () async {
+      final w = _World();
+      final s = await suggestion(w);
+      await w.ledger.confirm(s);
+      await w.ledger.undoConfirm(s);
+      expect((await w.invoice('f-41')).paidOn, isNull);
+      expect((await w.movementsOf(1071000)).single.note, isNull);
+      expect((await suggestion(w)).id, s.id);
+    });
+  });
+
+  group('Pagarle a un proveedor', () {
+    test('un doble toque lo paga una sola vez', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await Future.wait([
+        w.ledger.pay(_bill, accountId: _account),
+        w.ledger.pay(_bill, accountId: _account),
+      ]);
+      expect((await w.bill(_bill)).paidOn, isNotNull);
+      expect(await w.movementsOf(_billAmount), hasLength(1));
+      expect(await w.balance(_account), before - _billAmount);
+    });
+
+    test('si falla a la mitad, el reintento no duplica el gasto', () async {
+      final w = _World(bills: 1);
+      final before = await w.balance(_account);
+      await expectLater(
+        w.ledger.pay(_bill, accountId: _account),
+        throwsException,
+      );
+      expect(await w.balance(_account), before);
+      await w.ledger.pay(_bill, accountId: _account);
+      expect(await w.movementsOf(_billAmount), hasLength(1));
+      expect(await w.balance(_account), before - _billAmount);
+    });
+
+    test('deshacer lo deja pendiente y devuelve la plata', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.pay(_bill, accountId: _account);
+      await w.ledger.undoPay(_bill);
+      expect((await w.bill(_bill)).paidOn, isNull);
+      expect(await w.movementsOf(_billAmount), isEmpty);
+      expect(await w.balance(_account), before);
+    });
+  });
+
+  group('Repositorios', () {
+    test('marcar pagado lo que ya lo está no cambia la fecha', () async {
+      final w = _World();
+      final paidOn = (await w.invoice('f-40')).paidOn;
+      await w.invoices.markPaid('f-40');
+      expect((await w.invoice('f-40')).paidOn, paidOn);
+      final billPaidOn = (await w.bill('b-0')).paidOn;
+      await w.bills.markPaid('b-0');
+      expect((await w.bill('b-0')).paidOn, billPaidOn);
+    });
+
+    test('repetir una solicitud devuelve la misma factura', () async {
+      final w = _World();
+      Future<Invoice> create() => w.invoices.create(
+        client: 'Tienda Ruda',
+        concept: ' Empaques ',
+        base: 100000,
+        chargesIva: false,
+        due: DateTime(2026, 11, 8),
+        requestId: 'uno',
+      );
+      final first = await create();
+      final again = await create();
+      expect(first.concept, 'Empaques');
+      expect(again.id, first.id);
+      expect(await currentOf(w.invoices.watch()), hasLength(4));
+    });
+
+    test('lo eliminado se puede devolver una sola vez', () async {
+      final w = _World();
+      final invoice = await w.invoice(_invoice);
+      await w.invoices.delete(_invoice);
+      await w.invoices.restore(invoice);
+      await w.invoices.restore(invoice);
+      expect(await currentOf(w.invoices.watch()), hasLength(3));
+
+      final bill = await w.bill(_bill);
+      await w.bills.delete(_bill);
+      await w.bills.restore(bill);
+      await w.bills.restore(bill);
+      expect(await currentOf(w.bills.watch()), hasLength(3));
+    });
+  });
+}

@@ -7,13 +7,18 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// Tarifa general de IVA en Colombia.
 const double ivaRate = 0.19;
 
-/// Día del mes siguiente al bimestre en que vence la declaración de IVA
-/// (estimado: el calendario real depende del último dígito del NIT).
+/// IVA de un valor antes de impuestos.
+int ivaOf(int base) => (base * ivaRate).round();
+
+/// Día del mes siguiente al bimestre que usamos como referencia para el IVA.
+/// La fecha de cada quien depende de su NIT: por eso siempre se muestra como
+/// estimada.
 const int ivaDueDay = 12;
 
 enum InvoiceStatus { pending, overdue, paid }
 
-/// Factura de venta (un cobro a un cliente).
+/// Factura: lo que un cliente le debe al negocio. Inti la registra; no la
+/// emite ante la DIAN ni la envía.
 @immutable
 class Invoice {
   const Invoice({
@@ -24,6 +29,7 @@ class Invoice {
     required this.chargesIva,
     required this.issued,
     required this.due,
+    this.concept,
     this.paidOn,
   });
 
@@ -33,14 +39,19 @@ class Invoice {
   /// "F-0042".
   final String number;
 
+  /// Qué se le cobra ("Diseño de marca"), si se anotó.
+  final String? concept;
+
   /// Valor antes de IVA.
   final int base;
   final bool chargesIva;
+
+  /// Cuándo se registró.
   final DateTime issued;
   final DateTime due;
   final DateTime? paidOn;
 
-  int get iva => chargesIva ? (base * ivaRate).round() : 0;
+  int get iva => chargesIva ? ivaOf(base) : 0;
   int get total => base + iva;
 
   InvoiceStatus statusAt(DateTime now) => paidOn != null
@@ -49,15 +60,21 @@ class Invoice {
       ? InvoiceStatus.overdue
       : InvoiceStatus.pending;
 
-  Invoice paid(DateTime when) => Invoice(
+  Invoice paid(DateTime when) => _with(paidOn: when);
+
+  /// La misma, otra vez sin pagar.
+  Invoice reopened() => _with();
+
+  Invoice _with({DateTime? paidOn}) => Invoice(
     id: id,
     client: client,
     number: number,
+    concept: concept,
     base: base,
     chargesIva: chargesIva,
     issued: issued,
     due: due,
-    paidOn: when,
+    paidOn: paidOn,
   );
 }
 
@@ -80,8 +97,8 @@ class Invoice {
   );
 }
 
-/// IVA estimado del bimestre: lo que cobraste en tus facturas menos el IVA
-/// que pagaste en gastos del negocio (descontable).
+/// IVA estimado del bimestre: el de las facturas registradas menos el que ya
+/// se pagó en los gastos del negocio (descontable).
 @immutable
 class IvaEstimate {
   const IvaEstimate({
@@ -124,6 +141,8 @@ class IvaEstimate {
 
   final int generated;
   final int deductible;
+
+  /// Fecha de referencia, igual para todos (ver [ivaDueDay]).
   final DateTime due;
 
   /// "septiembre y octubre".
@@ -132,6 +151,9 @@ class IvaEstimate {
 
   /// A pagar (nunca negativo: un saldo a favor no se paga).
   int get toPay => (generated - deductible).clamp(0, generated);
+
+  /// Lo que se pagó de más, si los gastos superan a las facturas.
+  int get inFavor => (deductible - generated).clamp(0, deductible);
 }
 
 /// Resumen del negocio en el mes.
@@ -143,6 +165,7 @@ class BusinessMonth {
     required this.receivable,
     required this.overdueCount,
     required this.iva,
+    this.openCount = 0,
   });
 
   factory BusinessMonth.of(
@@ -163,6 +186,7 @@ class BusinessMonth {
       income: sum(TransactionKind.income),
       expense: sum(TransactionKind.expense),
       receivable: open.fold(0, (s, i) => s + i.total),
+      openCount: open.length,
       overdueCount: open
           .where((i) => i.statusAt(now) == InvoiceStatus.overdue)
           .length,
@@ -175,6 +199,9 @@ class BusinessMonth {
 
   /// Lo que te deben (facturas sin pagar).
   final int receivable;
+
+  /// Cuántas facturas están sin pagar, y cuántas de esas ya se vencieron.
+  final int openCount;
   final int overdueCount;
   final IvaEstimate iva;
 

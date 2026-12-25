@@ -1,16 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/routes.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
+import 'support.dart';
 
 Future<void> openBusinessHome(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
-  Size size = const Size(390, 1500),
+  Size size = const Size(390, 2300),
   double textScale = 1,
 }) => pumpApp(
   tester,
@@ -21,7 +27,7 @@ Future<void> openBusinessHome(
 );
 
 void main() {
-  final now = DateTime(2026, 10, 24, 14, 45);
+  final now = testNow;
 
   group('Cálculos', () {
     late List<Invoice> invoices;
@@ -37,7 +43,7 @@ void main() {
       ).watch().first;
     });
 
-    test('bimestre de IVA y su vencimiento', () {
+    test('bimestre de IVA y su fecha de referencia', () {
       final p = ivaPeriod(now);
       expect(p.label, 'septiembre y octubre');
       expect(p.due, DateTime(2026, 11, ivaDueDay));
@@ -51,18 +57,21 @@ void main() {
       expect(f('f-41').statusAt(now), InvoiceStatus.overdue);
       expect(f('f-40').statusAt(now), InvoiceStatus.paid);
       expect(f('f-42').total, 1500000 + 285000);
+      expect(f('f-40').reopened().paidOn, isNull);
     });
 
-    test('IVA = cobrado en facturas − IVA de gastos del negocio', () {
+    test('IVA = el de las facturas − el de los gastos del negocio', () {
       final iva = IvaEstimate.of(invoices, txs, now);
       expect(iva.generated, 285000 + 171000 + 380000);
       expect(iva.deductible, (142000 * 0.19 / 1.19).round()); // Figma
       expect(iva.toPay, iva.generated - iva.deductible);
+      expect(iva.inFavor, 0);
     });
 
     test('un saldo a favor no se paga', () {
       final iva = IvaEstimate.of(const [], txs, now);
       expect(iva.toPay, 0);
+      expect(iva.inFavor, iva.deductible);
     });
 
     test('resumen del negocio en el mes', () {
@@ -72,81 +81,370 @@ void main() {
       expect(m.expense, 142000);
       expect(m.profit, 5279000);
       expect(m.receivable, 1785000 + 1071000);
+      expect(m.openCount, 2);
       expect(m.overdueCount, 1);
     });
   });
 
-  group('Pantallas', () {
-    testWidgets('el Inicio del negocio muestra utilidad, cobros e IVA', (
-      tester,
-    ) async {
+  group('El negocio en el Inicio', () {
+    testWidgets('primero lo que tiene plata o fecha', (tester) async {
       await openBusinessHome(tester);
-      expect(find.text('Utilidad de octubre'), findsOneWidget);
+      expect(find.text('1 pago por confirmar'), findsOneWidget);
+      expect(find.text('Te deben'), findsOneWidget);
+      expect(find.text('2 facturas, 1 vencida'), findsOneWidget);
+      expect(find.text(r'$2.856.000'), findsOneWidget);
+      expect(find.text('Debes a proveedores'), findsOneWidget);
+      expect(find.text('2 pagos pendientes, 1 vencido'), findsOneWidget);
+      expect(find.text(r'$630.000'), findsOneWidget);
+      expect(find.text('Ganancia de octubre'), findsOneWidget);
       expect(find.text(r'$5.279.000'), findsOneWidget);
-      expect(find.text(r'$2.856.000 · 1 vencida'), findsOneWidget);
       expect(find.text('IVA de septiembre y octubre'), findsWidgets);
     });
 
-    testWidgets('en Todo hay un acceso que lleva a la vista Negocio', (
-      tester,
-    ) async {
-      await pumpApp(tester, size: const Size(390, 1500));
-      await tester.tap(find.text('Tu negocio'));
-      await tester.pumpAndSettle();
-      expect(find.text('Utilidad de octubre'), findsOneWidget);
-    });
-
-    testWidgets('marcar una factura como pagada crea el ingreso', (
+    testWidgets('cada herramienta abre desde ahí, sin otra pantalla en medio', (
       tester,
     ) async {
       await openBusinessHome(tester);
-      await tester.tap(find.text('Facturas por cobrar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Vencidas'), findsOneWidget);
-      await tester.tap(find.text('Café Origen S.A.S.'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Marcar como pagada'));
-      await tester.pumpAndSettle();
-      expect(find.text('¿A qué cuenta llegó la plata?'), findsOneWidget);
-      await tester.tap(find.text('Daviplata'));
-      await tester.pumpAndSettle();
-      expect(find.text(r'F-0041 pagada: $1.071.000'), findsOneWidget);
-      expect(find.text('Pagada'), findsOneWidget);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      expect(find.text('Vencidas'), findsNothing);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      // El ingreso llegó: subió la utilidad del mes.
-      expect(find.text(r'$6.350.000'), findsOneWidget);
+      for (final (tool, onScreen) in [
+        ('Te deben', 'Registrar factura'),
+        ('Debes a proveedores', 'Registrar pago pendiente'),
+        ('1 pago por confirmar', 'Sí, es este pago'),
+        ('IVA de septiembre y octubre', 'Cómo lo calculamos'),
+        ('Cotizaciones', 'Crear cotización'),
+        ('Facturas mensuales', 'Crear factura mensual'),
+        ('Enlaces de pago', 'Crear enlace de pago'),
+        ('Contador', 'Exportar a Excel'),
+      ]) {
+        await tapText(tester, tool);
+        expect(find.text(onScreen), findsOneWidget, reason: tool);
+        await goBack(tester);
+      }
     });
 
-    testWidgets('registrar un cobro con IVA', (tester) async {
-      await openBusinessHome(tester);
-      await tester.tap(find.text('Facturas por cobrar'));
+    testWidgets('en Todo, la parte del negocio lleva a la vista Negocio', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: const Size(390, 2300));
+      expect(find.text('Tu negocio'), findsNothing);
+      await tester.tap(semanticsLabel('Negocio: 2.217.672 pesos'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Registrar cobro'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'Tienda Ruda');
-      await tester.enterText(find.byType(TextField).at(1), '1000000');
-      await tester.pumpAndSettle();
-      expect(find.text(r'$1.190.000'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Registrar cobro'));
-      await tester.pumpAndSettle();
-      expect(find.text(r'Registramos F-0043 por $1.190.000'), findsOneWidget);
-      expect(find.text('Tienda Ruda'), findsOneWidget);
+      expect(find.text('Tu negocio'), findsOneWidget);
+    });
+  });
+
+  group('Facturas', () {
+    testWidgets('lo que te deben, agrupado por lo que falta', (tester) async {
+      await openRoute(tester, Routes.invoices);
+      expect(semanticsLabel('2.856.000 pesos'), findsOneWidget);
+      expect(find.text('1 de 2 facturas ya se venció.'), findsOneWidget);
+      expect(find.text('Vencidas  1'), findsOneWidget);
+      expect(find.text('Por vencer  1'), findsOneWidget);
+      expect(find.text('Pagadas  1'), findsOneWidget);
+      expect(find.text('F-0041. Venció hace 4 días'), findsOneWidget);
+      // Con tres facturas, un buscador solo estorba.
+      expect(find.byType(TextField), findsNothing);
     });
 
-    testWidgets('el IVA se explica con su cálculo', (tester) async {
-      await openBusinessHome(tester);
-      await tester.tap(find.text('IVA de septiembre y octubre').first);
+    testWidgets('con muchas se puede buscar, y quitar la búsqueda', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 12; i++)
+          invoice('$i', i == 7 ? 'Café Ñandú' : 'Cliente $i', 1000, now),
+      ];
+      await openRoute(
+        tester,
+        Routes.invoices,
+        overrides: [FixedInvoices(() => Stream.value(many)).asOverride],
+      );
+      await tester.enterText(find.byType(TextField), 'nandu');
       await tester.pumpAndSettle();
-      expect(find.text('Bimestre de septiembre y octubre'), findsOneWidget);
-      expect(find.text('IVA que cobraste'), findsOneWidget);
+      expect(find.text('Café Ñandú'), findsOneWidget);
+      expect(find.text('Cliente 1'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'zapatos');
+      await tester.pumpAndSettle();
       expect(
-        find.textContaining('Declaras hasta el 12 de noviembre'),
+        find.text('Ninguna factura coincide con «zapatos».'),
         findsOneWidget,
       );
+      await tapText(tester, 'Borrar búsqueda');
+      expect(find.text('Cliente 1'), findsOneWidget);
+    });
+
+    testWidgets('con cientos, solo arma las filas que se ven', (tester) async {
+      final hundreds = [
+        for (var i = 1; i <= 400; i++)
+          invoice(
+            '$i',
+            'Cliente $i',
+            999999999,
+            now.subtract(Duration(days: i % 60)),
+          ),
+      ];
+      await openRoute(
+        tester,
+        Routes.invoices,
+        size: phone,
+        overrides: [FixedInvoices(() => Stream.value(hundreds)).asOverride],
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byType(RowTile).evaluate().length, lessThan(30));
+    });
+
+    testWidgets('sin ninguna, invita a registrar la primera', (tester) async {
+      await openRoute(
+        tester,
+        Routes.invoices,
+        overrides: [FixedInvoices(() => Stream.value(const [])).asOverride],
+      );
+      expect(find.text('Anota lo que te deben'), findsOneWidget);
+      await tapText(tester, 'Registrar factura');
+      expect(find.text('¿Quién es el cliente?'), findsOneWidget);
+    });
+
+    testWidgets('si falla, lo dice y deja reintentar', (tester) async {
+      var works = false;
+      final repo = MockInvoicesRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await openRoute(
+        tester,
+        Routes.invoices,
+        overrides: [
+          FixedInvoices(
+            () => works ? repo.watch() : Stream.error(Exception('sin red')),
+          ).asOverride,
+        ],
+      );
+      expect(find.text('No pudimos cargar tus facturas'), findsOneWidget);
+      expect(find.text(r'$0'), findsNothing);
+      works = true;
+      await tapText(tester, 'Reintentar');
+      expect(find.text('Vencidas  1'), findsOneWidget);
+    });
+  });
+
+  group('Datos que no se pudieron actualizar', () {
+    testWidgets('se conserva lo que ya se veía, y se dice', (tester) async {
+      final source = StreamController<List<Invoice>>()
+        ..add([invoice('7', 'Tienda Ruda', 100000, now)]);
+      addTearDown(source.close);
+      await openRoute(
+        tester,
+        Routes.invoices,
+        overrides: [FixedInvoices(() => source.stream).asOverride],
+      );
+      expect(find.text('No pudimos actualizar tus facturas'), findsNothing);
+      source.addError(Exception('sin red'));
+      await tester.pumpAndSettle();
+      expect(find.text('No pudimos actualizar tus facturas'), findsOneWidget);
+      expect(find.widgetWithText(RowTile, 'Tienda Ruda'), findsOneWidget);
+      expect(semanticsLabel('119.000 pesos'), findsOneWidget);
+    });
+  });
+
+  group('Cobrar una factura', () {
+    testWidgets('elige la cuenta, crea el ingreso y sube la ganancia', (
+      tester,
+    ) async {
+      await openBusinessHome(tester);
+      await tapText(tester, 'Te deben');
+      await tapText(tester, 'Estudio Alameda S.A.S.');
+      expect(find.text('Vence en 4 días.'), findsOneWidget);
+      await tapText(tester, 'Ya me pagaron');
+      expect(find.text('¿A qué cuenta entró la plata?'), findsOneWidget);
+      await tapText(tester, 'Daviplata');
+      expect(find.text(r'Entraron $1.785.000 a Daviplata'), findsOneWidget);
+      expect(find.text('Pagada el 24 de octubre.'), findsOneWidget);
+      // Ya pagada: ni se cobra otra vez ni se recuerda.
+      expect(find.text('Ya me pagaron'), findsNothing);
+      expect(find.text('Recordarle'), findsNothing);
+      expect(find.text('Pago Estudio Alameda S.A.S.'), findsOneWidget);
+      await goBack(tester);
+      expect(find.text('Por vencer  1'), findsNothing);
+      await goBack(tester);
+      expect(find.text(r'$7.064.000'), findsOneWidget);
+    });
+
+    testWidgets('se puede deshacer', (tester) async {
+      final container = await openRoute(tester, Routes.invoice('f-42'));
+      await tapText(tester, 'Ya me pagaron');
+      await tapText(tester, 'Daviplata');
+      await tapText(tester, 'Deshacer');
+      expect(find.text('La factura F-0042 sigue sin pagar'), findsOneWidget);
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+      final txs = await read(
+        tester,
+        container.read(transactionsRepositoryProvider).watch(),
+      );
+      expect(txs.where((t) => t.amount == 1785000), isEmpty);
+    });
+
+    testWidgets('mientras se guarda lo dice, y otro toque no hace nada', (
+      tester,
+    ) async {
+      final container = await openRoute(
+        tester,
+        Routes.invoice('f-42'),
+        overrides: [slowInvoices()],
+      );
+      await tapText(tester, 'Ya me pagaron');
+      await tester.tap(find.text('Daviplata'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Registrando el pago…'), findsOneWidget);
+      await tester.tap(find.text('Registrando el pago…'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿A qué cuenta entró la plata?'), findsNothing);
+      final txs = await read(
+        tester,
+        container.read(transactionsRepositoryProvider).watch(),
+      );
+      expect(txs.where((t) => t.amount == 1785000), hasLength(1));
+    });
+
+    testWidgets('el recordatorio va escrito y con sus datos', (tester) async {
+      final shared = SharedOut();
+      await openRoute(
+        tester,
+        Routes.invoice('f-42'),
+        overrides: [shared.asOverride],
+      );
+      await tapText(tester, 'Recordarle');
+      expect(
+        shared.texts.single,
+        'Hola. Te recuerdo la factura F-0042 de Asesoría de marca de octubre '
+        r'por $1.785.000, que vence el 28 de octubre. Si ya la pagaste, no '
+        'tengas en cuenta este mensaje. ¡Gracias!',
+      );
+    });
+
+    testWidgets('eliminarla se puede deshacer', (tester) async {
+      await openRoute(tester, Routes.invoices);
+      await tapText(tester, 'Estudio Alameda S.A.S.');
+      await tapText(tester, 'Eliminar factura');
+      expect(find.text('Eliminamos la factura F-0042'), findsOneWidget);
+      expect(find.text('Estudio Alameda S.A.S.'), findsNothing);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Estudio Alameda S.A.S.'), findsOneWidget);
+    });
+
+    testWidgets('una que ya no existe ofrece volver a la lista', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.invoice('no-existe'));
+      expect(find.text('Esta factura ya no está'), findsOneWidget);
+      await tapText(tester, 'Ver facturas');
+      expect(find.text('Te deben'), findsOneWidget);
+    });
+  });
+
+  group('Registrar una factura', () {
+    testWidgets('muestra el desglose mientras se escribe y la guarda', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.newInvoice);
+      expect(find.textContaining('No se emite ante la DIAN'), findsOneWidget);
+      await writeIn(tester, '¿Quién es el cliente?', 'Tienda Ruda');
+      await writeIn(tester, '¿Qué le cobras?', 'Empaques');
+      await writeIn(tester, 'Valor antes de IVA', '1000000');
+      expect(find.text(r'Suma $190.000 al valor.'), findsOneWidget);
+      expect(find.text(r'$1.190.000'), findsOneWidget);
+      await tapText(tester, 'En 8 días');
+      expect(find.text('Vence el 1 de noviembre.'), findsOneWidget);
+      await tester.tap(find.text('Registrar factura').last);
+      await tester.pumpAndSettle();
+      expect(find.text(r'Registramos F-0043 por $1.190.000'), findsOneWidget);
+      final saved = (await invoicesOf(tester, container)).first;
+      expect(saved.client, 'Tienda Ruda');
+      expect(saved.concept, 'Empaques');
+      expect(saved.due, DateTime(2026, 11));
+    });
+
+    testWidgets('sin datos dice qué falta en cada campo', (tester) async {
+      await openRoute(tester, Routes.newInvoice);
+      await tester.tap(find.text('Registrar factura').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Escribe el nombre de tu cliente.'), findsOneWidget);
+      expect(find.text('Escribe qué le cobras.'), findsOneWidget);
+      expect(find.text('Escribe cuánto le cobras.'), findsOneWidget);
+    });
+
+    testWidgets('un cliente que ya tienes se escribe con un toque', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.newInvoice);
+      await tapText(tester, 'Café Origen S.A.S.');
+      final field = tester.widget<TextField>(find.byType(TextField).first);
+      expect(field.controller!.text, 'Café Origen S.A.S.');
+    });
+
+    testWidgets('cambiar solo la fecha ya cuenta como algo por descartar', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.newInvoice);
+      await tapText(tester, 'Hoy');
+      await closeTask(tester);
+      expect(find.text('¿Descartar esta factura?'), findsOneWidget);
+    });
+
+    testWidgets('otra fecha se elige con el calendario del teléfono', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.newInvoice);
+      await tapText(tester, 'Otra fecha');
+      await tapText(tester, '27');
+      await tapText(tester, 'Elegir fecha');
+      expect(find.text('Vence el 27 de noviembre.'), findsOneWidget);
+    });
+  });
+
+  group('IVA', () {
+    testWidgets('dice de dónde sale y que la fecha es de referencia', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.iva);
+      expect(find.text('IVA estimado de septiembre y octubre'), findsOneWidget);
+      expect(semanticsLabel('813.328 pesos'), findsOneWidget);
+      expect(find.text(r'$836.000'), findsOneWidget);
+      expect(find.text(r'−$22.672'), findsOneWidget);
+      expect(find.text('La fecha es de referencia'), findsOneWidget);
+      expect(
+        find.text(
+          'Para pagar hacia el 12 de noviembre. Ya lo restamos de tu '
+          'disponible.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si faltan más de 30 días no dice que ya se restó', (
+      tester,
+    ) async {
+      final september = DateTime(2026, 9, 20, 10);
+      final container = await pumpApp(tester, clock: () => september);
+      await tester.runAsync(() async {});
+      await openOn(tester, container, Routes.iva);
+      expect(
+        find.textContaining('Lo restamos de tu disponible cuando falten 30'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Ya lo restamos'), findsNothing);
+    });
+
+    testWidgets('si falta una fuente no muestra un IVA a medias', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.iva,
+        overrides: [
+          FixedInvoices(() => Stream.error(Exception('sin red'))).asOverride,
+        ],
+      );
+      expect(find.text('No pudimos cargar tu IVA'), findsOneWidget);
+      expect(find.text('Cómo lo calculamos'), findsNothing);
     });
   });
 
@@ -164,55 +462,27 @@ void main() {
       });
     }
 
-    testWidgets('facturas, detalle, nuevo cobro e IVA', (tester) async {
-      final handle = tester.ensureSemantics();
-      await openBusinessHome(tester, size: phone);
-      await tester.scrollUntilVisible(
-        find.text('Facturas por cobrar'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Facturas por cobrar'));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/invoices.png'),
-      );
-      await expectAccessible(tester);
-      await tester.tap(find.text('Estudio Alameda S.A.S.'));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/invoice_detail.png'),
-      );
-      await expectAccessible(tester);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Registrar cobro'));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/new_invoice.png'),
-      );
-      await expectAccessible(tester);
-      handle.dispose();
-    });
-
-    testWidgets('IVA', (tester) async {
-      final handle = tester.ensureSemantics();
-      await openBusinessHome(tester);
-      await tester.tap(find.text('IVA de septiembre y octubre').first);
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/iva.png'),
-      );
-      await expectAccessible(tester);
-      handle.dispose();
-    });
+    for (final (name, route) in [
+      ('invoices', Routes.invoices),
+      ('invoice_detail', Routes.invoice('f-42')),
+      ('invoice_overdue', Routes.invoice('f-41')),
+      ('new_invoice', Routes.newInvoice),
+      ('iva', Routes.iva),
+    ]) {
+      testWidgets(name, (tester) async {
+        final handle = tester.ensureSemantics();
+        await openRoute(tester, route, size: phone);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+        await expectAccessible(tester);
+        handle.dispose();
+      });
+    }
 
     testWidgets('negocio con texto al 200 %', (tester) async {
-      await openBusinessHome(tester, textScale: 2, size: const Size(390, 3600));
+      await openBusinessHome(tester, textScale: 2, size: const Size(390, 4200));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
