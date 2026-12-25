@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/storage/prefs.dart';
 
-/// Tema elegido por la persona (claro, oscuro o el del teléfono). Se recuerda.
-/// Sin elegir, la app abre en claro.
+/// Tema elegido por la persona (día, noche o el del teléfono). Se recuerda.
+/// Sin elegir, sigue al teléfono.
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
 );
@@ -17,8 +17,9 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
     final saved = ref.read(sharedPreferencesProvider).getString(_key);
     return ThemeMode.values.firstWhere(
       (m) => m.name == saved,
-      // Claro de entrada; "Automático" y "Oscuro" se eligen en el perfil.
-      orElse: () => ThemeMode.light,
+      // La pantalla de arranque ya sale de día o de noche según el teléfono:
+      // abrir siempre de día haría un destello blanco a las once de la noche.
+      orElse: () => ThemeMode.system,
     );
   }
 
