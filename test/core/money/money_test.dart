@@ -10,13 +10,13 @@ void main() {
     });
 
     test('pone el menos antes del signo de pesos', () {
-      expect(Cop.format(-85400), r'-$85.400');
+      expect(Cop.format(-85400), r'−$85.400');
     });
 
     test('agrega + solo si se pide y el valor es positivo', () {
       expect(Cop.format(2500000, signed: true), r'+$2.500.000');
       expect(Cop.format(0, signed: true), r'$0');
-      expect(Cop.format(-1, signed: true), r'-$1');
+      expect(Cop.format(-1, signed: true), r'−$1');
     });
   });
 
@@ -29,7 +29,7 @@ void main() {
 
     test('miles redondeados', () {
       expect(Cop.compact(85400), r'$85 mil');
-      expect(Cop.compact(-85400), r'-$85 mil');
+      expect(Cop.compact(-85400), r'−$85 mil');
     });
 
     test('montos pequeños sin abreviar', () {

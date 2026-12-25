@@ -149,10 +149,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Eliminar mi cuenta'));
     await tester.pumpAndSettle();
     expect(find.textContaining('monto alto'), findsNothing);
-    expect(
-      find.text('Por seguridad, escribe tu PIN de Inti.'),
-      findsOneWidget,
-    );
+    expect(find.text('Por seguridad, escribe tu PIN de Inti.'), findsOneWidget);
     await typePin(tester, '123456');
     expect(container.read(sessionProvider).status, SessionStatus.signedOut);
     expect(find.text('Ya tengo cuenta'), findsOneWidget);

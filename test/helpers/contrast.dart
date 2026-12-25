@@ -42,10 +42,15 @@ bool _covered(BuildContext context) {
   return false;
 }
 
+/// Los íconos son glifos de uso privado de una fuente, no texto.
+bool isIconText(String s) =>
+    s.runes.every((r) => r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000);
+
 void _spans(InlineSpan span, TextStyle? inherited, void Function(TextStyle) f) {
   if (span is! TextSpan) return;
   final style = inherited?.merge(span.style) ?? span.style;
-  if ((span.text?.trim().isNotEmpty ?? false) && style != null) f(style);
+  final text = span.text?.trim() ?? '';
+  if (text.isNotEmpty && !isIconText(text) && style != null) f(style);
   for (final child in span.children ?? const <InlineSpan>[]) {
     _spans(child, style, f);
   }
@@ -112,8 +117,6 @@ Future<void> expectTextContrast(WidgetTester tester) async {
     _spans(rich.text, null, (style) {
       final color = style.color;
       if (color == null || color.a < 1) return;
-      // Los íconos son glifos de una fuente de íconos, no texto.
-      if (style.fontFamily == 'MaterialIcons') return;
       final size = style.fontSize ?? 14;
       final bold = (style.fontWeight?.value ?? 400) >= 700;
       final large = size >= 24 || (bold && size >= 18.66);

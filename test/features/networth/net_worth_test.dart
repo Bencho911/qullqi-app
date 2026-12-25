@@ -238,7 +238,7 @@ void main() {
       expect(find.textContaining('En 3 meses:'), findsOneWidget);
       expect(find.text(r'$7.800.000'), findsOneWidget);
       expect(find.text(r'$16.593.800'), findsWidgets);
-      expect(find.text(r'-$1.770.000'), findsOneWidget);
+      expect(find.text(r'−$1.770.000'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, '1 año'));
       await tester.pumpAndSettle();
       expect(find.textContaining('En 1 año:'), findsOneWidget);
