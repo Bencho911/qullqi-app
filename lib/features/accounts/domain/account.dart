@@ -14,7 +14,7 @@ enum AccountKind {
 
   final String label;
 
-  /// Dinero disponible de inmediato (las tarjetas son deuda, no dinero).
+  /// Plata disponible de inmediato (las tarjetas son deuda, no plata).
   bool get isLiquid => this != creditCard;
 }
 
@@ -58,6 +58,8 @@ class Account {
   /// Banco o billetera ("Bancolombia", "Nequi").
   final String institution;
   final AccountKind kind;
+
+  /// Últimos cuatro dígitos; vacío si no se saben (el efectivo no tiene).
   final String last4;
   final Ownership ownership;
 
@@ -79,7 +81,7 @@ class Account {
   final int? minimumPayment;
   final DateTime? paymentDue;
 
-  /// Tasa efectiva anual de la tarjeta como fracción (0.27 = 27 % e. a.).
+  /// Tasa efectiva anual de la tarjeta como fracción (0.27 = 27 % al año).
   final double? interestRate;
 
   /// La persona autorizó mover plata desde esta cuenta (Open Finance).
@@ -110,34 +112,54 @@ class Account {
   /// Lo que la cuenta suma al patrimonio (las tarjetas restan).
   int get netValue => isCard ? -balance : balance;
 
+  String get _digits => last4.isEmpty ? '' : ' •• $last4';
+  String get _spokenDigits => last4.isEmpty ? '' : ' terminada en $last4';
+
   /// Nombre corto y único en toda la app: "Nequi" o "Tarjeta Visa •• 4521".
-  String get shortName =>
-      isCard ? 'Tarjeta ${nickname ?? institution} •• $last4' : institution;
+  String get shortName => isCard ? 'Tarjeta $listName' : institution;
+
+  /// [shortName] donde el título del grupo ya dice que son tarjetas:
+  /// "Visa •• 4521".
+  String get listName =>
+      isCard ? '${nickname ?? institution}$_digits' : institution;
+
+  /// [shortName] como lo dice el lector de pantalla, que no sabe leer "••".
+  String get spokenName =>
+      isCard ? 'Tarjeta ${nickname ?? institution}$_spokenDigits' : institution;
 
   /// Segunda línea bajo [shortName] sin repetir datos: el banco en una
   /// tarjeta ("Bancolombia"), el producto en una cuenta ("Ahorros •• 4521").
-  String get secondaryLine {
+  String get secondaryLine => _secondary(detail);
+
+  /// [secondaryLine] para el lector de pantalla.
+  String get spokenLine => _secondary(spokenDetail);
+
+  String _secondary(String detail) {
     final base = isCard
         ? institution
         : kind == AccountKind.cash
         ? kind.label
         : detail;
     return isForeign
-        ? '$base · ${formatForeign(foreignBalance!, currency)}'
+        ? '$base, ${formatForeign(foreignBalance!, currency)}'
         : base;
   }
 
   /// "Ahorros •• 4521".
-  String get detail => '${nickname ?? kind.label} •• $last4';
+  String get detail => '${nickname ?? kind.label}$_digits';
+
+  /// "Ahorros terminada en 4521".
+  String get spokenDetail => '${nickname ?? kind.label}$_spokenDigits';
 
   String get initials {
     if (badge != null) return badge!;
     final words = institution.split(' ').where((w) => w.isNotEmpty).toList();
-    if (words.length == 1) return words.first.substring(0, 2).toUpperCase();
-    return '${words[0][0]}${words[1][0]}'.toUpperCase();
+    if (words.length > 1) return '${words[0][0]}${words[1][0]}'.toUpperCase();
+    final word = words.firstOrNull ?? kind.label;
+    return word.substring(0, word.length < 2 ? word.length : 2).toUpperCase();
   }
 
-  /// Aplica un movimiento de dinero: `delta` negativo es plata que sale.
+  /// Aplica un movimiento de plata: `delta` negativo es lo que sale.
   /// En una tarjeta, gastar sube la deuda y pagar la baja (también lo que
   /// queda por pagar del corte).
   Account applyDelta(int delta) {
@@ -155,12 +177,13 @@ class Account {
     DateTime? lastSync,
     int? statementBalance,
     bool? paymentsEnabled,
+    Ownership? ownership,
   }) => Account(
     id: id,
     institution: institution,
     kind: kind,
     last4: last4,
-    ownership: ownership,
+    ownership: ownership ?? this.ownership,
     balance: balance ?? this.balance,
     status: status ?? this.status,
     lastSync: lastSync ?? this.lastSync,

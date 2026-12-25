@@ -5,8 +5,8 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 
-/// Pide los saldos de hoy y cuenta qué se actualizó de verdad: nunca dice que todo
-/// está al día si a un banco se le venció el permiso.
+/// Pide los saldos de hoy y cuenta qué se actualizó de verdad. Si a un banco
+/// se le venció el permiso, dice cuál falta en vez de "está al día".
 Future<void> refreshAccounts(BuildContext context, WidgetRef ref) async {
   try {
     await ref.read(accountsRepositoryProvider).sync();

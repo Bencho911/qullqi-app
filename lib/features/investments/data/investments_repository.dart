@@ -25,7 +25,11 @@ abstract interface class InvestmentsRepository {
 
   /// Conecta una entidad (solo lectura). Devuelve lo que trajo.
   /// Lanza [ConnectionFailure] si la entidad no responde o la rechaza.
-  Future<List<Investment>> connect(InvestmentSource source);
+  /// [ownership] dice si la plata es personal o del negocio.
+  Future<List<Investment>> connect(
+    InvestmentSource source, {
+    Ownership ownership = Ownership.personal,
+  });
 
   /// Renueva el permiso de una inversión cuyo acceso venció.
   Future<void> reconnect(String id);
@@ -98,12 +102,13 @@ class MockInvestmentsRepository implements InvestmentsRepository {
   }
 
   @override
-  Future<List<Investment>> connect(InvestmentSource source) async {
+  Future<List<Investment>> connect(
+    InvestmentSource source, {
+    Ownership ownership = Ownership.personal,
+  }) async {
     await Future<void>.delayed(latency * 3);
     if (!source.available) {
-      throw ConnectionFailure(
-        '${source.name} aún no tiene conexión automática.',
-      );
+      throw ConnectionFailure('${source.name} todavía no se conecta a Inti.');
     }
     // Simulación: Porvenir no responde (para ver el estado de error).
     if (source.id == 'porvenir') {
@@ -122,7 +127,7 @@ class MockInvestmentsRepository implements InvestmentsRepository {
             _ => '${kind.label} en ${source.name}',
           },
           kind: kind,
-          ownership: Ownership.personal,
+          ownership: ownership,
           institution: source.name,
           badge: source.badge,
           invested: 1000000 + source.name.length * 100000 + i * 250000,

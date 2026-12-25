@@ -164,6 +164,7 @@ class RowTile extends StatelessWidget {
         if (subtitle != null)
           Text(
             subtitle!,
+            semanticsLabel: Cop.spokenIn(subtitle!),
             style: AppTypography.small.copyWith(
               color: subtitleColor ?? c.inkMuted,
               fontWeight: subtitleColor == null ? null : FontWeight.w600,

@@ -88,7 +88,7 @@ class AccountField extends StatelessWidget {
       detail: a == null ? null : accountHolds(a),
       semanticValue: a == null
           ? 'Sin elegir'
-          : '${a.shortName}. ${a.isCard ? 'Debes' : 'Tienes'} '
+          : '${a.spokenName}. ${a.isCard ? 'Debes' : 'Tienes'} '
                 '${Cop.spoken(a.isCard ? a.debt : a.balance)}',
       leading: a == null ? const LeadingIcon(AppIcons.wallet) : AccountBadge(a),
       error: error,

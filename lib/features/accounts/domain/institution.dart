@@ -112,7 +112,7 @@ abstract final class Institutions {
       name: 'Banco Caja Social',
       badge: 'CS',
       kind: AccountKind.savings,
-      description: 'Aún sin conexión automática',
+      description: 'Todavía no se conecta',
       available: false,
     ),
     Institution(
@@ -120,7 +120,7 @@ abstract final class Institutions {
       name: 'RappiPay',
       badge: 'RP',
       kind: AccountKind.wallet,
-      description: 'Aún sin conexión automática',
+      description: 'Todavía no se conecta',
       available: false,
     ),
   ];

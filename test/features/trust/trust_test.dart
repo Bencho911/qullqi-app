@@ -66,7 +66,7 @@ void main() {
       expect(a.balance, 1025000);
       expect(a.isForeign, isTrue);
       expect(a.foreignBalance, 250);
-      expect(a.secondaryLine, 'Ahorros •• 0000 · USD 250');
+      expect(a.secondaryLine, 'Ahorros, USD 250');
       // Gastar en pesos baja el saldo en dólares al mismo cambio.
       expect(a.applyDelta(-410000).foreignBalance, 150);
     });
@@ -89,18 +89,15 @@ void main() {
 
     testWidgets('agregar una cuenta en dólares', (tester) async {
       final container = await openRoute(tester, Routes.manualAccount);
-      await tester.enterText(find.byType(TextField).at(0), 'Ahorros EE. UU.');
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Dólares'));
-      await tester.pump();
-      expect(find.text('Saldo de hoy en USD'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).at(1), '250');
-      await tester.pump();
+      await tapText(tester, 'Ahorros');
+      await writeIn(tester, '¿Cómo la llamas?', 'Ahorros EE. UU.');
+      await tapText(tester, 'Dólares');
+      await writeIn(tester, '¿Cuánto hay hoy?', '250');
       expect(
-        find.text(r'≈ $1.025.000 al cambio de referencia'),
+        find.text(r'Son $1.025.000, al cambio de referencia de $4.100.'),
         findsOneWidget,
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Agregar cuenta'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Agregar cuenta');
       final accounts = (await tester.runAsync(
         () => container.read(accountsRepositoryProvider).watch().first,
       ))!;

@@ -1,23 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/legacy/legacy.dart';
-import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/scope/ownership_field.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart'
     show ConnectionFailure;
+import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/domain/investment_source.dart';
-import 'package:inti/features/transactions/domain/transaction_filter.dart';
+import 'package:inti/features/investments/presentation/add_investment_page.dart';
+import 'package:inti/features/investments/presentation/widgets/investment_row.dart';
+import 'package:inti/features/investments/presentation/widgets/source_list.dart';
 
-enum _Step { pick, consent, connecting, done, failed }
+enum _Step { pick, consent, connecting, done, failed, manual }
 
-/// Conectar una entidad con tus inversiones (solo lectura):
-/// elegir entidad → permisos → conectando → listo o error.
+/// Conectar un banco o fondo donde hay inversiones: elegirlo, entender el
+/// permiso y ver qué se trajo. Es solo para ver: Inti no compra ni vende.
 class ConnectInvestmentPage extends ConsumerStatefulWidget {
   const ConnectInvestmentPage({super.key});
 
@@ -30,262 +36,184 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   _Step _step = _Step.pick;
   InvestmentSource? _source;
   String _query = '';
+
+  /// Nombre para agregarla a mano, si no se puede conectar.
+  String? _place;
+
+  /// Empieza en la parte que se está viendo.
+  late Ownership _ownership = ref.read(scopeProvider) == Scope.business
+      ? Ownership.business
+      : Ownership.personal;
   bool _accepted = false;
-  String? _error;
+  bool _tried = false;
+
+  /// Lo que dijo el banco al fallar; `null` si no fue el banco.
+  String? _sourceError;
   List<Investment> _created = const [];
 
-  String get _name => _source?.name ?? 'tu entidad';
+  void _choose(InvestmentSource source) => setState(() {
+    _source = source;
+    _accepted = false;
+    _tried = false;
+    _step = _Step.consent;
+  });
+
+  void _byHand([String? place]) => setState(() {
+    _place = place;
+    _step = _Step.manual;
+  });
+
+  void _backToList() => setState(() => _step = _Step.pick);
 
   Future<void> _connect() async {
-    final source = _source;
-    if (source == null) return;
-    setState(() => _step = _Step.connecting);
-    try {
-      final created = await ref
-          .read(investmentsRepositoryProvider)
-          .connect(source);
-      if (!mounted) return;
-      setState(() {
-        _created = created;
-        _step = _Step.done;
-      });
-    } on ConnectionFailure catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _step = _Step.failed;
-      });
-    } on Object {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Se perdió la conexión. No se guardó nada.';
-        _step = _Step.failed;
-      });
+    // Un segundo toque no abre otra conexión.
+    if (_step == _Step.connecting) return;
+    if (!_accepted) {
+      setState(() => _tried = true);
+      return revealErrors(context);
     }
+    final source = _source!;
+    setState(() {
+      _step = _Step.connecting;
+      _sourceError = null;
+    });
+    try {
+      _created = await ref
+          .read(investmentsRepositoryProvider)
+          .connect(source, ownership: _ownership);
+      _finish(_Step.done, 'Listo. Conectamos ${source.name}');
+    } on ConnectionFailure catch (e) {
+      _sourceError = e.message;
+      _finish(_Step.failed, 'No pudimos conectar ${source.name}');
+    } on Object {
+      _finish(_Step.failed, 'No pudimos conectar ${source.name}');
+    }
+  }
+
+  void _finish(_Step step, String spoken) {
+    if (!mounted) return;
+    step == _Step.done ? Haptics.success() : Haptics.failure();
+    setState(() => _step = step);
+    announceStep(context, spoken);
   }
 
   @override
   Widget build(BuildContext context) {
-    final body = switch (_step) {
-      _Step.pick => _pick(context),
-      _Step.consent => _consent(context),
-      _Step.connecting => BusyMessage(
-        title: 'Conectando con $_name',
-        message: 'Traemos lo que tienes invertido. Toma unos segundos.',
-      ),
-      _Step.done => _done(context),
-      _Step.failed => _failed(context),
-    };
     return PopScope(
-      // Mientras conecta no se sale; desde los permisos, "atrás" vuelve a la
+      // Mientras responde no se sale; desde el permiso, "atrás" vuelve a la
       // lista.
       canPop: _step != _Step.connecting && _step != _Step.consent,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step == _Step.consent) {
-          setState(() => _step = _Step.pick);
-        }
+        if (!didPop && _step == _Step.consent) _backToList();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: _step == _Step.consent
-              ? BackButton(onPressed: () => setState(() => _step = _Step.pick))
-              : _step == _Step.connecting
-              ? const SizedBox.shrink()
-              : const CloseButton(),
-          title: Text(switch (_step) {
-            _Step.pick => 'Conectar entidad',
-            _Step.consent => _name,
-            _ => '',
-          }),
-        ),
-        body: SafeArea(
-          child: AnimatedSwitcher(
-            duration: AppMotion.of(context, AppMotion.standard),
-            child: KeyedSubtree(key: ValueKey(_step), child: body),
-          ),
-        ),
-      ),
+      child: KeyedSubtree(key: ValueKey(_step), child: _body()),
     );
   }
 
-  Widget _pick(BuildContext context) {
-    final q = normalizeForSearch(_query);
-    final list = InvestmentSources.all
-        .where((s) => q.isEmpty || normalizeForSearch(s.name).contains(q))
-        .toList();
-    // Entidades que ya traen datos: no se conectan dos veces.
-    final items = ref.watch(investmentsProvider).value ?? const <Investment>[];
-    final connected = {
-      for (final i in items)
-        if (!i.isManual && i.institution != null) i.institution!,
+  Widget _body() {
+    final name = _source?.name ?? '';
+    return switch (_step) {
+      _Step.pick => SourceList(
+        query: _query,
+        onQuery: (q) => setState(() => _query = q),
+        onPick: _choose,
+        onByHand: _byHand,
+      ),
+      _Step.consent => AppPage(
+        title: 'Conectar $name',
+        subtitle:
+            'Inti le pide permiso a $name para mostrarte tus inversiones.',
+        footer: ActionBar(
+          primary: AppButton(label: 'Conectar $name', onPressed: _connect),
+        ),
+        children: [
+          const PermissionFacts(
+            sees: 'Qué tienes invertido, cuánto vale y cuándo vence.',
+            cannot: 'Ver tu clave, comprar, vender ni mover tu plata.',
+            revoke: 'En la inversión, abajo, toca "Quitar". Cuando quieras.',
+          ),
+          const SizedBox(height: AppSpace.lg),
+          OwnershipField(
+            value: _ownership,
+            onChanged: (o) => setState(() => _ownership = o),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          ConsentField(
+            source: name,
+            value: _accepted,
+            onChanged: (v) => setState(() => _accepted = v),
+            error: _tried && !_accepted
+                ? 'Marca la autorización para continuar.'
+                : null,
+          ),
+        ],
+      ),
+      _Step.connecting => ConnectWait(source: name),
+      _Step.done => _Done(
+        source: name,
+        created: _created,
+        onAnother: _backToList,
+      ),
+      _Step.failed => ConnectOutcome(
+        state: StateView(
+          mood: StateMood.error,
+          title: 'No pudimos conectar $name',
+          message:
+              '${_sourceError ?? 'Puede ser tu internet o una falla nuestra.'} '
+              'No se guardó nada.',
+          actionLabel: 'Reintentar',
+          onAction: _connect,
+          secondaryLabel: 'Agregarla a mano',
+          onSecondary: () => _byHand(name),
+        ),
+      ),
+      _Step.manual => AddInvestmentPage(
+        place: _place,
+        kind: _source?.name == _place ? _source?.kinds.first : null,
+        ownership: _ownership,
+      ),
     };
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
-      ),
-      children: [
-        TextField(
-          onChanged: (v) => setState(() => _query = v),
-          textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            labelText: 'Busca tu banco, comisionista o fondo',
-            prefixIcon: Icon(Icons.search_rounded),
-          ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        if (list.isEmpty)
-          SectionNote('No encontramos «$_query». Puedes agregarla a mano.')
-        else
-          for (final s in list)
-            SettingsRow(
-              leading: InitialsAvatar(s.badge),
-              title: s.name,
-              subtitle: s.description,
-              enabled: s.available && !connected.contains(s.name),
-              trailing: !s.available
-                  ? const StatusPill('Muy pronto')
-                  : connected.contains(s.name)
-                  ? const StatusPill('Conectada', tone: PillTone.primary)
-                  : null,
-              onTap: () => setState(() {
-                _source = s;
-                _accepted = false;
-                _step = _Step.consent;
-              }),
-            ),
-        const SizedBox(height: AppSpace.md),
-        OptionRow(
-          icon: Icons.edit_outlined,
-          title: 'Agregar a mano',
-          subtitle: 'Si tu entidad no aparece o no tiene conexión',
-          onTap: () => context.pushReplacement(Routes.addInvestment),
-        ),
-      ],
-    );
   }
+}
 
-  Widget _consent(BuildContext context) {
-    final c = context.colors;
-    Widget permission(IconData icon, String title, String detail) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-      child: MergeSemantics(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+/// Lo que se trajo, como se ve desde ahora.
+class _Done extends ConsumerWidget {
+  const _Done({
+    required this.source,
+    required this.created,
+    required this.onAnother,
+  });
+
+  final String source;
+  final List<Investment> created;
+  final VoidCallback onAnother;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = created.length;
+    final now = ref.watch(nowProvider);
+    return ConnectOutcome(
+      state: StateView(
+        mood: StateMood.success,
+        title: 'Conectamos $source',
+        message: n == 1
+            ? 'Trajimos 1 inversión. Ya cuenta en tu patrimonio.'
+            : 'Trajimos $n inversiones. Ya cuentan en tu patrimonio.',
+        extra: RowGroup(
           children: [
-            IconTile(
-              icon: icon,
-              background: c.primaryContainer,
-              foreground: c.onPrimaryContainer,
-            ),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: context.text.titleSmall),
-                  Text(detail, style: context.text.bodySmall),
-                ],
+            for (final i in created)
+              InvestmentRow(
+                investment: i,
+                now: now,
+                showOwnership: false,
+                onTap: () => context.pushReplacement(Routes.investment(i.id)),
               ),
-            ),
           ],
         ),
-      ),
-    );
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
-      ),
-      children: [
-        Text(
-          'Inti va a pedirle a $_name permiso para leer lo que tienes '
-          'invertido. Esto es lo que verás:',
-          style: AppTypography.body.copyWith(color: c.inkMuted),
-        ),
-        const SizedBox(height: AppSpace.md),
-        permission(
-          Icons.pie_chart_outline_rounded,
-          'Tus inversiones y su valor',
-          'Qué tienes y cuánto vale hoy, para sumarlo a tu patrimonio.',
-        ),
-        permission(
-          Icons.trending_up_rounded,
-          'Rentabilidad y vencimientos',
-          'Para decirte cuánto has ganado y cuándo vence un CDT.',
-        ),
-        permission(
-          Icons.visibility_off_outlined,
-          'Solo lectura, nunca tus claves',
-          'Inti no compra, vende ni mueve tu plata. Entras en $_name y '
-              'autorizas un permiso que puedes revocar.',
-        ),
-        const SizedBox(height: AppSpace.md),
-        CheckRow(
-          value: _accepted,
-          onChanged: (v) => setState(() => _accepted = v),
-          label:
-              'Autorizo a Inti a consultar mi información financiera según '
-              'la Ley 1581 de Habeas Data.',
-        ),
-        const SizedBox(height: AppSpace.md),
-        QButton(
-          label: 'Continuar a $_name',
-          onPressed: _accepted ? _connect : null,
-        ),
-        if (!_accepted)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.xs),
-            child: Text(
-              'Marca la autorización para continuar.',
-              textAlign: TextAlign.center,
-              style: context.text.bodySmall,
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _done(BuildContext context) {
-    final n = _created.length;
-    return MessageBody(
-      child: EmptyState(
-        icon: Icons.check_rounded,
-        celebrate: true,
-        title: '$_name quedó conectada',
-        message:
-            '${n == 1 ? 'Trajimos 1 inversión' : 'Trajimos $n inversiones'}. '
-            'Ya cuentan en tu patrimonio.',
         actionLabel: 'Listo',
         onAction: () => context.pop(),
-        secondaryLabel: 'Conectar otra',
-        onSecondary: () => setState(() {
-          _source = null;
-          _created = const [];
-          _step = _Step.pick;
-        }),
-      ),
-    );
-  }
-
-  Widget _failed(BuildContext context) {
-    final c = context.colors;
-    return MessageBody(
-      child: EmptyState(
-        icon: Icons.link_off_rounded,
-        iconBackground: c.dangerContainer,
-        iconColor: c.onDangerContainer,
-        title: 'No pudimos conectar $_name',
-        message: _error ?? 'Inténtalo de nuevo en unos minutos.',
-        actionLabel: 'Reintentar',
-        onAction: _connect,
-        secondaryLabel: 'Agregar a mano',
-        onSecondary: () => context.pushReplacement(Routes.addInvestment),
+        secondaryLabel: 'Conectar otro',
+        onSecondary: onAnother,
       ),
     );
   }

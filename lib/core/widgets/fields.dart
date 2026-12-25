@@ -207,6 +207,7 @@ class FieldMessage extends StatelessWidget {
                   Expanded(
                     child: Text(
                       text,
+                      semanticsLabel: Cop.spokenIn(text),
                       style:
                           (icon == null
                                   ? AppTypography.small
