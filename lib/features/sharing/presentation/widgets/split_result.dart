@@ -89,6 +89,9 @@ class SplitResult extends StatelessWidget {
               split.tip == 0
                   ? 'Sin propina, entre $n.'
                   : 'Con ${Cop.format(split.tip)} de propina, entre $n.',
+              semanticsLabel: split.tip == 0
+                  ? null
+                  : 'Con ${Cop.spoken(split.tip)} de propina, entre $n.',
               style: AppTypography.body.copyWith(color: c.onSkyMuted),
             ),
           ),

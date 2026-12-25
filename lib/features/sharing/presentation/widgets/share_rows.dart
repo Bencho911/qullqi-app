@@ -40,8 +40,7 @@ class ShareRow extends StatelessWidget {
         children: [
           Expanded(
             child: CheckTile(
-              // La casilla trae su propio aire: así queda alineada al texto.
-              padding: const EdgeInsets.only(left: AppSpace.xxs + 1),
+              padding: const EdgeInsets.only(left: AppSpace.gutter),
               label: person.label,
               value: value != null,
               onChanged: onToggle,

@@ -233,7 +233,7 @@ class _Places extends ConsumerWidget {
     final debts = overview.debts.where((d) => !d.settled).length;
     // Las metas no cambian la cifra: si aún no llegan, la fila lleva a verlas
     // sin inventar cuántas hay.
-    final goals = ref.watch(sharedGoalsProvider).value;
+    final goals = _goals(ref.watch(sharedGoalsProvider).value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -268,7 +268,9 @@ class _Places extends ConsumerWidget {
                 RowTile(
                   leading: const LeadingIcon(AppIcons.sharedGoal),
                   title: 'Metas compartidas',
-                  subtitle: _goals(goals),
+                  subtitle: goals,
+                  semanticLabel:
+                      'Metas compartidas. ${Cop.spokenIn(goals) ?? goals}',
                   onTap: () => go(Routes.sharedGoals),
                 ),
                 RowTile(

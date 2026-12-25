@@ -86,6 +86,9 @@ class _NewSharedGoalPageState extends ConsumerState<NewSharedGoalPage>
               : Text(
                   'Por partes iguales, cada persona separa '
                   '${Cop.format(each)}.',
+                  semanticsLabel:
+                      'Por partes iguales, cada persona separa '
+                      '${Cop.spoken(each)}.',
                   style: AppTypography.small.copyWith(
                     color: context.colors.inkMuted,
                   ),

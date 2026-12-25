@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -25,6 +26,7 @@ class SheetText extends StatelessWidget {
     padding: AppSpace.side.copyWith(bottom: AppSpace.md),
     child: Text(
       text,
+      semanticsLabel: Cop.spokenIn(text),
       style: AppTypography.body.copyWith(color: context.colors.inkMuted),
     ),
   );

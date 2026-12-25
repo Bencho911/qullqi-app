@@ -218,12 +218,15 @@ class _FairShare extends StatelessWidget {
 
   final SharedGoal goal;
 
-  static String _line(Person p, int put, int share) {
+  static String _line(
+    Person p,
+    int put,
+    int share, {
+    Pesos pesos = Cop.format,
+  }) {
     final left = share - put;
     if (left <= 0) return p.isMe ? 'Ya pusiste tu parte' : 'Ya puso su parte';
-    return p.isMe
-        ? 'Te faltan ${Cop.format(left)}'
-        : 'Le faltan ${Cop.format(left)}';
+    return p.isMe ? 'Te faltan ${pesos(left)}' : 'Le faltan ${pesos(left)}';
   }
 
   @override
@@ -242,6 +245,10 @@ class _FairShare extends StatelessWidget {
                 leading: PersonAvatar.of(m),
                 title: m.label,
                 subtitle: _line(m, by[m.id] ?? 0, g.fairShare),
+                semanticLabel: [
+                  m.label,
+                  _line(m, by[m.id] ?? 0, g.fairShare, pesos: Cop.spoken),
+                ].join('. '),
               ),
           ],
         ),

@@ -123,11 +123,6 @@ class _PaidFormState extends State<_PaidForm> {
         ),
         for (final t in a.transfers)
           CheckTile(
-            // La casilla trae su propio aire: así queda alineada al texto.
-            padding: const EdgeInsets.only(
-              left: AppSpace.xxs,
-              right: AppSpace.gutter,
-            ),
             label: paidBackLine(a.person(t.from), a.person(t.to), t.amount),
             value: _paid.contains(t),
             onChanged: (on) => setState(() {
