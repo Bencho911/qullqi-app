@@ -27,7 +27,10 @@ class StatementLines extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverList.separated(
     itemCount: selection.candidates.length,
-    separatorBuilder: (_, _) => const RowDivider(),
+    separatorBuilder: (_, _) => const Divider(
+      indent: AppSpace.gutter + _LineRow._box + AppSpace.sm,
+      endIndent: AppSpace.gutter,
+    ),
     itemBuilder: (context, i) => ValueListenableBuilder(
       valueListenable: selection.at(i),
       builder: (context, on, _) => _LineRow(
@@ -56,6 +59,9 @@ class _LineRow extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
 
+  /// Lo que se ve de la casilla: queda en el margen, como el resto.
+  static const double _box = 18;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -78,11 +84,16 @@ class _LineRow extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: RowTile(
-        leading: SizedBox.square(
-          dimension: AppSize.leading,
-          // La fila entera se toca; la casilla solo muestra el estado.
-          child: IgnorePointer(
-            child: Checkbox(value: selected, onChanged: (_) {}),
+        leading: SizedBox(
+          width: _box,
+          height: AppSize.leading,
+          child: OverflowBox(
+            maxWidth: AppSize.touch,
+            maxHeight: AppSize.touch,
+            // La fila entera se toca; la casilla solo muestra el estado.
+            child: IgnorePointer(
+              child: Checkbox(value: selected, onChanged: (_) {}),
+            ),
           ),
         ),
         title: l.description,
