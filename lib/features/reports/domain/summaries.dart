@@ -151,34 +151,39 @@ class PeriodSummary {
   /// Positivo: gastaste más que en el periodo anterior.
   int get expenseChange => expense - previousExpense;
 
-  /// "18 al 24 de octubre", "28 de octubre al 3 de noviembre" o, el primer día
-  /// del mes, "1 de noviembre".
-  String get range {
-    if (start == end) return Dates.dayMonth(end);
-    if (start.month == end.month && start.year == end.year) {
-      return '${start.day} al ${Dates.dayMonth(end)}';
-    }
-    return '${Dates.dayMonth(start)} al ${Dates.dayMonth(end)}';
-  }
-
-  /// Los gastos de una categoría en este periodo, del más reciente al más
-  /// antiguo.
-  List<Transaction> expensesIn(
-    Category category,
-    List<Transaction> all,
-    Scope scope,
-  ) =>
-      all
-          .where(
-            (t) =>
-                t.kind == TransactionKind.expense &&
-                t.categoryId == category.id &&
-                countsInSummary(t, scope) &&
-                _within(t, start, end),
-          )
-          .toList()
-        ..sort((a, b) => b.date.compareTo(a.date));
+  /// "18 al 24 de octubre".
+  String get range => rangeText(start, end);
 }
+
+/// "18 al 24 de octubre", "28 de octubre al 3 de noviembre" o, el primer día
+/// del mes, "1 de noviembre".
+String rangeText(DateTime start, DateTime end) {
+  if (start == end) return Dates.dayMonth(end);
+  if (start.month == end.month && start.year == end.year) {
+    return '${start.day} al ${Dates.dayMonth(end)}';
+  }
+  return '${Dates.dayMonth(start)} al ${Dates.dayMonth(end)}';
+}
+
+/// Los gastos de una categoría entre dos días (ambos incluidos), del más
+/// reciente al más antiguo.
+List<Transaction> expensesIn(
+  String categoryId,
+  List<Transaction> all, {
+  required DateTime from,
+  required DateTime to,
+  required Scope scope,
+}) =>
+    all
+        .where(
+          (t) =>
+              t.kind == TransactionKind.expense &&
+              t.categoryId == categoryId &&
+              countsInSummary(t, scope) &&
+              _within(t, from, to),
+        )
+        .toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
 
 bool _within(Transaction t, DateTime from, DateTime to) {
   final d = dateOnly(t.date);

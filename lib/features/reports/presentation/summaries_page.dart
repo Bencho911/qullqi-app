@@ -107,7 +107,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
       ),
       footer: ActionBar(primary: _ShareButton(summary)),
       children: [
-        WhereItWent(summary: summary, all: all, scope: scope),
+        WhereItWent(summary),
         WhatChanged(summary),
         // Con un solo gasto, ya está arriba.
         if (summary.biggest.length > 1)
