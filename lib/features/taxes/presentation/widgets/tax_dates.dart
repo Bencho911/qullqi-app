@@ -14,6 +14,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/reports/domain/summaries.dart' show monthTitle;
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/taxes/presentation/tax_document_sheet.dart';
 
@@ -121,14 +122,12 @@ class TaxDatesSection extends StatelessWidget {
   const TaxDatesSection({
     required this.dates,
     required this.now,
-    required this.hasIva,
     required this.missingDocument,
     super.key,
   });
 
   final List<TaxDate> dates;
   final DateTime now;
-  final bool hasIva;
 
   /// Sin documento solo se sabe la del IVA.
   final bool missingDocument;
@@ -137,7 +136,7 @@ class TaxDatesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final months = <String, List<TaxDate>>{};
     for (final d in dates) {
-      months.putIfAbsent(_monthTitle(d.due), () => []).add(d);
+      months.putIfAbsent(monthTitle(d.due, now), () => []).add(d);
     }
     return Section(
       title: 'Tus fechas',
@@ -158,12 +157,12 @@ class TaxDatesSection extends StatelessWidget {
           RowGroup(
             children: [for (final d in list) _DateRow(date: d, now: now)],
           ),
+          if (list.any((d) => d.iva))
+            const SectionNote(
+              'El IVA es un estimado con tus facturas y tus gastos. Lo '
+              'restamos de tu disponible cuando faltan 30 días o menos.',
+            ),
         ],
-        if (hasIva)
-          const SectionNote(
-            'El IVA es un estimado con tus facturas y tus gastos. Lo restamos '
-            'de tu disponible cuando faltan 30 días o menos.',
-          ),
         if (missingDocument)
           RowTile(
             leading: const LeadingIcon(AppIcons.identity),
@@ -173,12 +172,6 @@ class TaxDatesSection extends StatelessWidget {
           ),
       ],
     );
-  }
-
-  String _monthTitle(DateTime d) {
-    final name = Dates.month(d);
-    final title = '${name[0].toUpperCase()}${name.substring(1)}';
-    return d.year == now.year ? title : '$title de ${d.year}';
   }
 }
 

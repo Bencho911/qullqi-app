@@ -44,6 +44,7 @@ class RulesPage extends ConsumerWidget {
                     RowTile(
                       leading: const CategoryIcon(Categories.other),
                       title: m.title,
+                      titleMaxLines: 5,
                       subtitle:
                           '${movementsLabel(m.count)}. Dile a Inti a dónde van',
                       onTap: () => unawaited(

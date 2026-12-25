@@ -62,7 +62,6 @@ class TaxesPage extends ConsumerWidget {
           TaxDatesSection(
             dates: dates,
             now: now,
-            hasIva: hasBusiness,
             missingDocument: document == null,
           ),
         ],
@@ -124,7 +123,7 @@ class _Document extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Section(
-    title: 'De dónde salen',
+    title: 'Tu documento',
     children: [
       RowTile(
         leading: const LeadingIcon(AppIcons.identity),
