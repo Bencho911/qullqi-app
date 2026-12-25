@@ -1,11 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/identity.dart';
-import 'package:inti/core/security/pin_widgets.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -21,7 +19,7 @@ Future<bool> confirmIdentity(
   bool pinOnly = false,
   String pinOnlyNote = 'Por seguridad, escribe tu PIN de Inti.',
 }) async {
-  final outcome = await showQSheet<_Outcome>(
+  final outcome = await showAppSheet<_Outcome>(
     context,
     title: 'Confirma que eres tú',
     builder: (context) => _ConfirmBody(
@@ -30,17 +28,21 @@ Future<bool> confirmIdentity(
       pinOnlyNote: pinOnlyNote,
     ),
   );
-  if (outcome == _Outcome.locked && context.mounted) {
-    showQToast(
+  if (outcome == _Outcome.exhausted && context.mounted) {
+    showToast(
       context,
-      'Por seguridad pausamos los intentos. Espera unos minutos y vuelve a '
-      'intentarlo.',
+      'El PIN no coincidió $maxPinAttempts veces. No hicimos ningún cambio.',
+      kind: ToastKind.failed,
     );
   }
   return outcome == _Outcome.confirmed;
 }
 
-enum _Outcome { confirmed, locked }
+/// Cómo se llama el sensor en este teléfono.
+String biometricsName(BuildContext context) =>
+    context.isApple ? 'Face ID' : 'tu huella';
+
+enum _Outcome { confirmed, exhausted }
 
 class _ConfirmBody extends ConsumerStatefulWidget {
   const _ConfirmBody({
@@ -60,100 +62,85 @@ class _ConfirmBody extends ConsumerStatefulWidget {
 }
 
 class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
-  String _pin = '';
   int _failed = 0;
-  bool _busy = false;
-  String? _error;
+  bool _waiting = false;
+  String? _biometricError;
 
   IdentityVerifier get _verifier => ref.read(identityVerifierProvider);
 
+  void _done(_Outcome outcome) => Navigator.of(context).pop(outcome);
+
   Future<void> _biometrics() async {
-    setState(() => _busy = true);
+    setState(() {
+      _waiting = true;
+      _biometricError = null;
+    });
     final ok = await _verifier.verifyBiometrics(widget.reason);
     if (!mounted) return;
-    setState(() => _busy = false);
     if (ok) {
-      unawaited(HapticFeedback.mediumImpact());
-      Navigator.of(context).pop(_Outcome.confirmed);
-    } else {
-      setState(() => _error = 'No te reconocimos. Usa tu PIN.');
+      Haptics.success();
+      _done(_Outcome.confirmed);
+      return;
     }
+    Haptics.reject();
+    setState(() {
+      _waiting = false;
+      _biometricError = 'No te reconocimos. Escribe tu PIN.';
+    });
   }
 
-  Future<void> _digit(String key) async {
-    if (_busy) return;
-    setState(() {
-      _error = null;
-      if (key == 'del') {
-        if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
-      } else if (_pin.length < pinLength) {
-        _pin += key;
-      }
-    });
-    unawaited(HapticFeedback.selectionClick());
-    if (_pin.length < pinLength) return;
-
-    setState(() => _busy = true);
-    final ok = await _verifier.checkPin(_pin);
-    if (!mounted) return;
+  Future<String?> _checkPin(String pin) async {
+    final ok = await _verifier.checkPin(pin);
+    if (!mounted) return null;
     if (ok) {
-      unawaited(HapticFeedback.mediumImpact());
-      Navigator.of(context).pop(_Outcome.confirmed);
-      return;
+      Haptics.success();
+      _done(_Outcome.confirmed);
+      return null;
     }
     _failed++;
-    unawaited(HapticFeedback.heavyImpact());
     final left = maxPinAttempts - _failed;
     if (left <= 0) {
-      Navigator.of(context).pop(_Outcome.locked);
-      return;
+      _done(_Outcome.exhausted);
+      return null;
     }
-    setState(() {
-      _busy = false;
-      _pin = '';
-      _error = left == 1
-          ? 'PIN incorrecto. Te queda 1 intento.'
-          : 'PIN incorrecto. Te quedan $left intentos.';
-    });
+    return left == 1
+        ? 'El PIN no coincide. Te queda 1 intento.'
+        : 'El PIN no coincide. Te quedan $left intentos.';
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final sensor = biometricsName(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          widget.reason,
-          style: AppTypography.body.copyWith(color: c.inkMuted),
+        Padding(
+          padding: AppSpace.side,
+          child: Text(
+            widget.pinOnly
+                ? '${widget.reason}\n${widget.pinOnlyNote}'
+                : widget.reason,
+            style: AppTypography.body.copyWith(color: c.inkMuted),
+          ),
         ),
         const SizedBox(height: AppSpace.lg),
-        if (!widget.pinOnly) ...[
-          QButton(
-            label: 'Usar huella o Face ID',
-            icon: Icons.fingerprint_rounded,
-            loading: _busy && _pin.isEmpty,
-            loadingLabel: 'Esperando tu huella',
-            onPressed: _biometrics,
-          ),
-          const SizedBox(height: AppSpace.lg),
-          Text(
-            'O escribe tu PIN',
-            textAlign: TextAlign.center,
-            style: context.text.bodySmall,
-          ),
-        ] else
-          Text(
-            widget.pinOnlyNote,
-            textAlign: TextAlign.center,
-            style: context.text.bodySmall,
-          ),
-        const SizedBox(height: AppSpace.sm),
-        PinDots(filled: _pin.length, error: _error != null),
-        const SizedBox(height: AppSpace.sm),
-        PinError(_error),
-        const SizedBox(height: AppSpace.xs),
-        NumberPad(label: 'Teclado del PIN', onKey: _digit, enabled: !_busy),
+        PinEntry(
+          enabled: !_waiting,
+          onCompleted: _checkPin,
+          below: widget.pinOnly
+              ? null
+              : Column(
+                  children: [
+                    if (_biometricError != null) PinError(_biometricError),
+                    AppButton.text(
+                      label: _waiting ? 'Confirmando…' : 'Usar $sensor',
+                      icon: AppIcons.biometrics,
+                      onPressed: _waiting ? null : _biometrics,
+                    ),
+                  ],
+                ),
+        ),
       ],
     );
   }

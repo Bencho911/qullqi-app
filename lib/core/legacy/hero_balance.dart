@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import 'package:inti/core/legacy/legacy_tokens.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -57,7 +57,7 @@ class HeroBalance extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: c.hero,
-          borderRadius: AppRadius.cardAll,
+          borderRadius: LegacyRadius.cardAll,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,7 +88,6 @@ class HeroBalance extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: MoneyText(
                   value,
-                  currency: true,
                   style: AppTypography.display.copyWith(color: c.onHero),
                 ),
               ),
@@ -99,7 +98,7 @@ class HeroBalance extends StatelessWidget {
                 padding: const EdgeInsets.only(right: AppSpace.sm),
                 child: Text(
                   caption!,
-                  style: AppTypography.caption.copyWith(color: c.onHeroMuted),
+                  style: LegacyType.caption.copyWith(color: c.onHeroMuted),
                 ),
               ),
             ],
@@ -182,9 +181,7 @@ class _ShareBar extends StatelessWidget {
                     const SizedBox(width: AppSpace.xxs),
                     Text(
                       '${s.label} ',
-                      style: AppTypography.caption.copyWith(
-                        color: c.onHeroMuted,
-                      ),
+                      style: LegacyType.caption.copyWith(color: c.onHeroMuted),
                     ),
                     MoneyText(
                       s.value,

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-
+import 'package:inti/core/legacy/legacy_tokens.dart';
+import 'package:inti/core/legacy/q_button.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/q_button.dart';
 
 /// Superficie con borde fino. Es la tarjeta estándar: sin sombra.
 class QCard extends StatelessWidget {
@@ -31,7 +31,7 @@ class QCard extends StatelessWidget {
       child: Material(
         color: c.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.cardAll,
+          borderRadius: LegacyRadius.cardAll,
           side: BorderSide(color: c.outline),
         ),
         clipBehavior: Clip.antiAlias,
@@ -218,27 +218,6 @@ class InitialsAvatar extends StatelessWidget {
             fontWeight: FontWeight.w700,
           ),
           textScaler: TextScaler.noScaling,
-        ),
-      ),
-    );
-  }
-}
-
-/// Mensaje breve dentro de una sección vacía ("No tienes pagos…").
-/// Para pantallas enteras sin contenido se usa `EmptyState`.
-class SectionNote extends StatelessWidget {
-  const SectionNote(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      child: Text(
-        text,
-        style: context.text.bodyMedium?.copyWith(
-          color: context.colors.inkMuted,
         ),
       ),
     );

@@ -1,14 +1,11 @@
-import 'dart:async';
-
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-
+import 'package:inti/core/legacy/legacy_tokens.dart';
+import 'package:inti/core/legacy/q_button.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/q_button.dart';
 
 enum ProgressTone { ok, warning, danger }
 
@@ -50,8 +47,8 @@ class QProgressBar extends StatelessWidget {
           height: height,
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: v),
-            duration: AppMotion.of(context, AppMotion.emphasized * 2),
-            curve: AppMotion.emphasizedCurve,
+            duration: AppMotion.of(context, LegacyMotion.emphasized * 2),
+            curve: LegacyMotion.emphasizedCurve,
             builder: (context, t, _) => LinearProgressIndicator(
               value: t,
               minHeight: height,
@@ -91,8 +88,8 @@ class QProgressRing extends StatelessWidget {
         dimension: size,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: value.clamp(0.0, 1.0)),
-          duration: AppMotion.of(context, AppMotion.emphasized * 2),
-          curve: AppMotion.emphasizedCurve,
+          duration: AppMotion.of(context, LegacyMotion.emphasized * 2),
+          curve: LegacyMotion.emphasizedCurve,
           builder: (context, t, inner) => CustomPaint(
             painter: _RingPainter(t, c.primary, c.surfaceSunken),
             child: Center(child: inner),
@@ -171,8 +168,8 @@ class EmptyState extends StatelessWidget {
           ExcludeSemantics(
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: celebrate ? 0.8 : 1, end: 1),
-              duration: AppMotion.of(context, AppMotion.emphasized),
-              curve: AppMotion.emphasizedCurve,
+              duration: AppMotion.of(context, LegacyMotion.emphasized),
+              curve: LegacyMotion.emphasizedCurve,
               builder: (context, s, child) =>
                   Transform.scale(scale: s, child: child),
               child: Container(
@@ -225,7 +222,7 @@ class SkeletonBlock extends StatefulWidget {
     super.key,
     this.width = double.infinity,
     this.height = 16,
-    this.radius = AppRadius.chip,
+    this.radius = LegacyRadius.chip,
   });
 
   final double width;
@@ -278,26 +275,6 @@ class _SkeletonBlockState extends State<SkeletonBlock>
   }
 }
 
-/// Aviso breve abajo, con vibración ligera de confirmación.
-void showQToast(
-  BuildContext context,
-  String message, {
-  String? actionLabel,
-  VoidCallback? onAction,
-}) {
-  unawaited(HapticFeedback.lightImpact());
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: actionLabel == null
-            ? null
-            : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
-      ),
-    );
-}
-
 /// Pantalla apilada que solo muestra un mensaje (no existe, error):
 /// desplazable y dentro del área segura para que nunca se desborde.
 class MessageBody extends StatelessWidget {
@@ -336,10 +313,10 @@ class PageSkeleton extends StatelessWidget {
           vertical: AppSpace.xs,
         ),
         children: [
-          const SkeletonBlock(height: AppSize.avatarLg, width: 220),
+          const SkeletonBlock(height: LegacySize.avatarLg, width: 220),
           const SizedBox(height: AppSpace.lg),
           for (var i = 0; i < rows; i++) ...[
-            const SkeletonBlock(height: AppSize.rowAmount),
+            const SkeletonBlock(height: LegacySize.rowAmount),
             const SizedBox(height: AppSpace.xs),
           ],
         ],
@@ -369,7 +346,7 @@ class BusyMessage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox.square(
-                dimension: AppSize.avatarLg,
+                dimension: LegacySize.avatarLg,
                 child: CircularProgressIndicator(strokeWidth: 3),
               ),
               const SizedBox(height: AppSpace.lg),

@@ -1,63 +1,102 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
-/// Símbolo de Inti ("sol" en quechua): un disco con ocho rayos cortos sobre
-/// un cuadrado redondeado verde profundo. Es el mismo dibujo del ícono de la
-/// app (ver `tool/make_icons.py`).
+import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/theme/palette.dart';
+import 'package:inti/core/widgets/landscape.dart';
+
+/// Cuánto dibujo se ve del símbolo.
+enum MarkStyle {
+  /// Con esquinas redondeadas: dentro de la app.
+  badge,
+
+  /// Cuadro completo: ícono de iOS y fondo de la pantalla de arranque.
+  full,
+
+  /// Solo sol y terrazas, sin cielo: primer plano del ícono de Android.
+  foreground,
+
+  /// Una sola tinta: ícono temático de Android y versión teñida de iOS.
+  mono,
+}
+
+/// Símbolo de Inti ("sol" en quechua): el sol sale detrás de dos terrazas.
+/// Es el mismo paisaje del Inicio, reducido a lo mínimo.
+///
+/// Los íconos de iOS y Android se generan con este mismo dibujo (ver
+/// `tool/iconos_test.dart`), por eso sus colores no cambian con el tema.
 class IntiMark extends StatelessWidget {
-  const IntiMark({super.key, this.size = 32});
+  const IntiMark({super.key, this.size = 32, this.style = MarkStyle.badge});
 
   final double size;
+  final MarkStyle style;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: const CustomPaint(painter: _MarkPainter()),
+      child: CustomPaint(painter: IntiMarkPainter(style)),
     );
   }
 }
 
-class _MarkPainter extends CustomPainter {
-  const _MarkPainter();
+class IntiMarkPainter extends CustomPainter {
+  const IntiMarkPainter(this.style);
 
-  static const _bg = Color(0xFF0B2A1F);
-  static const _ray = Color(0xFF3CC594);
-  static const _disc = Color(0xFF7FE3B8);
+  final MarkStyle style;
+
+  static const Color sky = Palette.cielo90;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(s * 0.3)),
-      Paint()..color = _bg,
-    );
-    final center = Offset(s / 2, s / 2);
-    final rays = Paint()
-      ..color = _ray
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = s * 0.075;
-    for (var i = 0; i < 8; i++) {
-      final a = i * math.pi / 4;
-      final dir = Offset(math.cos(a), math.sin(a));
-      canvas.drawLine(
-        center + dir * (s * 0.29),
-        center + dir * (s * 0.39),
-        rays,
+    final box = Offset.zero & size;
+    canvas.save();
+    if (style == MarkStyle.badge) {
+      canvas.clipRSuperellipse(
+        RSuperellipse.fromRectAndRadius(
+          box,
+          Radius.circular(size.width * 0.28),
+        ),
       );
     }
-    canvas.drawCircle(center, s * 0.19, Paint()..color = _disc);
+    if (style == MarkStyle.badge || style == MarkStyle.full) {
+      canvas.drawRect(box, Paint()..color = sky);
+    }
+    final mono = style == MarkStyle.mono;
+    LandscapePainter(
+      LandscapeScene(
+        sun: mono ? Palette.white : Palette.sol70,
+        sunX: 0.64,
+        sunLevel: 0.36,
+        sunRadius: size.width * 0.215,
+        ground: mono ? Palette.white : Palette.laguna26,
+        groundLevel: 0.3,
+        terraces: [
+          Terrace(
+            reach: 0.26,
+            top: 0.62,
+            bottom: 0.46,
+            color: mono ? Palette.white : Palette.laguna58,
+          ),
+          Terrace(
+            reach: 0.44,
+            top: 0.46,
+            bottom: 0.3,
+            color: mono ? Palette.white : Palette.laguna49,
+          ),
+        ],
+      ),
+    ).paint(canvas, size);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(IntiMarkPainter oldDelegate) => oldDelegate.style != style;
 }
 
-/// Marca con nombre, para encabezados y bienvenida.
+/// Marca con nombre, para la bienvenida.
 class IntiLockup extends StatelessWidget {
-  const IntiLockup({super.key, this.size = 28});
+  const IntiLockup({super.key, this.size = 32});
 
   final double size;
 
@@ -70,11 +109,10 @@ class IntiLockup extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IntiMark(size: size),
-          SizedBox(width: size * 0.32),
+          SizedBox(width: size * 0.3),
           Text(
             'Inti',
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
+            style: AppTypography.title.copyWith(color: context.colors.ink),
           ),
         ],
       ),

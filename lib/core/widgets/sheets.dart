@@ -1,20 +1,30 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/q_button.dart';
+import 'package:inti/core/widgets/app_button.dart';
+import 'package:inti/core/widgets/pressable.dart';
+import 'package:inti/core/widgets/rows.dart';
 
-/// Abre una hoja inferior con título. Se cierra arrastrando, tocando fuera o
-/// con el botón atrás del sistema.
-Future<T?> showQSheet<T>(
+/// Abre una hoja inferior con título.
+///
+/// Se cierra arrastrando, tocando fuera, con la X o con el atrás del sistema.
+/// En Android nace del borde inferior; en iOS flota separada del borde y
+/// sigue la curva de la pantalla.
+///
+/// El contenido va de borde a borde: las filas traen su propio margen y el
+/// texto suelto usa `AppSpace.side`.
+Future<T?> showAppSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
 }) {
+  final floating = context.isApple;
   return showModalBottomSheet<T>(
     context: context,
     // Encima de todo, incluida la barra de pestañas: mientras la hoja está
@@ -22,59 +32,124 @@ Future<T?> showQSheet<T>(
     useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
+    backgroundColor: floating ? Colors.transparent : null,
+    elevation: 0,
     sheetAnimationStyle: AppMotion.reduced(context)
         ? AnimationStyle.noAnimation
-        : null,
-    builder: (context) => _SheetBody(title: title, child: builder(context)),
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 340),
+            reverseDuration: Duration(milliseconds: 220),
+            curve: AppMotion.enter,
+          ),
+    builder: (context) =>
+        _SheetFrame(title: title, floating: floating, child: builder(context)),
   );
 }
 
-class _SheetBody extends StatelessWidget {
-  const _SheetBody({required this.title, required this.child});
+class _SheetFrame extends StatelessWidget {
+  const _SheetFrame({
+    required this.title,
+    required this.floating,
+    required this.child,
+  });
 
   final String title;
+  final bool floating;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final bottom =
-        MediaQuery.viewInsetsOf(context).bottom +
-        MediaQuery.paddingOf(context).bottom;
-    final content = Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        0,
-        AppSpace.gutter,
-        AppSpace.lg + bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(title, style: context.text.headlineSmall),
-          ),
-          const SizedBox(height: AppSpace.md),
-          child,
-        ],
-      ),
-    );
-    return Semantics(
+    final c = context.colors;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final safe = MediaQuery.paddingOf(context).bottom;
+    final content = Semantics(
       scopesRoute: true,
       namesRoute: true,
       label: title,
       explicitChildNodes: true,
-      // Siempre desplazable: con texto grande o pantallas bajas, el
-      // contenido nunca se corta.
-      child: SingleChildScrollView(child: content),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: AppSpace.xs),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.softPressed,
+                  borderRadius: AppRadius.pill,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.gutter,
+              AppSpace.xxs,
+              AppSpace.xs,
+              AppSpace.xxs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: AppTypography.heading.copyWith(color: c.ink),
+                    ),
+                  ),
+                ),
+                CircleButton(
+                  icon: AppIcons.close,
+                  tooltip: 'Cerrar',
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+          // Siempre desplazable: con texto grande o pantallas bajas, el
+          // contenido nunca se corta.
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.only(
+                bottom:
+                    AppSpace.md +
+                    keyboard +
+                    (floating ? 0 : math.max(safe, AppSpace.xs)),
+              ),
+              child: child,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!floating) return content;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpace.xs,
+        0,
+        AppSpace.xs,
+        // Con el teclado abierto la hoja se apoya en él.
+        keyboard > 0 ? 0 : math.max(AppSpace.xs, safe - AppSpace.sm),
+      ),
+      child: Material(
+        color: c.surface,
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: AppRadius.floatingSheetAll,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      ),
     );
   }
 }
 
-/// Confirmación de una acción que no se puede deshacer. El botón nombra lo
-/// que se va a perder ("Eliminar Éxito Chapinero"). Devuelve `true` si se
-/// confirma.
+/// Confirma algo que no se puede deshacer. El botón nombra lo que se va a
+/// perder ("Eliminar Éxito Chapinero"). Devuelve `true` si se confirma;
+/// cerrar la hoja es no.
 Future<bool> confirmDestructive(
   BuildContext context, {
   required String title,
@@ -82,36 +157,40 @@ Future<bool> confirmDestructive(
   required String confirmLabel,
   String cancelLabel = 'Mejor no',
 }) async {
-  final ok = await showQSheet<bool>(
+  final ok = await showAppSheet<bool>(
     context,
     title: title,
-    builder: (context) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          message,
-          style: AppTypography.body.copyWith(color: context.colors.inkMuted),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        QButton.danger(
-          label: confirmLabel,
-          onPressed: () {
-            unawaited(HapticFeedback.mediumImpact());
-            Navigator.of(context).pop(true);
-          },
-        ),
-        const SizedBox(height: AppSpace.xs),
-        QButton.secondary(
-          label: cancelLabel,
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-      ],
+    builder: (context) => Padding(
+      padding: AppSpace.side,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            message,
+            style: AppTypography.body.copyWith(color: context.colors.inkMuted),
+          ),
+          const SizedBox(height: AppSpace.lg),
+          AppButton.danger(
+            label: confirmLabel,
+            onPressed: () {
+              Haptics.commit();
+              Navigator.of(context).pop(true);
+            },
+          ),
+          const SizedBox(height: AppSpace.xs),
+          AppButton.secondary(
+            label: cancelLabel,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ],
+      ),
     ),
   );
   return ok ?? false;
 }
 
 /// Opción de una lista de selección.
+@immutable
 class PickOption<T> {
   const PickOption({
     required this.value,
@@ -124,94 +203,52 @@ class PickOption<T> {
   final T value;
   final String title;
   final String? subtitle;
+
+  /// Dato a la derecha (el saldo de una cuenta).
   final String? trailing;
   final Widget? leading;
 }
 
-/// Hoja con una lista de opciones de selección única. Devuelve la elegida.
+/// Hoja con una lista de opciones de selección única. Devuelve la elegida, o
+/// `null` si se cerró sin elegir.
 Future<T?> pickFromSheet<T>(
   BuildContext context, {
   required String title,
   required List<PickOption<T>> options,
   T? selected,
 }) {
-  return showQSheet<T>(
+  return showAppSheet<T>(
     context,
     title: title,
     builder: (context) {
       final c = context.colors;
-      return Column(
+      return RowGroup(
+        withLeading: options.any((o) => o.leading != null),
         children: [
           for (final o in options)
-            Semantics(
-              inMutuallyExclusiveGroup: true,
+            RowTile(
+              leading: o.leading,
+              title: o.title,
+              subtitle: o.subtitle,
+              value: o.trailing == null
+                  ? null
+                  : Text(
+                      o.trailing!,
+                      style: AppTypography.amount.copyWith(color: c.ink),
+                    ),
               selected: o.value == selected,
-              button: true,
-              child: InkWell(
-                borderRadius: AppRadius.controlAll,
-                onTap: () {
-                  unawaited(HapticFeedback.selectionClick());
-                  Navigator.of(context).pop(o.value);
-                },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: AppSize.row),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpace.xs,
-                      horizontal: AppSpace.xxs,
-                    ),
-                    child: Row(
-                      children: [
-                        if (o.leading != null) ...[
-                          o.leading!,
-                          const SizedBox(width: AppSpace.sm),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                o.title,
-                                style: AppTypography.body.copyWith(
-                                  color: c.ink,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (o.subtitle != null)
-                                Text(
-                                  o.subtitle!,
-                                  style: AppTypography.caption.copyWith(
-                                    color: c.inkSubtle,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (o.trailing != null) ...[
-                          const SizedBox(width: AppSpace.sm),
-                          Text(
-                            o.trailing!,
-                            style: AppTypography.body.copyWith(
-                              color: c.ink,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: AppTypography.tabular,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(width: AppSpace.sm),
-                        Icon(
-                          o.value == selected
-                              ? Icons.radio_button_checked_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          color: o.value == selected
-                              ? c.primary
-                              : c.outlineStrong,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              showChevron: false,
+              // El espacio de la marca se reserva: las cifras alinean.
+              trailing: SizedBox(
+                width: AppSize.icon,
+                child: o.value == selected
+                    ? Icon(AppIcons.check, color: c.action)
+                    : null,
               ),
+              onTap: () {
+                Haptics.select();
+                Navigator.of(context).pop(o.value);
+              },
             ),
         ],
       );

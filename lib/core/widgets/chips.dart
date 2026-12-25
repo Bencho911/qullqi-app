@@ -1,0 +1,409 @@
+import 'package:flutter/material.dart';
+
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/tap_target.dart';
+
+/// Una opción de un grupo de chips o de un selector.
+@immutable
+class Choice<T> {
+  const Choice(this.value, this.label, {this.icon});
+
+  final T value;
+  final String label;
+  final IconData? icon;
+}
+
+/// Cápsula que se toca. Elegida: rellena con el color de acción.
+class AppChip extends StatelessWidget {
+  const AppChip({
+    required this.label,
+    required this.onTap,
+    super.key,
+    this.icon,
+    this.trailingIcon,
+    this.selected = false,
+    this.exclusive = false,
+    this.semanticLabel,
+    this.onSky = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  /// Para chips que abren algo ("Octubre ⌄").
+  final IconData? trailingIcon;
+  final bool selected;
+  final bool exclusive;
+  final String? semanticLabel;
+
+  /// Sobre el cielo el relleno cambia para no perderse.
+  final bool onSky;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final fg = selected ? c.onAction : c.ink;
+    return TapTarget(
+      onTap: onTap,
+      label: semanticLabel,
+      selected: selected,
+      exclusive: exclusive,
+      builder: (context, {required pressed}) => AnimatedContainer(
+        duration: AppMotion.of(context, AppMotion.fast),
+        curve: AppMotion.enter,
+        constraints: const BoxConstraints(minHeight: AppSize.chip),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: AppSpace.xs,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? c.action
+              : pressed
+              ? c.softPressed
+              : onSky
+              ? c.skySoft
+              : c.soft,
+          borderRadius: AppRadius.pill,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: AppSize.iconSm, color: fg),
+              const SizedBox(width: AppSpace.xs),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: AppTypography.label.copyWith(color: fg),
+              ),
+            ),
+            if (trailingIcon != null) ...[
+              const SizedBox(width: AppSpace.xxs),
+              Icon(trailingIcon, size: AppSize.iconSm, color: fg),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Grupo de chips donde se elige una sola opción.
+///
+/// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla);
+/// sin él, baja de línea. [trailing] agrega algo al final ("Más").
+class ChoiceChips<T> extends StatelessWidget {
+  const ChoiceChips({
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    super.key,
+    this.label,
+    this.scroll = false,
+    this.padding = AppSpace.side,
+    this.trailing,
+    this.onSky = false,
+  });
+
+  final List<Choice<T>> options;
+  final T? selected;
+  final ValueChanged<T> onSelected;
+
+  /// Nombre del grupo para el lector de pantalla.
+  final String? label;
+  final bool scroll;
+  final EdgeInsets padding;
+  final Widget? trailing;
+  final bool onSky;
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = [
+      for (final o in options)
+        AppChip(
+          label: o.label,
+          icon: o.icon,
+          selected: o.value == selected,
+          exclusive: true,
+          onSky: onSky,
+          onTap: () {
+            if (o.value == selected) return;
+            Haptics.select();
+            onSelected(o.value);
+          },
+        ),
+      ?trailing,
+    ];
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: scroll
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: padding,
+              child: Row(spacing: AppSpace.xs, children: chips),
+            )
+          : Padding(
+              padding: padding,
+              child: Wrap(spacing: AppSpace.xs, children: chips),
+            ),
+    );
+  }
+}
+
+/// Grupo de chips donde se pueden elegir varias opciones.
+class MultiChips<T> extends StatelessWidget {
+  const MultiChips({
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    super.key,
+    this.label,
+    this.padding = AppSpace.side,
+  });
+
+  final List<Choice<T>> options;
+  final Set<T> selected;
+  final ValueChanged<Set<T>> onChanged;
+  final String? label;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: Padding(
+        padding: padding,
+        child: Wrap(
+          spacing: AppSpace.xs,
+          children: [
+            for (final o in options)
+              AppChip(
+                label: o.label,
+                // Además del color, una marca: se pueden elegir varias.
+                icon: selected.contains(o.value) ? AppIcons.check : o.icon,
+                selected: selected.contains(o.value),
+                onTap: () {
+                  Haptics.select();
+                  final next = {...selected};
+                  if (!next.remove(o.value)) next.add(o.value);
+                  onChanged(next);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Selector de 2 o 3 opciones cortas que siempre están a la vista. Un
+/// indicador se desliza bajo la elegida. Con texto grande o poco ancho, las
+/// opciones se apilan en vez de encogerse.
+class Segmented<T> extends StatelessWidget {
+  const Segmented({
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    super.key,
+    this.label,
+    this.onSky = false,
+  });
+
+  final List<Choice<T>> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final String? label;
+  final bool onSky;
+
+  static const double _inset = AppSpace.xxs;
+
+  /// Si las etiquetas caben en segmentos iguales.
+  bool _fits(BuildContext context, double width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final slot = (width - _inset * 2) / options.length - AppSpace.md;
+    return options.every((o) {
+      final painter = TextPainter(
+        text: TextSpan(text: o.label, style: AppTypography.label),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final icon = o.icon == null ? 0 : AppSize.iconSm + AppSpace.xs;
+      final fits = painter.width + icon <= slot;
+      painter.dispose();
+      return fits;
+    });
+  }
+
+  void _pick(T value) {
+    if (value == selected) return;
+    Haptics.select();
+    onSelected(value);
+  }
+
+  Widget _segment(BuildContext context, Choice<T> o) {
+    final c = context.colors;
+    final on = o.value == selected;
+    final color = on ? c.onAction : c.ink;
+    return TapTarget(
+      onTap: () => _pick(o.value),
+      selected: on,
+      exclusive: true,
+      builder: (context, {required pressed}) => Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xs,
+          vertical: AppSpace.xs,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (o.icon != null) ...[
+              Icon(o.icon, size: AppSize.iconSm, color: color),
+              const SizedBox(width: AppSpace.xs),
+            ],
+            Flexible(
+              child: AnimatedDefaultTextStyle(
+                duration: AppMotion.of(context, AppMotion.fast),
+                style: AppTypography.label.copyWith(color: color),
+                child: Text(o.label, textAlign: TextAlign.center),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final track = onSky ? c.skySoft : c.soft;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final index = options.indexWhere((o) => o.value == selected);
+          final fits = _fits(context, box.maxWidth);
+          final n = options.length;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: track,
+              borderRadius: fits ? AppRadius.pill : AppRadius.objectAll,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(_inset),
+              child: Stack(
+                children: [
+                  if (index >= 0)
+                    Positioned.fill(
+                      child: AnimatedAlign(
+                        duration: AppMotion.of(context, AppMotion.standard),
+                        curve: AppMotion.enter,
+                        alignment: fits
+                            ? Alignment(n == 1 ? 0 : index / (n - 1) * 2 - 1, 0)
+                            : Alignment(
+                                0,
+                                n == 1 ? 0 : index / (n - 1) * 2 - 1,
+                              ),
+                        child: FractionallySizedBox(
+                          widthFactor: fits ? 1 / n : 1,
+                          heightFactor: fits ? 1 : 1 / n,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: c.action,
+                              borderRadius: fits
+                                  ? AppRadius.pill
+                                  : BorderRadius.circular(
+                                      AppRadius.object - _inset,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (fits)
+                    Row(
+                      children: [
+                        for (final o in options)
+                          Expanded(child: _segment(context, o)),
+                      ],
+                    )
+                  else
+                    Column(
+                      children: [
+                        for (final o in options)
+                          SizedBox(
+                            width: double.infinity,
+                            child: _segment(context, o),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+enum TagTone { neutral, info, success, warning, danger, transfer, business }
+
+/// Estado corto ("Vencida", "Negocio"). Se lee, no se toca: por eso tiene
+/// esquinas rectas, al revés que los chips. Siempre lleva texto.
+class Tag extends StatelessWidget {
+  const Tag(this.label, {super.key, this.tone = TagTone.neutral, this.icon});
+
+  final String label;
+  final TagTone tone;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final (bg, fg) = switch (tone) {
+      TagTone.neutral => (c.soft, c.inkMuted),
+      TagTone.info => (c.soft, c.ink),
+      TagTone.success => (c.incomeSoft, c.income),
+      TagTone.warning => (c.warningSoft, c.warning),
+      TagTone.danger => (c.dangerSoft, c.dangerInk),
+      TagTone.transfer => (c.transferSoft, c.transfer),
+      TagTone.business => (c.businessSoft, c.business),
+    };
+    return ColoredBox(
+      color: bg,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: AppSpace.xxs),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: AppTypography.micro.copyWith(color: fg, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

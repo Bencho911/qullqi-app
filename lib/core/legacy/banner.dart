@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-
+import 'package:inti/core/legacy/legacy_tokens.dart';
+import 'package:inti/core/legacy/q_button.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/q_button.dart';
 
 enum BannerTone { warning, danger, info }
 
@@ -52,7 +52,10 @@ class QBanner extends StatelessWidget {
     return Semantics(
       container: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(color: bg, borderRadius: AppRadius.cardAll),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: LegacyRadius.cardAll,
+        ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.md,
@@ -78,7 +81,7 @@ class QBanner extends StatelessWidget {
                         ),
                         Text(
                           message,
-                          style: AppTypography.caption.copyWith(color: fg),
+                          style: LegacyType.caption.copyWith(color: fg),
                         ),
                       ],
                     ),
