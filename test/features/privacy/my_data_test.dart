@@ -105,6 +105,8 @@ void main() {
     for (final e in counts.entries) {
       expect(doc[e.key] as List<dynamic>, hasLength(e.value), reason: e.key);
     }
+    final invoice = (doc['facturas'] as List<dynamic>).first;
+    expect((invoice as Map<String, dynamic>).keys, contains('concepto'));
   });
 
   testWidgets('los movimientos salen para Excel', (tester) async {

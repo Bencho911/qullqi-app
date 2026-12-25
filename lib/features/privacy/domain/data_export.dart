@@ -184,6 +184,7 @@ DataExport buildDataExport({
         {
           'numero': i.number,
           'cliente': i.client,
+          'concepto': i.concept,
           'valor': i.base,
           'iva': i.iva,
           'total': i.total,

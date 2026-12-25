@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
@@ -85,16 +84,9 @@ class PaymentRow extends StatelessWidget {
   }
 }
 
-/// Lleva a donde se resuelve un pago: la tarjeta, los pagos a proveedores, el
-/// IVA o, si es un pago fijo, su detalle.
+/// Lleva a donde se resuelve un pago o, si es un pago fijo, muestra su detalle.
 void openPayment(BuildContext context, UpcomingPayment p) {
-  final route = switch (p.kind) {
-    PaymentKind.card when p.accountId != null => Routes.account(p.accountId!),
-    PaymentKind.tax => Routes.iva,
-    _ when p.id.startsWith('bill:') => Routes.bills,
-    _ => null,
-  };
-  if (route != null) {
+  if (p.route case final route?) {
     unawaited(context.push(route));
     return;
   }

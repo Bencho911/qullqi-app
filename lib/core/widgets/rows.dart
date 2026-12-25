@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/feel/haptics.dart';
@@ -387,6 +389,9 @@ class CheckTile extends StatelessWidget {
   final String? error;
   final EdgeInsets padding;
 
+  /// Aire que la casilla trae a cada lado (mide 18 y ocupa 48).
+  static const double _boxInset = 15;
+
   void _toggle() {
     Haptics.select();
     onChanged(!value);
@@ -399,7 +404,12 @@ class CheckTile extends StatelessWidget {
       child: InkWell(
         onTap: _toggle,
         child: Padding(
-          padding: padding.copyWith(top: AppSpace.xxs, bottom: AppSpace.xxs),
+          // El cuadro queda en el margen, como los campos de arriba.
+          padding: padding.copyWith(
+            left: math.max(0, padding.left - _boxInset),
+            top: AppSpace.xxs,
+            bottom: AppSpace.xxs,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -408,7 +418,6 @@ class CheckTile extends StatelessWidget {
                 isError: error != null,
                 onChanged: (_) => _toggle(),
               ),
-              const SizedBox(width: AppSpace.xxs),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
