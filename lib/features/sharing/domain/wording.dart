@@ -1,0 +1,112 @@
+import 'package:inti/core/money/money.dart';
+import 'package:inti/features/sharing/domain/sharing.dart';
+
+// Cómo se habla de las personas en toda el área.
+//
+// "Tú" cambia el verbo y la preposición ("Pagaste tú", "Te toca a ti"); los
+// demás van por su nombre. Cada frase se arma aquí para que ninguna pantalla
+// diga "Pagó Tú".
+
+/// Cómo se escribe un monto: [Cop.format] para leer, [Cop.spoken] para oír.
+typedef Pesos = String Function(int pesos);
+
+/// "Ana", "Ana y Beto", "Ana, Beto e Inés".
+String joinNames(List<String> names) {
+  if (names.length < 2) return names.join();
+  final last = names.last;
+  // La "y" cambia antes del sonido i: "Laura e Inés".
+  final and = RegExp('^(i|í|hi(?!e))', caseSensitive: false).hasMatch(last)
+      ? 'e'
+      : 'y';
+  return '${names.sublist(0, names.length - 1).join(', ')} $and $last';
+}
+
+/// "Laura, Andrés y tú": los demás primero y tú de último. Si son más de
+/// [max], el resto se cuenta: "Laura, Andrés y 5 más".
+String namesOf(Iterable<Person> people, {int max = 4}) {
+  final names = [
+    for (final p in people)
+      if (!p.isMe) p.name,
+    if (people.any((p) => p.isMe)) 'tú',
+  ];
+  if (names.length <= max) return joinNames(names);
+  final shown = names.take(max - 1);
+  return '${shown.join(', ')} y ${names.length - shown.length} más';
+}
+
+/// "2 personas", "1 persona".
+String peopleCount(int n) => n == 1 ? '1 persona' : '$n personas';
+
+/// "Te deben $74.500", "Debes $30.000" o "Estás a mano".
+String myBalanceLine(int balance, {Pesos pesos = Cop.format}) => balance > 0
+    ? 'Te deben ${pesos(balance)}'
+    : balance < 0
+    ? 'Debes ${pesos(-balance)}'
+    : 'Estás a mano';
+
+/// Lo mismo, pero hablando de cualquier persona.
+String balanceLineOf(Person p, int balance, {Pesos pesos = Cop.format}) {
+  if (p.isMe) return myBalanceLine(balance, pesos: pesos);
+  return balance > 0
+      ? 'Le deben ${pesos(balance)}'
+      : balance < 0
+      ? 'Debe ${pesos(-balance)}'
+      : 'A mano';
+}
+
+/// "Laura te debe $30.000", "Le debes $30.000 a Laura".
+String owesLine(
+  Person from,
+  Person to,
+  int amount, {
+  Pesos pesos = Cop.format,
+}) => to.isMe
+    ? '${from.name} te debe ${pesos(amount)}'
+    : from.isMe
+    ? 'Le debes ${pesos(amount)} a ${to.name}'
+    : '${from.name} le debe ${pesos(amount)} a ${to.name}';
+
+/// "Laura te pagó $30.000", "Le pagaste $30.000 a Laura".
+String paidBackLine(
+  Person from,
+  Person to,
+  int amount, {
+  Pesos pesos = Cop.format,
+}) => to.isMe
+    ? '${from.name} te pagó ${pesos(amount)}'
+    : from.isMe
+    ? 'Le pagaste ${pesos(amount)} a ${to.name}'
+    : '${from.name} le pagó ${pesos(amount)} a ${to.name}';
+
+/// "Pagaste tú", "Pagó Laura".
+String paidByLine(Person p) => p.isMe ? 'Pagaste tú' : 'Pagó ${p.name}';
+
+/// "Te toca a ti", "Le toca a Laura".
+String shareLine(Person p) => p.isMe ? 'Te toca a ti' : 'Le toca a ${p.name}';
+
+/// "Pusiste $500.000", "Laura puso $500.000".
+String putLine(Person p, int amount, {Pesos pesos = Cop.format}) =>
+    p.isMe ? 'Pusiste ${pesos(amount)}' : '${p.name} puso ${pesos(amount)}';
+
+/// Recordatorio de una deuda, para mandar por chat. Amable: es alguien
+/// cercano, no un cobro.
+String debtReminder(PersonDebt d) =>
+    'Hola, ${d.person}. Te recuerdo los ${Cop.format(d.amount)}'
+    '${d.concept.isEmpty ? '' : ' (${d.concept})'}. Me los puedes pasar '
+    'cuando te quede fácil. ¡Gracias!';
+
+/// Lo mismo con las cuentas de un grupo.
+String groupReminder(SharedGroup group, Person who, int amount) =>
+    'Hola, ${who.name}. Hice las cuentas de ${group.name} y para quedar a '
+    'mano faltan ${Cop.format(amount)}. Me los puedes pasar cuando te quede '
+    'fácil. ¡Gracias!';
+
+/// Cuánto pone cada quien, para mandar al grupo de la salida.
+String splitMessage(BillSplit s, {required int tipPercent}) {
+  final bill = tipPercent == 0
+      ? 'La cuenta fue de ${Cop.format(s.bill)}.'
+      : 'La cuenta fue de ${Cop.format(s.bill)} y con propina del '
+            '$tipPercent % queda en ${Cop.format(s.total)}.';
+  return '$bill Entre ${s.people}, cada persona pone '
+      '${Cop.format(s.perPerson)}.';
+}

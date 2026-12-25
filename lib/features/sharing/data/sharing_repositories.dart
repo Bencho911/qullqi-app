@@ -28,16 +28,37 @@ abstract interface class GroupsRepository {
     required List<String> otherMembers,
   });
 
-  /// Reparte en partes iguales entre [participants].
+  /// Agrega a alguien: cuenta para los gastos que vengan, no para los de antes.
+  Future<void> addMember({required String groupId, required String name});
+
+  /// Saca a alguien. Sus gastos y lo que falta por pagar siguen en las
+  /// cuentas; solo deja de aparecer en los gastos nuevos.
+  Future<void> removeMember({
+    required String groupId,
+    required String personId,
+  });
+
+  /// Deshace [removeMember].
+  Future<void> restoreMember({
+    required String groupId,
+    required String personId,
+  });
+
+  /// Reparte en partes iguales entre [participants] o, si no es igual para
+  /// todos, según [shares], que tiene que sumar [amount].
   Future<SharedExpense> addExpense({
     required String groupId,
     required String title,
     required int amount,
     required String paidBy,
     required List<String> participants,
+    Map<String, int>? shares,
   });
 
   Future<void> deleteExpense(String id);
+
+  /// Deshace [deleteExpense]: el gasto vuelve igual y con su fecha.
+  Future<void> restoreExpense(String id);
 
   /// [from] le pagó [amount] a [to].
   Future<void> settle({
@@ -46,6 +67,16 @@ abstract interface class GroupsRepository {
     required String to,
     required int amount,
   });
+
+  /// Anota varios pagos de una vez: todos o ninguno. Devuelve lo anotado para
+  /// poder deshacerlo.
+  Future<List<Settlement>> settleAll({
+    required String groupId,
+    required List<Transfer> transfers,
+  });
+
+  /// Borra pagos anotados: vuelve a deberse lo que cubrían.
+  Future<void> deleteSettlements(Set<String> ids);
 
   Future<void> deleteGroup(String id);
 }
@@ -74,13 +105,16 @@ final settlementsProvider = StreamProvider<List<Settlement>>(
 class MockGroupsRepository implements GroupsRepository {
   MockGroupsRepository({required this.now, required this.latency})
     : _groups = MemoryList(initial: _seedGroups(now()), latency: latency),
-      _expenses = MemoryList(initial: _seedExpenses(now()), latency: latency),
+      _expenses = _Undoable(
+        MemoryList(initial: _seedExpenses(now()), latency: latency),
+        (e) => e.id,
+      ),
       _settlements = MemoryList<Settlement>(initial: [], latency: latency);
 
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<SharedGroup> _groups;
-  final MemoryList<SharedExpense> _expenses;
+  final _Undoable<SharedExpense> _expenses;
   final MemoryList<Settlement> _settlements;
   int _seq = 0;
 
@@ -112,6 +146,35 @@ class MockGroupsRepository implements GroupsRepository {
     return group;
   }
 
+  Future<void> _changeGroup(
+    String id,
+    SharedGroup Function(SharedGroup) change,
+  ) async {
+    await _groups.roundTrip();
+    _groups.update((g) => g.id == id, change);
+  }
+
+  @override
+  Future<void> addMember({required String groupId, required String name}) {
+    final person = Person(id: '$groupId-p${_seq++}', name: name.trim());
+    return _changeGroup(groupId, (g) => g.withMember(person));
+  }
+
+  @override
+  Future<void> removeMember({
+    required String groupId,
+    required String personId,
+  }) => _changeGroup(groupId, (g) => g.withoutMember(personId));
+
+  @override
+  Future<void> restoreMember({
+    required String groupId,
+    required String personId,
+  }) => _changeGroup(groupId, (g) {
+    final person = g.member(personId);
+    return person == null ? g : g.withMember(person);
+  });
+
   @override
   Future<SharedExpense> addExpense({
     required String groupId,
@@ -119,15 +182,20 @@ class MockGroupsRepository implements GroupsRepository {
     required int amount,
     required String paidBy,
     required List<String> participants,
+    Map<String, int>? shares,
   }) async {
+    final split = shares ?? splitEvenly(amount, participants);
+    if (split.values.fold(0, (sum, v) => sum + v) != amount) {
+      throw ArgumentError.value(shares, 'shares', 'No suma $amount');
+    }
     await _expenses.roundTrip();
-    final e = SharedExpense.equal(
+    final e = SharedExpense(
       id: 'e-new-${_seq++}',
       groupId: groupId,
       title: title.trim(),
       amount: amount,
       paidBy: paidBy,
-      participants: participants,
+      shares: split,
       date: dateOnly(now()),
     );
     _expenses.prepend(e);
@@ -135,10 +203,10 @@ class MockGroupsRepository implements GroupsRepository {
   }
 
   @override
-  Future<void> deleteExpense(String id) async {
-    await _expenses.roundTrip();
-    _expenses.removeWhere((e) => e.id == id);
-  }
+  Future<void> deleteExpense(String id) => _expenses.remove(id);
+
+  @override
+  Future<void> restoreExpense(String id) => _expenses.restore(id);
 
   @override
   Future<void> settle({
@@ -146,18 +214,36 @@ class MockGroupsRepository implements GroupsRepository {
     required String from,
     required String to,
     required int amount,
+  }) => settleAll(
+    groupId: groupId,
+    transfers: [Transfer(from: from, to: to, amount: amount)],
+  );
+
+  @override
+  Future<List<Settlement>> settleAll({
+    required String groupId,
+    required List<Transfer> transfers,
   }) async {
     await _settlements.roundTrip();
-    _settlements.prepend(
-      Settlement(
-        id: 's-new-${_seq++}',
-        groupId: groupId,
-        from: from,
-        to: to,
-        amount: amount,
-        date: dateOnly(now()),
-      ),
-    );
+    final today = dateOnly(now());
+    final done = [
+      for (final t in transfers)
+        Settlement(
+          id: 's-new-${_seq++}',
+          groupId: groupId,
+          from: t.from,
+          to: t.to,
+          amount: t.amount,
+          date: today,
+        ),
+    ]..forEach(_settlements.prepend);
+    return done;
+  }
+
+  @override
+  Future<void> deleteSettlements(Set<String> ids) async {
+    await _settlements.roundTrip();
+    _settlements.removeWhere((s) => ids.contains(s.id));
   }
 
   @override
@@ -245,6 +331,49 @@ class MockGroupsRepository implements GroupsRepository {
   }
 }
 
+/// Lista en memoria donde eliminar se puede deshacer: lo eliminado se esconde,
+/// y al restaurarlo vuelve igual y en su lugar.
+class _Undoable<T> {
+  _Undoable(this._list, this._idOf);
+
+  final MemoryList<T> _list;
+  final String Function(T) _idOf;
+  final Set<String> _hidden = {};
+
+  Stream<List<T>> watch() => _list.watch().map(
+    (all) => [
+      for (final item in all)
+        if (!_hidden.contains(_idOf(item))) item,
+    ],
+  );
+
+  Future<void> roundTrip() => _list.roundTrip();
+
+  void prepend(T item) => _list.prepend(item);
+
+  void update(bool Function(T) test, T Function(T) change) =>
+      _list.update(test, change);
+
+  void removeWhere(bool Function(T) test) => _list.removeWhere(test);
+
+  Future<void> remove(String id) async {
+    await _list.roundTrip();
+    _hidden.add(id);
+    _announce();
+  }
+
+  Future<void> restore(String id) async {
+    await _list.roundTrip();
+    _hidden.remove(id);
+    _announce();
+  }
+
+  /// Vuelve a emitir la lista, ya sin lo escondido.
+  void _announce() => _list.update((_) => false, (item) => item);
+
+  void dispose() => _list.dispose();
+}
+
 // ---------------------------------------------------------------------------
 // Deudas entre personas
 // ---------------------------------------------------------------------------
@@ -252,15 +381,27 @@ class MockGroupsRepository implements GroupsRepository {
 abstract interface class DebtsRepository {
   Stream<List<PersonDebt>> watch();
 
+  /// [date] es desde cuándo se debe; por defecto, hoy.
   Future<PersonDebt> add({
     required String person,
     required int amount,
     required DebtDirection direction,
     required String concept,
+    DateTime? date,
   });
 
+  /// Anota varias deudas de una vez: todas o ninguna. Si falla no queda nada a
+  /// medias, y volver a intentar no las repite.
+  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts);
+
   Future<void> markSettled(String id);
+
+  /// Deshace [markSettled]: la deuda vuelve a estar pendiente.
+  Future<void> reopen(String id);
   Future<void> delete(String id);
+
+  /// Deshace [delete]: la deuda vuelve igual y con su fecha.
+  Future<void> restore(String id);
 }
 
 final debtsRepositoryProvider = Provider<DebtsRepository>((ref) {
@@ -278,11 +419,14 @@ final personDebtsProvider = StreamProvider<List<PersonDebt>>(
 
 class MockDebtsRepository implements DebtsRepository {
   MockDebtsRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+    : _store = _Undoable(
+        MemoryList(initial: _seed(now()), latency: latency),
+        (d) => d.id,
+      );
 
   final DateTime Function() now;
   final Duration latency;
-  final MemoryList<PersonDebt> _store;
+  final _Undoable<PersonDebt> _store;
   int _seq = 0;
 
   @override
@@ -294,18 +438,37 @@ class MockDebtsRepository implements DebtsRepository {
     required int amount,
     required DebtDirection direction,
     required String concept,
+    DateTime? date,
   }) async {
+    final added = await addAll([
+      DebtDraft(
+        person: person,
+        amount: amount,
+        direction: direction,
+        concept: concept,
+        date: date,
+      ),
+    ]);
+    return added.single;
+  }
+
+  @override
+  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts) async {
+    // Una sola ida y vuelta: o llega todo o no se anota nada.
     await _store.roundTrip();
-    final d = PersonDebt(
-      id: 'd-new-${_seq++}',
-      person: person.trim(),
-      amount: amount,
-      direction: direction,
-      concept: concept.trim(),
-      date: dateOnly(now()),
-    );
-    _store.prepend(d);
-    return d;
+    final debts = [
+      for (final d in drafts)
+        PersonDebt(
+          id: 'd-new-${_seq++}',
+          person: d.person.trim(),
+          amount: d.amount,
+          direction: d.direction,
+          concept: d.concept.trim(),
+          date: dateOnly(d.date ?? now()),
+        ),
+    ];
+    debts.reversed.forEach(_store.prepend);
+    return debts;
   }
 
   @override
@@ -316,10 +479,16 @@ class MockDebtsRepository implements DebtsRepository {
   }
 
   @override
-  Future<void> delete(String id) async {
+  Future<void> reopen(String id) async {
     await _store.roundTrip();
-    _store.removeWhere((d) => d.id == id);
+    _store.update((d) => d.id == id, (d) => d.reopen());
   }
+
+  @override
+  Future<void> delete(String id) => _store.remove(id);
+
+  @override
+  Future<void> restore(String id) => _store.restore(id);
 
   void dispose() => _store.dispose();
 
