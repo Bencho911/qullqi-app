@@ -178,42 +178,46 @@ class FieldMessage extends StatelessWidget {
         : warning != null
         ? (warning!, c.warning, AppIcons.info)
         : (help, c.inkMuted, null);
-    return AnimatedSize(
-      duration: AppMotion.of(context, AppMotion.fast),
-      curve: AppMotion.enter,
-      alignment: Alignment.topCenter,
-      child: text == null
-          ? const SizedBox(width: double.infinity)
-          : Padding(
-              padding: const EdgeInsets.only(top: AppSpace.xs),
-              child: Semantics(
-                liveRegion: icon != null,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (icon != null) ...[
-                      ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Icon(icon, size: AppSize.iconSm, color: color),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpace.xs - 2),
-                    ],
-                    Expanded(
-                      child: Text(
-                        text,
-                        style:
-                            (icon == null
-                                    ? AppTypography.small
-                                    : AppTypography.label)
-                                .copyWith(color: color),
+    final message = text == null
+        ? const SizedBox(width: double.infinity)
+        : Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Semantics(
+              liveRegion: icon != null,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (icon != null) ...[
+                    ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(icon, size: AppSize.iconSm, color: color),
                       ),
                     ),
+                    const SizedBox(width: AppSpace.xs - 2),
                   ],
-                ),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style:
+                          (icon == null
+                                  ? AppTypography.small
+                                  : AppTypography.label)
+                              .copyWith(color: color),
+                    ),
+                  ),
+                ],
               ),
             ),
+          );
+    // Con duración cero, `AnimatedSize` se vuelve a medir mientras se mide y
+    // Flutter lo rechaza: sin movimiento, el mensaje cambia y ya.
+    if (AppMotion.reduced(context)) return message;
+    return AnimatedSize(
+      duration: AppMotion.fast,
+      curve: AppMotion.enter,
+      alignment: Alignment.topCenter,
+      child: message,
     );
   }
 }
