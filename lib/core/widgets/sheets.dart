@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -185,6 +186,7 @@ Future<bool> confirmDestructive(
         children: [
           Text(
             message,
+            semanticsLabel: Cop.spokenIn(message),
             style: AppTypography.body.copyWith(color: context.colors.inkMuted),
           ),
           const SizedBox(height: AppSpace.lg),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -82,6 +83,7 @@ class AppChip extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
+                semanticsLabel: Cop.spokenIn(label),
                 style: AppTypography.label.copyWith(color: fg),
               ),
             ),
