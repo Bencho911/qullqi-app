@@ -1,28 +1,35 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:inti/core/format/dates.dart';
-import 'package:inti/core/legacy/legacy.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/security/confirm_identity.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/move_money/data/money_mover.dart';
-import 'package:inti/features/move_money/domain/move_preset.dart';
+import 'package:inti/features/move_money/domain/card_amounts.dart';
 import 'package:inti/features/move_money/domain/move.dart';
+import 'package:inti/features/move_money/domain/move_preset.dart';
+import 'package:inti/features/move_money/presentation/widgets/move_form.dart';
+import 'package:inti/features/move_money/presentation/widgets/move_result_view.dart';
+import 'package:inti/features/move_money/presentation/widgets/move_review.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 
 enum _Step { form, review, sending, result }
 
-/// Mover plata entre tus cuentas en cuatro pasos claros:
-/// elegir (desde, hacia, cuánto) → revisar → confirmar que eres tú →
-/// resultado con comprobante.
+/// Mover plata entre tus cuentas o pagar una tarjeta, en cuatro pasos: elegir,
+/// revisar, confirmar que eres tú y el resultado.
+///
+/// Si la plata va a una tarjeta, todo el recorrido dice "pagar".
 class MoveMoneyPage extends ConsumerStatefulWidget {
   const MoveMoneyPage({super.key, this.preset});
 
@@ -36,25 +43,31 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
   _Step _step = _Step.form;
   late String? _fromId = widget.preset?.fromId;
   late String? _toId = widget.preset?.toId;
-  String _digits = '';
-  bool _tried = false;
-  late MoveResult _result;
 
-  int get _amount => AmountInput.value(_digits);
+  /// Lo escrito o lo que puso una opción; `null` si no se ha tocado.
+  String? _digits;
+
+  /// [_digits] lo puso una opción ("Pago mínimo"): la siguiente tecla empieza
+  /// de nuevo en vez de pegarle cifras.
+  bool _fromOption = false;
+  bool _tried = false;
+
+  /// La hoja para confirmar ya está abierta.
+  bool _confirming = false;
+
+  /// La orden que se está revisando o ya se mandó.
+  MoveOrder? _order;
+  late MoveResult _result;
 
   Account? _find(List<Account> all, String? id) =>
       all.where((a) => a.id == id).firstOrNull;
 
-  /// Origen por defecto: la cuenta con más plata que se pueda usar.
+  /// La elegida o, si no, la que más plata tiene entre las que se pueden usar.
   Account? _from(List<Account> all) {
     final usable =
         all
-            .where(
-              (a) =>
-                  !a.isCard &&
-                  a.paymentsEnabled &&
-                  a.status != ConnectionStatus.needsReconnect,
-            )
+            .where((a) => !a.isCard && a.paymentsEnabled && a.id != _toId)
+            .where((a) => a.status != ConnectionStatus.needsReconnect)
             .toList()
           ..sort((a, b) => b.balance.compareTo(a.balance));
     return _find(all, _fromId) ?? usable.firstOrNull;
@@ -64,374 +77,229 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
       _find(all, _toId) ??
       all.where((a) => a.id != from?.id && !a.isCard).firstOrNull;
 
-  Future<void> _send(Account from, Account to) async {
-    final ok = await confirmIdentity(
-      context,
-      reason:
-          'Para mover ${Cop.format(_amount)} de ${from.shortName} a '
-          '${to.shortName}.',
-      pinOnly: _amount >= highAmountThreshold,
-      pinOnlyNote: 'Por ser un monto alto, escribe tu PIN de Inti.',
-    );
-    if (!ok || !mounted) return;
-    setState(() => _step = _Step.sending);
-    try {
-      final r = await ref
-          .read(moneyMoverProvider)
-          .move(from: from, to: to, amount: _amount);
-      if (!mounted) return;
-      // La vibración nunca debe bloquear el flujo.
-      unawaited(HapticFeedback.mediumImpact());
+  /// Al pagar una tarjeta empieza en el pago total: es lo que más se hace.
+  String _digitsFor(Account? to) {
+    if (_digits != null) return _digits!;
+    if (to == null || !to.isCard) return '';
+    return '${cardAmounts(to).values.firstOrNull ?? ''}';
+  }
+
+  /// Lo que llega del teclado. [shown] es lo que se veía; con [replace] lo puso
+  /// una opción y solo cuentan las teclas nuevas.
+  void _type(String digits, String shown, {required bool replace}) =>
       setState(() {
-        _result = r;
-        _step = _Step.result;
+        _digits = replace && digits.length > shown.length
+            ? AmountInput.press('', digits.substring(shown.length))
+            : digits;
+        _fromOption = false;
+        _tried = false;
       });
-    } on Object {
-      if (!mounted) return;
-      setState(() {
-        _result = MoveResult(
-          status: MoveStatus.rejected,
-          reference: '—',
-          when: DateTime.now(),
-          reason:
-              'Se perdió la conexión. No se movió nada; inténtalo de '
-              'nuevo.',
-        );
-        _step = _Step.result;
-      });
-    }
-  }
 
-  @override
-  Widget build(BuildContext context) {
-    final accountsAsync = ref.watch(accountsProvider);
-    if (!accountsAsync.hasValue) {
-      // Mientras cargan (o si fallan) las cuentas, la pantalla lo dice.
-      return Scaffold(
-        appBar: AppBar(
-          leading: const CloseButton(),
-          title: const Text('Mover plata'),
-        ),
-        body: SafeArea(child: AccountsGate(builder: (_) => const SizedBox())),
-      );
-    }
-    final accounts = accountsAsync.requireValue;
-    final from = _from(accounts);
-    final to = _to(accounts, from);
-    final problem = validateMove(from: from, to: to, amount: _amount);
-
-    final body = switch (_step) {
-      _Step.form => _form(context, accounts, from, to, problem),
-      _Step.review => _review(context, from!, to!),
-      _Step.sending => _Sending(amount: _amount, to: to!),
-      _Step.result => _ResultView(
-        result: _result,
-        amount: _amount,
-        from: from!,
-        to: to!,
-        onDone: () => Navigator.of(context).pop(),
-        onRetry: () => setState(() => _step = _Step.review),
-      ),
-    };
-
-    return PopScope(
-      // Desde la revisión, "atrás" vuelve al formulario; mientras se envía
-      // no se puede salir.
-      canPop: _step == _Step.form || _step == _Step.result,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step == _Step.review) {
-          setState(() => _step = _Step.form);
-        }
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: _step == _Step.review
-              ? BackButton(onPressed: () => setState(() => _step = _Step.form))
-              : _step == _Step.sending
-              ? const SizedBox.shrink()
-              : const CloseButton(),
-          title: Text(switch (_step) {
-            _Step.form => 'Mover plata',
-            _Step.review => 'Revisa antes de mover',
-            _ => '',
-          }),
-        ),
-        body: SafeArea(
-          child: AnimatedSwitcher(
-            duration: AppMotion.of(context, AppMotion.standard),
-            child: KeyedSubtree(key: ValueKey(_step), child: body),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _form(
-    BuildContext context,
-    List<Account> accounts,
-    Account? from,
-    Account? to,
-    MoveProblem? problem,
-  ) {
-    final sources = accounts.where((a) => !a.isCard).toList();
-    final targets = accounts.where((a) => a.id != from?.id).toList();
-    // Solo se avisa del problema cuando ya hay algo que corregir.
-    final shown =
-        problem == null || (problem == MoveProblem.noAmount && !_tried)
-        ? null
-        : moveProblemMessage(problem, from: from, to: to);
-    final fromProblem = {
-      MoveProblem.insufficientFunds,
-      MoveProblem.sourceDisconnected,
-      MoveProblem.sourceManual,
-      MoveProblem.paymentsNotEnabled,
-    }.contains(problem);
-
-    return KeypadLayout(
-      fields: [
-        AmountDisplay(
-          digits: _digits,
-          label: '¿Cuánto quieres mover?',
-          error: fromProblem ? null : shown,
-        ),
-        const SizedBox(height: AppSpace.sm),
-        AccountField(
-          label: 'Desde',
-          account: from,
-          error: fromProblem ? shown : null,
-          onTap: () async {
-            final id = await pickAccount(
-              context,
-              title: 'Desde qué cuenta',
-              accounts: sources,
-              selected: from?.id,
-            );
-            if (id != null) {
-              setState(() {
-                _fromId = id;
-                if (_toId == id) _toId = null;
-              });
-            }
-          },
-        ),
-        const SizedBox(height: AppSpace.xs),
-        AccountField(
-          label: to?.isCard ?? false ? 'Tarjeta a pagar' : 'Hacia',
-          account: to,
-          onTap: () async {
-            final id = await pickAccount(
-              context,
-              title: 'Hacia qué cuenta',
-              accounts: targets,
-              selected: to?.id,
-            );
-            if (id != null) setState(() => _toId = id);
-          },
-        ),
-        if (from != null && !from.isCard && from.balance > 0) ...[
-          const SizedBox(height: AppSpace.xs),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: QButton.text(
-              label: to?.isCard ?? false
-                  ? 'Pagar toda la deuda'
-                  : 'Mover todo el saldo',
-              onPressed: () => setState(() {
-                final all = to?.isCard ?? false
-                    ? to!.debt.clamp(0, from.balance)
-                    : from.balance;
-                _digits = all > 0 ? '$all' : '';
-              }),
-            ),
-          ),
-        ],
-      ],
-      keypad: AmountKeypad(
-        digits: _digits,
-        onChanged: (d) => setState(() {
-          _digits = d;
-          _tried = false;
-        }),
-      ),
-      action: QButton(
-        label: 'Revisar',
-        onPressed: () {
-          if (problem != null) {
-            setState(() => _tried = true);
-            return;
-          }
-          // Se fijan las cuentas: los saldos cambian al mover y el
-          // origen por defecto no debe saltar a otra cuenta.
-          setState(() {
-            _fromId = from!.id;
-            _toId = to!.id;
-            _step = _Step.review;
-          });
-        },
-      ),
-    );
-  }
-
-  Widget _review(BuildContext context, Account from, Account to) {
-    final c = context.colors;
-    final instant = {'nequi', 'daviplata'}.contains(from.id);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
-      ),
-      children: [
-        Text('Vas a mover', style: context.text.bodySmall),
-        MoneyText(_amount, style: AppTypography.display.copyWith(color: c.ink)),
-        const SizedBox(height: AppSpace.lg),
-        QCard(
-          child: Column(
-            children: [
-              DetailLine('Desde', from.shortName),
-              DetailLine(to.isCard ? 'Tarjeta a pagar' : 'Hacia', to.shortName),
-              const DetailLine('Costo', 'Sin costo'),
-              DetailLine('Llega', instant ? 'Al instante' : 'Hoy mismo'),
-              if (to.isCard)
-                DetailLine(
-                  'Deuda después',
-                  Cop.format((to.debt - _amount).clamp(0, to.debt)),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        const TrustNote(
-          'Te pediremos tu huella, Face ID o PIN. Nunca guardamos tus '
-          'claves del banco.',
-        ),
-        const SizedBox(height: AppSpace.xl),
-        QButton(
-          label: 'Mover ${Cop.format(_amount)}',
-          icon: Icons.swap_horiz_rounded,
-          onPressed: () => _send(from, to),
-        ),
-        const SizedBox(height: AppSpace.xs),
-        QButton.secondary(
-          label: 'Cambiar algo',
-          onPressed: () => setState(() => _step = _Step.form),
-        ),
-      ],
-    );
-  }
-}
-
-class _Sending extends StatelessWidget {
-  const _Sending({required this.amount, required this.to});
-
-  final int amount;
-  final Account to;
-
-  @override
-  Widget build(BuildContext context) => BusyMessage(
-    title: 'Moviendo ${Cop.format(amount)} a ${to.shortName}',
-    message: 'No cierres la app. Toma unos segundos.',
-  );
-}
-
-class _ResultView extends StatelessWidget {
-  const _ResultView({
-    required this.result,
-    required this.amount,
-    required this.from,
-    required this.to,
-    required this.onDone,
-    required this.onRetry,
+  void _setAmount(int amount) => setState(() {
+    _digits = amount == 0 ? '' : '$amount';
+    _fromOption = amount > 0;
+    _tried = false;
   });
 
-  final MoveResult result;
-  final int amount;
-  final Account from;
-  final Account to;
-  final VoidCallback onDone;
-  final VoidCallback onRetry;
+  Future<void> _pickFrom(List<Account> all, Account? from, Account? to) async {
+    final id = await pickAccount(
+      context,
+      title: to?.isCard ?? false ? '¿Con qué pagas?' : '¿De dónde sale?',
+      accounts: all.where((a) => !a.isCard).toList(),
+      selected: from?.id,
+    );
+    if (id == null || !mounted) return;
+    setState(() {
+      _fromId = id;
+      if (_toId == id) _toId = null;
+    });
+  }
+
+  Future<void> _pickTo(List<Account> all, Account? from, Account? to) async {
+    final id = await pickAccount(
+      context,
+      title: to?.isCard ?? false ? '¿Qué tarjeta pagas?' : '¿A dónde va?',
+      accounts: all.where((a) => a.id != from?.id).toList(),
+      selected: to?.id,
+    );
+    if (id == null || !mounted || id == to?.id) return;
+    setState(() {
+      _toId = id;
+      // El valor de una tarjeta no es el de otra.
+      final card = _find(all, id)?.isCard ?? false;
+      if (card || _fromOption) _digits = null;
+      _fromOption = false;
+    });
+  }
+
+  void _review(Account? from, Account? to, int amount) {
+    if (validateMove(from: from, to: to, amount: amount) != null) {
+      setState(() => _tried = true);
+      revealErrors(context);
+      return;
+    }
+    Haptics.select();
+    setState(() {
+      final last = _order;
+      // Las cuentas quedan fijas: el saldo cambia al mover y la de origen no
+      // puede saltar a otra. La misma orden conserva su número.
+      _order = last != null && last.isSame(from!, to!, amount)
+          ? last
+          : MoveOrder(
+              from: from!,
+              to: to!,
+              amount: amount,
+              requestId: ref.read(ledgerProvider).newId('orden'),
+            );
+      _fromId = from.id;
+      _toId = to.id;
+      _step = _Step.review;
+    });
+  }
+
+  Future<void> _confirm(MoveOrder order) async {
+    if (_confirming) return;
+    _confirming = true;
+    final amount = Cop.format(order.amount);
+    final ok = await confirmIdentity(
+      context,
+      reason: order.paysCard
+          ? 'Para pagar $amount de tu ${order.to.shortName} con '
+                '${order.from.shortName}.'
+          : 'Para mover $amount de ${order.from.shortName} a '
+                '${order.to.shortName}.',
+      pinOnly: order.amount >= highAmountThreshold,
+      pinOnlyNote: 'Por ser un monto alto, escribe tu PIN de Inti.',
+    );
+    _confirming = false;
+    if (!ok || !mounted) return;
+    setState(() => _step = _Step.sending);
+    final result = await _send(order);
+    if (!mounted) return;
+    switch (result.status) {
+      case MoveStatus.done:
+        Haptics.success();
+      case MoveStatus.pending:
+        Haptics.commit();
+      case MoveStatus.rejected || MoveStatus.notSent || MoveStatus.unknown:
+        Haptics.failure();
+    }
+    setState(() {
+      _result = result;
+      _step = _Step.result;
+    });
+  }
+
+  /// Solo [MoveNotSent] asegura que no salió plata. Después de mandar la
+  /// orden, un error (o el silencio) no dice si el banco la ejecutó.
+  Future<MoveResult> _send(MoveOrder order) async {
+    final now = ref.read(clockProvider);
+    MoveResult failed(MoveStatus status, {String? reason}) =>
+        MoveResult(status: status, reference: '', when: now(), reason: reason);
+    if (!ref.read(onlineProvider)) {
+      return failed(MoveStatus.notSent, reason: 'No tienes internet.');
+    }
+    try {
+      return await ref
+          .read(moneyMoverProvider)
+          .move(
+            from: order.from,
+            to: order.to,
+            amount: order.amount,
+            requestId: order.requestId,
+          )
+          .timeout(moveTimeout);
+    } on MoveNotSent {
+      return failed(MoveStatus.notSent);
+    } on Object {
+      return failed(MoveStatus.unknown);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final (icon, bg, fg, title, message) = switch (result.status) {
-      MoveStatus.done => (
-        Icons.check_rounded,
-        c.primaryContainer,
-        c.onPrimaryContainer,
-        to.isCard ? 'Tarjeta pagada' : 'Plata movida',
-        '${Cop.format(amount)} ya están en ${to.shortName}.',
-      ),
-      MoveStatus.pending => (
-        Icons.schedule_rounded,
-        c.warningContainer,
-        c.warning,
-        'Tu banco lo está procesando',
-        '${from.shortName} recibió la orden. Los '
-            '${Cop.format(amount)} llegan hoy a ${to.shortName}; te avisamos.',
-      ),
-      MoveStatus.rejected => (
-        Icons.close_rounded,
-        c.dangerContainer,
-        c.onDangerContainer,
-        'No se movió la plata',
-        result.reason ?? 'Tu banco rechazó la operación.',
-      ),
-    };
-    final ok = result.status != MoveStatus.rejected;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
-      ),
+    final accounts = ref.watch(accountsProvider);
+    if (accounts.value case final all? when all.isNotEmpty) {
+      return _steps(context, all);
+    }
+    return AppPage.sky(
+      title: 'Mover plata',
+      modal: true,
+      header: const SizedBox.shrink(),
       children: [
-        Semantics(
-          liveRegion: true,
-          child: EmptyState(
-            icon: icon,
-            title: title,
-            message: message,
-            iconBackground: bg,
-            iconColor: fg,
-            celebrate: result.status == MoveStatus.done,
+        AsyncView(
+          value: accounts,
+          what: 'tus cuentas',
+          onRetry: () => ref.invalidate(accountsProvider),
+          loading: const Padding(
+            padding: EdgeInsets.only(top: AppSpace.lg),
+            child: SkeletonRows(count: 2),
+          ),
+          builder: (_) => StateView(
+            title: 'Conecta un banco para mover plata',
+            message:
+                'Inti pasa plata entre tus cuentas con el permiso de tu '
+                'banco. El efectivo no se puede mover desde aquí.',
+            actionLabel: 'Conectar un banco',
+            onAction: () => context.push(Routes.connectAccount),
           ),
         ),
-        if (ok) ...[
-          const SizedBox(height: AppSpace.lg),
-          QCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Comprobante', style: context.text.bodySmall),
-                SelectableText(
-                  result.reference,
-                  style: LegacyType.subtitle.copyWith(
-                    color: c.ink,
-                    fontFeatures: AppTypography.tabular,
-                  ),
-                ),
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  '${Dates.longDay(result.when)} · ${Dates.time(result.when)}',
-                  style: context.text.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: AppSpace.xl),
-        if (ok)
-          QButton(label: 'Cerrar', onPressed: onDone)
-        else ...[
-          QButton(label: 'Reintentar', onPressed: onRetry),
-          const SizedBox(height: AppSpace.xs),
-          QButton.secondary(label: 'Cerrar', onPressed: onDone),
-        ],
       ],
     );
+  }
+
+  Widget _steps(BuildContext context, List<Account> all) {
+    final from = _from(all);
+    final to = _to(all, from);
+    final digits = _digitsFor(to);
+    final amount = AmountInput.value(digits);
+    final paying = to?.isCard ?? false;
+    final replace = _fromOption || _digits == null;
+    final order = _order;
+    return switch (_step) {
+      _Step.form => DiscardGuard(
+        // La opción que viene puesta no la escribió nadie.
+        dirty: (_digits ?? '').isNotEmpty,
+        title: paying ? '¿Dejar el pago?' : '¿Dejar el traslado?',
+        message: 'No se ha movido plata.',
+        confirmLabel: paying ? 'Dejar el pago' : 'Dejar el traslado',
+        child: MoveForm(
+          from: from,
+          to: to,
+          digits: digits,
+          problem: validateMove(from: from, to: to, amount: amount),
+          tried: _tried,
+          now: ref.watch(nowProvider),
+          onDigits: (d) => _type(d, digits, replace: replace),
+          onAmount: _setAmount,
+          onFrom: () => _pickFrom(all, from, to),
+          onTo: () => _pickTo(all, from, to),
+          onReview: () => _review(from, to, amount),
+        ),
+      ),
+      _Step.review => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _step = _Step.form);
+        },
+        child: MoveReview(
+          order: order!,
+          onConfirm: () => unawaited(_confirm(order)),
+          onEdit: () => setState(() => _step = _Step.form),
+        ),
+      ),
+      _Step.sending => PopScope(
+        canPop: false,
+        child: MoveSending(order: order!),
+      ),
+      _Step.result => MoveResultView(
+        order: order!,
+        result: _result,
+        onDone: () => context.pop(),
+        onRetry: () => setState(() => _step = _Step.review),
+        onSeeAccount: () =>
+            context.pushReplacement(Routes.account(order.from.id)),
+      ),
+    };
   }
 }
