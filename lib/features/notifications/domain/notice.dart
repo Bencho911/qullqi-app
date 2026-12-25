@@ -347,13 +347,7 @@ List<Notice> buildNotices({
             tone: daysBetween(now, p.due) < 0
                 ? NoticeTone.danger
                 : NoticeTone.warning,
-            route: switch (p.kind) {
-              PaymentKind.card => Routes.account(p.accountId!),
-              PaymentKind.tax => Routes.iva,
-              // A un proveedor se le paga desde su lista.
-              PaymentKind.bill when p.id.startsWith('bill:') => Routes.bills,
-              PaymentKind.bill => Routes.payments,
-            },
+            route: p.route ?? Routes.payments,
             ownership: p.ownership,
             actionLabel: p.kind == PaymentKind.card ? 'Pagar' : 'Ver pago',
           ),

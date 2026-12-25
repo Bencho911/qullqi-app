@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
@@ -127,6 +129,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Reconecta Davivienda'), findsNothing);
       expect(find.text('Reconecta Protección'), findsOneWidget);
+    });
+
+    testWidgets('desde Todo se llega al negocio y a sus herramientas', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: tall);
+      expect(find.text('Te deben'), findsOneWidget);
+      expect(find.text('2 facturas, 1 vencida'), findsOneWidget);
+      await tapNamed(tester, 'Ver todo lo de tu negocio');
+      expect(find.text('Herramientas'), findsOneWidget);
+      expect(find.text('Cotizaciones'), findsOneWidget);
+    });
+
+    testWidgets('sin negocio, el Inicio no habla de él', (tester) async {
+      await pumpApp(
+        tester,
+        size: tall,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+      );
+      expect(find.text('Últimos movimientos'), findsOneWidget);
+      expect(find.text('Tu negocio'), findsNothing);
     });
 
     testWidgets('muestra los 3 pagos más cercanos y lleva a todos', (

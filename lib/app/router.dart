@@ -96,10 +96,15 @@ StatefulShellBranch _tab(
 );
 
 final routerProvider = Provider<GoRouter>((ref) {
-  // Cada cambio de sesión vuelve a evaluar a dónde puede ir la persona.
+  // Entrar, bloquear o salir vuelve a evaluar a dónde puede ir la persona.
+  // Solo eso: si también contara cambiar el nombre, la pantalla que se acaba
+  // de cerrar volvería a abrirse.
   final sessionChanges = ValueNotifier<int>(0);
   ref
-    ..listen(sessionProvider, (_, _) => sessionChanges.value++)
+    ..listen(
+      sessionProvider.select((s) => s.status),
+      (_, _) => sessionChanges.value++,
+    )
     ..onDispose(sessionChanges.dispose);
 
   final router = GoRouter(

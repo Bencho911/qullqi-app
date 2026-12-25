@@ -169,6 +169,47 @@ void main() {
       expect(nu.last.when, DateTime(2026, 11, 20, dueDayHour));
     });
 
+    test('cada pago lleva a donde se resuelve', () {
+      String routeFor(UpcomingPayment p) => buildReminders(
+        now: now,
+        payments: [p],
+        invoices: const [],
+        investments: const [],
+        recurring: const [],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+      ).first.route;
+      UpcomingPayment payment(
+        String id,
+        PaymentKind kind, {
+        String? accountId,
+      }) => UpcomingPayment(
+        id: id,
+        title: 'Un pago',
+        amount: 100000,
+        due: now.add(const Duration(days: 10)),
+        ownership: Ownership.business,
+        kind: kind,
+        accountId: accountId,
+      );
+      // A un proveedor se le paga desde su lista, igual que en la campana.
+      expect(
+        routeFor(payment('bill:papeleria', PaymentKind.bill)),
+        '/cuentas-por-pagar',
+      );
+      expect(routeFor(payment('iva', PaymentKind.tax)), '/iva');
+      expect(
+        routeFor(payment('card-visa', PaymentKind.card, accountId: 'visa')),
+        '/cuenta/visa',
+      );
+      // Un pago fijo solo está anotado: se ve con los demás.
+      expect(
+        routeFor(payment('arriendo', PaymentKind.bill)),
+        '/planes?seccion=pagos',
+      );
+    });
+
     test('apagar un tipo de aviso quita sus recordatorios', () {
       final without = buildReminders(
         now: now,
@@ -302,7 +343,7 @@ void main() {
       expect(notifier.onOpen, isNotNull);
       notifier.onOpen!(Routes.notifications);
       await tester.pumpAndSettle();
-      expect(find.text('Notificaciones'), findsWidgets);
+      expect(find.text('Avisos'), findsWidgets);
     });
   });
 
@@ -406,12 +447,45 @@ void main() {
       await tester.tap(find.text('Permitir avisos'));
       await tester.pumpAndSettle();
       expect(notifier.permissionRequests, 1);
-      // El teléfono lo negó: queda apagado y se explica qué hacer.
+      // El teléfono lo negó: queda apagado y se explica qué hacer, sin que se
+      // vaya solo.
       expect(container.read(pushPrefsProvider).enabled, isFalse);
       expect(
-        find.text('Activa los avisos de Inti en los ajustes del teléfono.'),
+        find.text('Tu teléfono no deja que Inti te avise'),
         findsOneWidget,
       );
+      await tester.pump(const Duration(seconds: 30));
+      expect(
+        find.textContaining('Abre los ajustes del teléfono'),
+        findsOneWidget,
+      );
+      // Al volver de los ajustes se comprueba otra vez.
+      await tester.tap(find.text('Ya las permití'));
+      await tester.pumpAndSettle();
+      expect(notifier.permissionRequests, 2);
+    });
+
+    testWidgets('el aviso de prueba no habla de un pago', (tester) async {
+      final notifier = FakeNotifier();
+      final container = await pumpApp(
+        tester,
+        size: _tall,
+        prefs: {'push_enabled': true},
+        overrides: [localNotifierProvider.overrideWithValue(notifier)],
+      );
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.notificationSettings),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enviar un aviso de prueba'));
+      await tester.pumpAndSettle();
+      final sent = notifier.shown.single;
+      expect(sent.title, 'Aviso de prueba');
+      expect(
+        '${sent.title} ${sent.subtitle} ${sent.body}',
+        isNot(contains(r'$')),
+      );
+      expect(sent.route, Routes.notifications);
     });
 
     testWidgets('con permiso concedido queda activo', (tester) async {
