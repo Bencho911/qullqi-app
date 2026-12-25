@@ -8,13 +8,18 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 
 enum InviteStatus {
   /// Aún no la acepta.
-  pending,
+  pending('Invitación pendiente'),
 
   /// Puede ver el negocio.
-  active,
+  active('Con acceso'),
 
   /// Le quitaste el acceso.
-  revoked,
+  revoked('Sin acceso');
+
+  InviteStatus(this.label);
+
+  /// En una frase corta, para la copia de tus datos.
+  final String label;
 }
 
 /// Alguien a quien le diste acceso de solo lectura a tu negocio.

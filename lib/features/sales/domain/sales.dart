@@ -11,15 +11,21 @@ import 'package:inti/features/business/domain/business.dart' show ivaOf;
 
 enum QuoteStatus {
   /// Aún no se le manda al cliente.
-  draft,
+  draft('Borrador'),
 
   /// Esperando respuesta.
-  sent,
-  accepted,
-  rejected,
+  sent('Enviada'),
+  accepted('Aceptada'),
+  rejected('Rechazada'),
 
   /// Se pasó la fecha sin respuesta.
-  expired,
+  expired('Vencida');
+
+  QuoteStatus(this.label);
+
+  /// En una palabra, para la copia de tus datos. Las pantallas lo dicen con su
+  /// fecha.
+  final String label;
 }
 
 /// Un producto o servicio de una cotización.
@@ -201,14 +207,19 @@ class InvoiceTemplate {
 // ---------------------------------------------------------------------------
 
 enum PaymentLinkStatus {
-  active,
-  paid,
+  active('Activo'),
+  paid('Pagado'),
 
   /// Se pasó la fecha sin que lo pagaran.
-  expired,
+  expired('Vencido'),
 
   /// Lo desactivaste.
-  cancelled,
+  cancelled('Desactivado');
+
+  PaymentLinkStatus(this.label);
+
+  /// En una palabra, también para la copia de tus datos.
+  final String label;
 }
 
 /// Lo que un enlace todavía no hace. Está en un solo sitio para cambiarlo

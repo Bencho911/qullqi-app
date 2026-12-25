@@ -14,13 +14,14 @@ import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 
 /// "Vence en 12 días", "Pagado"… Lo mismo en la lista y en la hoja.
-String paymentLinkState(PaymentLink l, DateTime now) =>
-    switch (l.statusAt(now)) {
-      PaymentLinkStatus.active ||
-      PaymentLinkStatus.expired => Dates.dueLabel(l.expiresAt, now),
-      PaymentLinkStatus.paid => 'Pagado',
-      PaymentLinkStatus.cancelled => 'Desactivado',
-    };
+String paymentLinkState(PaymentLink l, DateTime now) {
+  final status = l.statusAt(now);
+  return switch (status) {
+    PaymentLinkStatus.active ||
+    PaymentLinkStatus.expired => Dates.dueLabel(l.expiresAt, now),
+    PaymentLinkStatus.paid || PaymentLinkStatus.cancelled => status.label,
+  };
+}
 
 /// Lo que se le manda al cliente.
 String paymentLinkText(PaymentLink l) =>
