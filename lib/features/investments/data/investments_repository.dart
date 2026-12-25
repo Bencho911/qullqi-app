@@ -108,9 +108,7 @@ class MockInvestmentsRepository implements InvestmentsRepository {
   }) async {
     await Future<void>.delayed(latency * 3);
     if (!source.available) {
-      throw ConnectionFailure(
-        '${source.name} aún no tiene conexión automática.',
-      );
+      throw ConnectionFailure('${source.name} todavía no se conecta a Inti.');
     }
     // Simulación: Porvenir no responde (para ver el estado de error).
     if (source.id == 'porvenir') {

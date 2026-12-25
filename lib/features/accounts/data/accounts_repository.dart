@@ -135,7 +135,7 @@ class MockAccountsRepository implements AccountsRepository {
     await Future<void>.delayed(latency * 3);
     if (!institution.available) {
       throw ConnectionFailure(
-        '${institution.name} aún no tiene conexión automática.',
+        '${institution.name} todavía no se conecta a Inti.',
       );
     }
     // Simulación: Lulo Bank no responde (para ver el estado de error).

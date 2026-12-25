@@ -408,7 +408,7 @@ void main() {
       expect(find.textContaining('que hoy'), findsNothing);
     });
 
-    testWidgets('salir con el dedo puesto en la gráfica no falla', (
+    testWidgets('si la pantalla se va con el dedo puesto, no falla', (
       tester,
     ) async {
       final container = await openRoute(tester, Routes.netWorth);
@@ -416,9 +416,14 @@ void main() {
         tester.getCenter(find.byType(StepChart)),
       );
       await tester.pump(const Duration(milliseconds: 200));
-      container.read(routerProvider).pop();
+      expect(find.textContaining('que hoy'), findsOneWidget);
+      // Como al bloquearse la app: se reemplaza todo, sin "atrás".
+      container.read(routerProvider).go(Routes.accounts);
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(StepChart), findsNothing);
       await gesture.up();
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
 

@@ -78,7 +78,7 @@ abstract final class InvestmentSources {
       name: 'Skandia',
       badge: 'SK',
       kinds: [InvestmentKind.fund],
-      description: 'Aún sin conexión automática',
+      description: 'Todavía no se conecta',
       available: false,
     ),
   ];
