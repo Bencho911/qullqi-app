@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -65,6 +66,99 @@ class AppBottomBar extends StatelessWidget {
     return context.isApple
         ? _AppleBar(selectedIndex: selectedIndex, tabs: tabs, add: add)
         : _AndroidBar(selectedIndex: selectedIndex, tabs: tabs, add: add);
+  }
+}
+
+/// La misma barra, de pie, para tabletas y teléfonos en horizontal: ahí lo que
+/// falta es alto. El "+" va arriba y el sol se asoma sobre la línea del borde.
+class AppSideBar extends StatelessWidget {
+  const AppSideBar({
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.onAdd,
+    super.key,
+  });
+
+  final List<BarDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onAdd;
+
+  static const double width = 92;
+  static const double _sun = 7;
+
+  /// Desde este ancho, o en una pantalla baja, la barra va al lado.
+  static bool fits(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width >= 700 || (size.width > size.height && size.height < 480);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.page,
+        border: Border(right: BorderSide(color: c.line)),
+      ),
+      child: SafeArea(
+        right: false,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            const top = AppSize.button + AppSpace.md;
+            final slot = math
+                .min(76, (box.maxHeight - top) / destinations.length)
+                .toDouble();
+            return SizedBox(
+              width: width,
+              child: Stack(
+                children: [
+                  AnimatedPositioned(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.enter,
+                    right: 0,
+                    top: top + slot * (selectedIndex + 0.5) - _sun,
+                    width: _sun,
+                    height: _sun * 2,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: c.sun,
+                        borderRadius: const BorderRadius.horizontal(
+                          left: Radius.circular(_sun),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      const SizedBox(height: AppSpace.xs),
+                      _AddButton(onTap: onAdd, size: AppSize.button),
+                      const SizedBox(height: AppSpace.xs),
+                      for (final (i, d) in destinations.indexed)
+                        SizedBox(
+                          width: width,
+                          height: slot,
+                          child: _Tab(
+                            destination: d,
+                            selected: i == selectedIndex,
+                            position:
+                                'pestaña ${i + 1} de ${destinations.length}',
+                            onTap: () {
+                              if (i != selectedIndex) Haptics.select();
+                              onSelect(i);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 }
 
@@ -321,9 +415,10 @@ class _Tab extends StatelessWidget {
 }
 
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onTap});
+  const _AddButton({required this.onTap, this.size});
 
   final VoidCallback onTap;
+  final double? size;
 
   @override
   Widget build(BuildContext context) {
@@ -331,7 +426,7 @@ class _AddButton extends StatelessWidget {
     return CircleButton(
       icon: AppIcons.add,
       iconSize: 28,
-      size: context.isApple ? _barHeight : AppSize.button,
+      size: size ?? (context.isApple ? _barHeight : AppSize.button),
       tooltip: 'Registrar o mover plata',
       color: c.action,
       foreground: c.onAction,

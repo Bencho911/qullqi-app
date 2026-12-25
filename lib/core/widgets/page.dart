@@ -227,6 +227,11 @@ class _AppPageState extends State<AppPage> {
             ],
           ),
         ),
+        // Con poco contenido, debajo sigue el fondo y no el cielo.
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: ColoredBox(color: page),
+        ),
       ],
     );
 

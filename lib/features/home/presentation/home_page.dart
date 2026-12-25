@@ -40,6 +40,10 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(homeDataProvider);
+    final scope = ref.watch(scopeProvider);
+    final saved = (ref.watch(goalsProvider).value ?? const [])
+        .where((g) => g.ownership.visibleIn(scope))
+        .fold<int>(0, (sum, g) => sum + g.saved);
     return TabPage(
       title: 'Inicio',
       onRefresh: data.hasValue ? () => refreshAccounts(context, ref) : null,
@@ -49,7 +53,7 @@ class HomePage extends ConsumerWidget {
           // anterior.
           key: ValueKey(value.scope),
           horizon: Horizon.of(value.summary, value.now),
-          onExplain: () => _explain(context, ref, value.summary),
+          onExplain: () => _explain(context, value.summary, saved: saved),
         ),
         AsyncData() || AsyncError() => const SizedBox.shrink(),
         _ => const _HeaderSkeleton(),
@@ -177,11 +181,13 @@ class HomePage extends ConsumerWidget {
     ];
   }
 
-  Future<void> _explain(BuildContext context, WidgetRef ref, MoneySummary s) {
-    final scope = ref.read(scopeProvider);
-    final saved = (ref.read(goalsProvider).value ?? const [])
-        .where((g) => g.ownership.visibleIn(scope))
-        .fold<int>(0, (sum, g) => sum + g.saved);
+  /// [saved] es lo separado para metas: sigue en las cuentas y por eso no se
+  /// resta, pero conviene saberlo.
+  Future<void> _explain(
+    BuildContext context,
+    MoneySummary s, {
+    required int saved,
+  }) {
     return showAppSheet<void>(
       context,
       title: 'Cómo calculamos tu disponible',

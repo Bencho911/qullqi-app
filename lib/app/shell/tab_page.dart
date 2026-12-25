@@ -51,9 +51,7 @@ class _TabPageState extends ConsumerState<TabPage> {
     if (AppMotion.reduced(context)) {
       scroll.jumpTo(0);
     } else {
-      unawaited(
-        scroll.animateTo(0, duration: AppMotion.reveal, curve: AppMotion.enter),
-      );
+      scroll.animateTo(0, duration: AppMotion.reveal, curve: AppMotion.enter);
     }
   }
 
