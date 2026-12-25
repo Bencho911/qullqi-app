@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_icons.dart';
 
 enum TransactionKind {
   expense('Gasto'),
@@ -37,50 +38,34 @@ class Category {
 
 /// Categorías disponibles. El backend podrá agregar las propias de la persona.
 abstract final class Categories {
-  static const groceries = Category(
-    'mercado',
-    'Mercado',
-    Icons.shopping_basket_rounded,
-  );
+  static const groceries = Category('mercado', 'Mercado', AppIcons.groceries);
   static const transport = Category(
     'transporte',
     'Transporte',
-    Icons.directions_car_rounded,
+    AppIcons.transport,
   );
   static const coffee = Category(
     'salidas',
     'Cafés y salidas',
-    Icons.local_cafe_rounded,
+    AppIcons.outings,
   );
-  static const health = Category('salud', 'Salud', Icons.favorite_rounded);
-  static const home = Category('hogar', 'Hogar', Icons.home_rounded);
-  static const software = Category(
-    'software',
-    'Software',
-    Icons.laptop_mac_rounded,
-  );
-  static const fees = Category(
-    'honorarios',
-    'Honorarios',
-    Icons.payments_rounded,
-  );
+  static const health = Category('salud', 'Salud', AppIcons.health);
+  static const home = Category('hogar', 'Hogar', AppIcons.household);
+  static const software = Category('software', 'Software', AppIcons.software);
+  static const fees = Category('honorarios', 'Honorarios', AppIcons.fees);
   static const transferIn = Category(
     'entre-personas',
     'Entre personas',
-    Icons.people_alt_rounded,
+    AppIcons.betweenPeople,
   );
   static const subscriptions = Category(
     'suscripciones',
     'Suscripciones',
-    Icons.autorenew_rounded,
+    AppIcons.subscriptions,
   );
-  static const internal = Category(
-    'traslado',
-    'Traslado',
-    Icons.swap_horiz_rounded,
-  );
+  static const internal = Category('traslado', 'Traslado', AppIcons.transfer);
 
-  static const other = Category('otros', 'Otros', Icons.category_rounded);
+  static const other = Category('otros', 'Otros', AppIcons.other);
 
   static const List<Category> all = [
     groceries,

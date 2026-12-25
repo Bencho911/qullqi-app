@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/presentation/category_style.dart';
 
-/// Un movimiento como fila: "Hoy 14:32 · Nequi".
+/// Un movimiento como fila: categoría, comercio, cuenta y hora, y el monto.
+///
+/// Los gastos van en tinta con "−", los ingresos en verde con "+" y los
+/// traslados en azul sin signo: esa plata sigue siendo tuya.
 class TransactionTile extends StatelessWidget {
   const TransactionTile({
     required this.transaction,
@@ -16,6 +23,7 @@ class TransactionTile extends StatelessWidget {
     this.showOwnership = false,
     this.showDay = true,
     this.showReview = true,
+    this.showAccount = true,
     this.onTap,
   });
 
@@ -25,8 +33,8 @@ class TransactionTile extends StatelessWidget {
   final List<Account> accounts;
   final DateTime now;
 
-  /// Etiqueta de ámbito (solo en la vista Todo, y solo para Negocio: lo
-  /// personal es lo esperado y no necesita marca).
+  /// Marca lo del negocio (solo en la vista Todo: lo personal es lo esperado
+  /// y no necesita marca).
   final bool showOwnership;
   final VoidCallback? onTap;
 
@@ -36,40 +44,52 @@ class TransactionTile extends StatelessWidget {
   /// En la pantalla de revisión todos están por revisar: sin etiqueta.
   final bool showReview;
 
+  /// `false` dentro de una cuenta: sería repetir su nombre en cada fila.
+  final bool showAccount;
+
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final t = transaction;
     final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
-    final accountName = account?.shortName;
+    final time = Dates.time(t.date);
     final when = showDay
-        ? '${Dates.relativeDay(t.date, now)} ${Dates.time(t.date)}'
-        : Dates.time(t.date);
-    // La fecha va primero para que nunca se corte; la categoría ya la dice
-    // el ícono y la lee el lector de pantalla.
-    final subtitle = [when, ?accountName].join(' · ');
-
-    // "Por revisar" es un traslado detectado: lleva el índigo de los traslados.
-    final pill = t.needsReview && showReview
-        ? const StatusPill('Por revisar', tone: PillTone.transfer)
-        : showOwnership && t.ownership == Ownership.business
-        ? const StatusPill('Negocio', tone: PillTone.business)
-        : null;
-
-    return TransactionRow(
-      icon: t.category.icon,
-      categoryLabel: t.kind == TransactionKind.transfer
-          ? null
-          : t.category.name,
+        ? '${Dates.relativeDay(t.date, now).toLowerCase()} $time'
+        : time;
+    final name = showAccount ? account?.shortName : null;
+    final subtitle = name == null
+        ? '${when[0].toUpperCase()}${when.substring(1)}'
+        : '$name, $when';
+    final business = showOwnership && t.ownership == Ownership.business;
+    final review = t.needsReview && showReview;
+    final (signed, color) = switch (t.kind) {
+      TransactionKind.income => (t.amount, c.income),
+      TransactionKind.expense => (-t.amount, c.ink),
+      TransactionKind.transfer => (t.amount, c.transfer),
+    };
+    return RowTile(
+      onTap: onTap,
+      showChevron: false,
+      semanticLabel: [
+        t.title,
+        t.kind.label,
+        if (t.kind != TransactionKind.transfer) t.category.name,
+        Cop.spoken(t.amount),
+        subtitle,
+        if (review) 'Por revisar',
+        if (business) 'Negocio',
+      ].join('. '),
+      leading: CategoryIcon(t.category),
       title: t.title,
       subtitle: subtitle,
-      amount: t.amount,
-      kind: switch (t.kind) {
-        TransactionKind.expense => FlowKind.expense,
-        TransactionKind.income => FlowKind.income,
-        TransactionKind.transfer => FlowKind.transfer,
-      },
-      pill: pill,
-      onTap: onTap,
+      tags: [
+        if (review) const Tag('Por revisar', tone: TagTone.transfer),
+        if (business) const Tag('Negocio', tone: TagTone.business),
+      ],
+      value: Text(
+        Cop.format(signed, signed: t.kind == TransactionKind.income),
+        style: AppTypography.amount.copyWith(color: color),
+      ),
     );
   }
 }

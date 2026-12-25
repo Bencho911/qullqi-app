@@ -1,23 +1,101 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/theme/institution_colors.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 
-/// Ancho de una cuenta en el carrusel del Inicio.
-const double accountCardWidth = 168;
+/// Círculo de una cuenta: las iniciales en el color de su banco. Las tarjetas
+/// de crédito llevan además una franja, para no confundirlas con la cuenta
+/// del mismo banco.
+class AccountBadge extends StatelessWidget {
+  const AccountBadge(this.account, {super.key, this.size = AppSize.leading});
 
-/// El ancho crece con el texto del sistema (hasta 160 %) para que el nombre
-/// del banco no se corte.
-double accountCardWidthFor(BuildContext context) =>
-    accountCardWidth *
-    (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.6);
+  final Account account;
+  final double size;
 
-/// Cuenta compacta para el carrusel del Inicio.
+  @override
+  Widget build(BuildContext context) {
+    final a = account;
+    final tint = InstitutionColors.of(a.badge);
+    if (a.kind == AccountKind.cash) {
+      return LeadingIcon(AppIcons.cash, size: size);
+    }
+    final circle = LeadingText(a.initials, tint: tint, size: size);
+    if (!a.isCard) return circle;
+    final c = context.colors;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          circle,
+          Positioned(
+            right: -4,
+            bottom: -2,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c.page, shape: BoxShape.circle),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(AppIcons.card, size: size * 0.32, color: c.ink),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tus cuentas en una fila que se desliza, con "Conectar" al final.
+class AccountCarousel extends StatelessWidget {
+  const AccountCarousel({
+    required this.accounts,
+    super.key,
+    this.showOwnership = false,
+  });
+
+  final List<Account> accounts;
+  final bool showOwnership;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: AppSpace.side.copyWith(top: AppSpace.xxs, bottom: AppSpace.xxs),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpace.xs,
+          children: [
+            for (final a in accounts)
+              AccountCard(
+                account: a,
+                showOwnership: showOwnership,
+                onTap: () => context.push(Routes.account(a.id)),
+              ),
+            _ConnectCard(onTap: () => context.push(Routes.connectAccount)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// El ancho crece con el texto del sistema para que el saldo no se encoja.
+double _cardWidth(BuildContext context) =>
+    156 * (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.7);
+
+const _cardShape = RoundedSuperellipseBorder(borderRadius: AppRadius.objectAll);
+
+/// Cuenta compacta: de quién es, cuánto hay y, si algo pasa, qué.
 class AccountCard extends StatelessWidget {
   const AccountCard({
     required this.account,
@@ -37,88 +115,56 @@ class AccountCard extends StatelessWidget {
     final c = context.colors;
     final a = account;
     final reconnect = a.status == ConnectionStatus.needsReconnect;
-    final spoken = [
-      a.institution,
-      a.detail,
-      if (a.isCard) 'Deuda ${Cop.spoken(a.debt)}' else Cop.spoken(a.balance),
-      if (showOwnership && a.ownership == Ownership.business) 'Negocio',
-      if (reconnect) 'Por reconectar',
-    ].join('. ');
-
+    final business = showOwnership && a.ownership == Ownership.business;
     return SizedBox(
-      width: accountCardWidthFor(context),
-      child: QCard(
+      width: _cardWidth(context),
+      child: Pressable(
         onTap: onTap,
-        semanticLabel: spoken,
-        child: ExcludeSemantics(
+        color: c.soft,
+        shape: _cardShape,
+        semanticLabel: [
+          a.institution,
+          a.detail,
+          if (a.isCard)
+            'Deuda ${Cop.spoken(a.debt)}'
+          else
+            Cop.spoken(a.balance),
+          if (business) 'Negocio',
+          if (reconnect) 'Permiso vencido',
+        ].join('. '),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.sm + 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  InitialsAvatar(a.initials, size: AppSize.avatarSm),
-                  const Spacer(),
-                  if (a.isCard)
-                    Icon(
-                      Icons.credit_card_rounded,
-                      size: AppSize.iconSm,
-                      color: c.inkSubtle,
-                    ),
-                ],
-              ),
-              // Misma regla que los movimientos: en Todo solo se marca lo del
-              // negocio; lo personal es lo esperado.
-              if (reconnect ||
-                  (showOwnership && a.ownership == Ownership.business))
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.xs),
-                  child: Wrap(
-                    spacing: AppSpace.xxs,
-                    runSpacing: AppSpace.xxs,
-                    children: [
-                      if (reconnect)
-                        const StatusPill(
-                          'Por reconectar',
-                          tone: PillTone.warning,
-                          icon: Icons.sync_problem_rounded,
-                        ),
-                      if (showOwnership && a.ownership == Ownership.business)
-                        const StatusPill('Negocio', tone: PillTone.business),
-                    ],
-                  ),
-                ),
+              AccountBadge(a, size: 34),
               const SizedBox(height: AppSpace.sm),
               Text(
-                a.institution,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.body.copyWith(
-                  color: c.ink,
-                  fontWeight: FontWeight.w600,
-                ),
+                a.isCard ? a.nickname ?? a.institution : a.institution,
+                style: AppTypography.strong.copyWith(color: c.ink),
               ),
               Text(
-                a.detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.caption.copyWith(color: c.inkSubtle),
+                reconnect
+                    ? 'Permiso vencido'
+                    : a.isCard
+                    ? 'Debes'
+                    : business
+                    ? 'Negocio'
+                    : a.kind.label,
+                style: AppTypography.small.copyWith(
+                  color: reconnect ? c.danger : c.inkMuted,
+                  fontWeight: reconnect ? FontWeight.w600 : null,
+                ),
               ),
               const Spacer(),
-              const SizedBox(height: AppSpace.sm),
-              if (a.isCard)
-                Text(
-                  'Deuda',
-                  style: AppTypography.caption.copyWith(color: c.inkSubtle),
-                ),
+              const SizedBox(height: AppSpace.xs),
               FittedBox(
                 fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
                 child: MoneyText(
                   a.isCard ? a.debt : a.balance,
-                  style: AppTypography.subtitle.copyWith(
-                    color: reconnect ? c.inkMuted : c.ink,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  // Cada cuenta cuenta su propio cambio, no el de la vecina.
+                  key: ValueKey(a.id),
+                  color: reconnect ? c.inkMuted : null,
                 ),
               ),
             ],
@@ -129,9 +175,8 @@ class AccountCard extends StatelessWidget {
   }
 }
 
-/// Tarjeta final del carrusel para conectar otra cuenta.
-class ConnectAccountCard extends StatelessWidget {
-  const ConnectAccountCard({required this.onTap, super.key});
+class _ConnectCard extends StatelessWidget {
+  const _ConnectCard({required this.onTap});
 
   final VoidCallback onTap;
 
@@ -139,32 +184,25 @@ class ConnectAccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return SizedBox(
-      width: accountCardWidthFor(context),
-      child: QCard(
+      width: _cardWidth(context),
+      child: Pressable(
         onTap: onTap,
-        semanticLabel: 'Conectar cuenta. Bancos y billeteras',
-        child: ExcludeSemantics(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: AppRadius.objectAll,
+          side: BorderSide(color: c.line, width: 1.5),
+        ),
+        semanticLabel: 'Conectar otra cuenta',
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.sm + 2),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              IconTile(
-                icon: Icons.add_rounded,
-                background: c.primaryContainer,
-                foreground: c.onPrimaryContainer,
-              ),
-              const SizedBox(height: AppSpace.sm),
+              Icon(AppIcons.add, color: c.ink),
+              const SizedBox(height: AppSpace.lg),
               Text(
-                'Conectar cuenta',
-                textAlign: TextAlign.center,
-                style: AppTypography.body.copyWith(
-                  color: c.ink,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                'Bancos y billeteras',
-                textAlign: TextAlign.center,
-                style: AppTypography.caption.copyWith(color: c.inkSubtle),
+                'Conectar otra cuenta',
+                style: AppTypography.strong.copyWith(color: c.ink),
               ),
             ],
           ),

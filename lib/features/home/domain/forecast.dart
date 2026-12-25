@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
-import 'package:inti/features/planning/domain/plans.dart'
-    show daysLeftInMonth;
+import 'package:inti/features/planning/domain/plans.dart' show daysLeftInMonth;
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 

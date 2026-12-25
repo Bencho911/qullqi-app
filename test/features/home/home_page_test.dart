@@ -85,7 +85,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Cómo calculamos tu disponible'), findsOneWidget);
       expect(find.text(r'$4.050.000'), findsOneWidget);
-      expect(find.text(r'-$3.059.000'), findsOneWidget);
+      expect(find.text(r'−$3.059.000'), findsOneWidget);
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();
       expect(find.text('Cómo calculamos tu disponible'), findsNothing);

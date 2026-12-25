@@ -1,8 +1,13 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -12,8 +17,8 @@ import 'package:inti/features/home/domain/money_summary.dart';
 /// Días para que un pago se marque como urgente.
 const int urgentDays = 3;
 
-/// Un pago próximo: qué es, cuándo vence y cuánto. Usa la misma estructura
-/// que las filas de movimientos ([AmountRowLayout]).
+/// Un pago que viene: el día, qué es, cuándo vence y cuánto. Siempre se puede
+/// tocar: lleva a donde se resuelve.
 class PaymentRow extends StatelessWidget {
   const PaymentRow({
     required this.payment,
@@ -25,8 +30,7 @@ class PaymentRow extends StatelessWidget {
   final UpcomingPayment payment;
   final DateTime now;
 
-  /// Solo los pagos de tarjeta tienen a dónde ir (la tarjeta); los pagos
-  /// fijos se gestionan en Planes (Hito 6).
+  /// Por defecto, [openPayment].
   final VoidCallback? onTap;
 
   @override
@@ -37,79 +41,76 @@ class PaymentRow extends StatelessWidget {
     final overdue = days < 0;
     final urgent = !overdue && days <= urgentDays;
     final due = Dates.dueLabel(p.due, now);
-    final icon = switch (p.kind) {
-      PaymentKind.card => Icons.credit_card_rounded,
-      PaymentKind.bill => Icons.receipt_rounded,
-      PaymentKind.tax => Icons.account_balance_rounded,
-    };
-    final spoken = [
-      p.title,
-      due,
-      Cop.spoken(p.amount),
-      if (p.minimum != null) 'Pago mínimo ${Cop.spoken(p.minimum!)}',
-    ].join('. ');
-    final large = isLargeText(context);
-
-    return Semantics(
-      label: spoken,
-      button: onTap != null,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.controlAll,
-        child: AmountRowLayout(
-          leading: IconTile(
-            icon: icon,
-            background: overdue
-                ? c.dangerContainer
-                : urgent
-                ? c.warningContainer
-                : null,
-            foreground: overdue
-                ? c.onDangerContainer
-                : urgent
-                ? c.warning
-                : null,
+    return RowTile(
+      onTap: onTap ?? () => openPayment(context, p),
+      semanticLabel: [
+        p.title,
+        due,
+        Cop.spoken(p.amount),
+        if (p.minimum != null) 'Pago mínimo ${Cop.spoken(p.minimum!)}',
+      ].join('. '),
+      // El día del mes: es lo que se busca en una lista de pagos.
+      leading: LeadingText(
+        '${p.due.day}',
+        tint: overdue
+            ? Tint(c.dangerInk, c.dangerSoft)
+            : urgent
+            ? Tint(c.warning, c.warningSoft)
+            : null,
+      ),
+      title: p.title,
+      subtitle: due,
+      subtitleColor: overdue
+          ? c.danger
+          : urgent
+          ? c.warning
+          : null,
+      value: Column(
+        crossAxisAlignment: isLargeText(context)
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.end,
+        children: [
+          Text(
+            Cop.format(p.amount),
+            style: AppTypography.amount.copyWith(color: c.ink),
           ),
-          title: p.title,
-          details: [
-            if (overdue || urgent)
-              // Mismo lenguaje de estado que las filas de movimientos.
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.xxs),
-                child: StatusPill(
-                  due,
-                  tone: overdue ? PillTone.danger : PillTone.warning,
-                ),
-              )
-            else
-              Text(
-                due,
-                style: AppTypography.caption.copyWith(color: c.inkSubtle),
-              ),
-          ],
-          trailing: Column(
-            crossAxisAlignment: large
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.end,
-            children: [
-              MoneyText(
-                p.amount,
-                animate: false,
-                style: AppTypography.body.copyWith(
-                  color: c.ink,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (p.minimum != null)
-                Text(
-                  'Mínimo ${Cop.format(p.minimum!)}',
-                  style: AppTypography.caption.copyWith(color: c.inkSubtle),
-                ),
-            ],
-          ),
-        ),
+          if (p.minimum != null)
+            Text(
+              'Mínimo ${Cop.format(p.minimum!)}',
+              style: AppTypography.small.copyWith(color: c.inkMuted),
+            ),
+        ],
       ),
     );
   }
+}
+
+/// Lleva a donde se resuelve un pago: la tarjeta, los pagos a proveedores, el
+/// IVA o, si es un pago fijo, su detalle.
+void openPayment(BuildContext context, UpcomingPayment p) {
+  final route = switch (p.kind) {
+    PaymentKind.card when p.accountId != null => Routes.account(p.accountId!),
+    PaymentKind.tax => Routes.iva,
+    _ when p.id.startsWith('bill:') => Routes.bills,
+    _ => null,
+  };
+  if (route != null) {
+    unawaited(context.push(route));
+    return;
+  }
+  unawaited(
+    showAppSheet<void>(
+      context,
+      title: p.title,
+      builder: (context) => FactList(
+        children: [
+          FactRow('Vence el', Dates.dayMonth(p.due)),
+          FactRow.money('Valor', p.amount),
+          const SectionNote(
+            'Es un pago fijo. Ya lo restamos de tu disponible para gastar.',
+          ),
+        ],
+      ),
+    ),
+  );
 }
