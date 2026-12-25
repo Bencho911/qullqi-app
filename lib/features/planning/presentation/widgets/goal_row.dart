@@ -20,19 +20,32 @@ String goalNote(
   String Function(int) money = Cop.format,
 }) {
   final o = GoalOutlook.of(g, now);
+  final arrives = o.distant
+      ? 'a este ritmo tardas más de 10 años'
+      : o.arrival == null
+      ? 'separa algo y te decimos cuándo llegas'
+      : 'a este ritmo llegas en ${monthYear(o.arrival!)}';
+  if (o.expired) return 'La fecha ya pasó: $arrives';
+  final needed = o.needed == null
+      ? null
+      : inMonth(g.deadline!, now)
+      ? 'separa ${money(o.needed!)} este mes para llegar'
+      : 'separa ${money(o.needed!)} al mes para llegar en '
+            '${monthYear(g.deadline!)}';
   return switch (o.pace) {
     GoalPace.done => 'La completaste',
-    GoalPace.open => 'A este ritmo llegas en ${monthYear(o.arrival!)}',
     GoalPace.onTime => 'Vas a tiempo: llegas en ${monthYear(o.arrival!)}',
-    GoalPace.late =>
-      'Vas tarde: separa ${money(o.needed!)} al mes para llegar en '
-          '${monthYear(g.deadline!)}',
-    GoalPace.stalled when o.needed != null =>
-      'Separa ${money(o.needed!)} al mes para llegar en '
-          '${monthYear(g.deadline!)}',
-    GoalPace.stalled => 'Separa algo y te decimos cuándo llegas',
+    GoalPace.late => 'Vas tarde: $needed',
+    GoalPace.open || GoalPace.stalled => sentence(needed ?? arrives),
   };
 }
+
+/// Si una fecha cae en el mes de [now].
+bool inMonth(DateTime d, DateTime now) =>
+    d.year == now.year && d.month == now.month;
+
+/// Con la primera letra en mayúscula.
+String sentence(String text) => text[0].toUpperCase() + text.substring(1);
 
 /// Una meta en la lista: cuánto llevas y si vas a tiempo.
 class GoalRow extends StatelessWidget {

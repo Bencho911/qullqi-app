@@ -317,6 +317,10 @@ enum GoalPace {
   late,
 }
 
+/// Desde cuántos meses una fecha deja de ser una fecha: "agosto de 2076" no le
+/// sirve a nadie.
+const int distantMonths = 120;
+
 /// Qué pasa con una meta si se sigue separando igual.
 @immutable
 class GoalOutlook {
@@ -325,6 +329,8 @@ class GoalOutlook {
     required this.monthly,
     this.arrival,
     this.needed,
+    this.distant = false,
+    this.expired = false,
   });
 
   factory GoalOutlook.of(Goal g, DateTime now) {
@@ -333,19 +339,25 @@ class GoalOutlook {
         ? null
         : DateTime(now.year, now.month + months);
     final d = g.deadline;
+    final pace = g.done
+        ? GoalPace.done
+        : arrival == null
+        ? GoalPace.stalled
+        : d == null
+        ? GoalPace.open
+        : arrival.isAfter(DateTime(d.year, d.month))
+        ? GoalPace.late
+        : GoalPace.onTime;
+    final expired =
+        !g.done && d != null && d.isBefore(DateTime(now.year, now.month));
     return GoalOutlook(
-      pace: g.done
-          ? GoalPace.done
-          : arrival == null
-          ? GoalPace.stalled
-          : d == null
-          ? GoalPace.open
-          : arrival.isAfter(DateTime(d.year, d.month))
-          ? GoalPace.late
-          : GoalPace.onTime,
+      pace: pace,
       monthly: monthlyPace(g, now),
       arrival: g.done ? null : arrival,
-      needed: monthlyNeeded(g, now),
+      needed: expired ? null : monthlyNeeded(g, now),
+      distant:
+          pace != GoalPace.onTime && months != null && months > distantMonths,
+      expired: expired,
     );
   }
 
@@ -357,6 +369,13 @@ class GoalOutlook {
   /// El mes en que se llegaría.
   final DateTime? arrival;
 
-  /// Lo que habría que separar al mes para llegar a la fecha.
+  /// Lo que habría que separar al mes para llegar a la fecha. `null` sin fecha
+  /// o si ya pasó: ningún monto alcanza.
   final int? needed;
+
+  /// A este ritmo faltan más de [distantMonths].
+  final bool distant;
+
+  /// El mes en que se quería ya pasó.
+  final bool expired;
 }

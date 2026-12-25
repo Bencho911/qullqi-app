@@ -103,6 +103,11 @@ class _ContributePageState extends ConsumerState<ContributePage>
         .value
         ?.byOwnership[goal.ownership];
     final tooMuch = available != null && available > 0 && _amount > available;
+    // Cuánto hay ayuda a decidir cuánto separar. Si ya lo dice el aviso de
+    // arriba, no se repite.
+    final where = available == null || available <= 0 || tooMuch
+        ? 'en tu disponible para gastar'
+        : 'dentro de los ${Cop.format(available)} que tienes para gastar';
     return DiscardGuard(
       dirty: !busy && _amount > 0,
       title: '¿Salir sin separar?',
@@ -126,29 +131,25 @@ class _ContributePageState extends ConsumerState<ContributePage>
         ),
         fields: [
           if (!goal.done)
-            Padding(
-              padding: AppSpace.side,
-              child: Wrap(
-                spacing: AppSpace.xs,
-                children: [
-                  if (needed != null && needed < goal.missing)
-                    AppChip(
-                      label: 'Lo de este mes: ${Cop.format(needed)}',
-                      onTap: () => _use(needed),
-                    ),
+            _Shortcuts(
+              children: [
+                if (needed != null && needed < goal.missing)
                   AppChip(
-                    label: 'Todo lo que falta',
-                    semanticLabel:
-                        'Todo lo que falta: ${Cop.spoken(goal.missing)}',
-                    onTap: () => _use(goal.missing),
+                    label: 'Lo de este mes: ${Cop.format(needed)}',
+                    onTap: () => _use(needed),
                   ),
-                ],
-              ),
+                AppChip(
+                  label: 'Todo lo que falta',
+                  semanticLabel:
+                      'Todo lo que falta: ${Cop.spoken(goal.missing)}',
+                  onTap: () => _use(goal.missing),
+                ),
+              ],
             ),
           const SizedBox(height: AppSpace.sm),
-          const TrustNote(
-            'La plata no se mueve: sigue en tu cuenta y en tu disponible para '
-            'gastar. Inti solo anota cuánto es para esta meta.',
+          TrustNote(
+            'La plata no se mueve: sigue en tu cuenta y $where. Inti solo '
+            'anota cuánto es para esta meta.',
             icon: AppIcons.wallet,
           ),
           const SizedBox(height: AppSpace.sm),
@@ -168,4 +169,24 @@ class _ContributePageState extends ConsumerState<ContributePage>
       ),
     );
   }
+}
+
+/// Montos de un toque, en una fila que se desliza: en teléfonos bajos deja
+/// lugar para la explicación de abajo.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => isLargeText(context)
+      ? Padding(
+          padding: AppSpace.side,
+          child: Wrap(spacing: AppSpace.xs, children: children),
+        )
+      : SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: AppSpace.side,
+          child: Row(spacing: AppSpace.xs, children: children),
+        );
 }

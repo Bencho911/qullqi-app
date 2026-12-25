@@ -76,19 +76,34 @@ class GoalScene extends StatelessWidget {
     }
     final bleed = PageBleed.of(context);
     return ExcludeSemantics(
-      child: Transform.flip(
-        flipX: true,
-        child: CustomPaint(
-          size: Size(double.infinity, height),
-          painter: LandscapePainter(
-            LandscapeScene(
-              terraces: steps,
-              sun: c.sun,
-              sunX: 1 - sunX,
-              sunLevel: sunLevel ?? top,
-              sunRadius: sunRadius,
-              headroom: headroom ?? sunRadius,
-              bleed: EdgeInsets.only(left: bleed.right, right: bleed.left),
+      child: LayoutBuilder(
+        builder: (context, box) => Transform.flip(
+          flipX: true,
+          child: CustomPaint(
+            size: Size(box.maxWidth, height),
+            painter: LandscapePainter(
+              LandscapeScene(
+                terraces: [
+                  for (final t in steps)
+                    // El primer escalón nace en el borde de la pantalla, no en
+                    // el del contenido (tabletas y horizontal).
+                    if (t.reach < 1)
+                      t
+                    else
+                      Terrace(
+                        reach: 1 + bleed.left / box.maxWidth,
+                        top: t.top,
+                        bottom: t.bottom,
+                        color: t.color,
+                      ),
+                ],
+                sun: c.sun,
+                sunX: 1 - sunX,
+                sunLevel: sunLevel ?? top,
+                sunRadius: sunRadius,
+                headroom: headroom ?? sunRadius,
+                bleed: EdgeInsets.only(left: bleed.right, right: bleed.left),
+              ),
             ),
           ),
         ),
@@ -240,7 +255,12 @@ class GoalGround extends StatelessWidget {
           spoken: Cop.spoken(g.missing),
         ),
       if (!g.done && g.deadline != null)
-        _Fact('La quieres para', monthYear(g.deadline!)),
+        _Fact(
+          GoalOutlook.of(g, now).expired
+              ? 'La querías para'
+              : 'La quieres para',
+          monthYear(g.deadline!),
+        ),
     ];
     return BleedBox(
       color: c.ground,

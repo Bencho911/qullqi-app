@@ -16,6 +16,7 @@ import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/payment_plan.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
@@ -342,6 +343,40 @@ void main() {
       expect(o.monthly, 100000);
     });
 
+    test('una fecha que ya pasó no pide un monto imposible', () {
+      final g = _goal(
+        deadline: DateTime(2026, 8),
+        contributions: [
+          for (final m in [8, 9, 10])
+            Contribution(amount: 100000, date: DateTime(2026, m, 5)),
+        ],
+      );
+      final o = GoalOutlook.of(g, now);
+      expect(o.expired, isTrue);
+      expect(o.needed, isNull);
+      expect(
+        goalNote(g, now),
+        'La fecha ya pasó: a este ritmo llegas en mayo de 2027',
+      );
+      expect(
+        goalNote(_goal(deadline: DateTime(2026, 8)), now),
+        'La fecha ya pasó: separa algo y te decimos cuándo llegas',
+      );
+      // Si es este mes, todavía se puede.
+      expect(
+        goalNote(_goal(deadline: DateTime(2026, 10)), now),
+        r'Separa $1.000.000 este mes para llegar',
+      );
+    });
+
+    test('a más de 10 años no se inventa un mes', () {
+      final slow = [Contribution(amount: 3000, date: now)];
+      expect(
+        goalNote(_goal(contributions: slow), now),
+        'A este ritmo tardas más de 10 años',
+      );
+    });
+
     test('los pagos se agrupan por urgencia y llevan lo que queda', () {
       UpcomingPayment pay(String id, int inDays, int amount) => UpcomingPayment(
         id: id,
@@ -570,6 +605,16 @@ void main() {
       expect(find.text(r'Hogar: tope de $1.200.000 al mes'), findsOneWidget);
     });
 
+    testWidgets('un enlace a una categoría que ya tiene tope no la repite', (
+      tester,
+    ) async {
+      await open(tester, newBudgetFor('mercado', Ownership.personal));
+      expect(find.text('Mercado'), findsNothing);
+      await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '1000');
+      await tapText(tester, 'Crear presupuesto');
+      expect(find.text('Elige una categoría.'), findsOneWidget);
+    });
+
     testWidgets('detalle, cambiar el tope, eliminar y deshacer', (
       tester,
     ) async {
@@ -724,6 +769,49 @@ void main() {
       );
       expect(semanticsLabel('700.000 pesos'), findsOneWidget);
       expect(semanticsLabel('Te faltan: 1.800.000 pesos'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('dos toques seguidos separan una sola vez', (tester) async {
+      final handle = tester.ensureSemantics();
+      final gate = Completer<void>();
+      final plans = FakePlans(goals: [_goal()], onSave: () => gate.future);
+      await open(
+        tester,
+        Routes.contribute('g'),
+        overrides: [plansRepositoryProvider.overrideWithValue(plans)],
+      );
+      await typeAmount(tester, '5000');
+      final button = find.text(r'Separar $5.000');
+      await tester.tap(button);
+      await tester.tap(button, warnIfMissed: false);
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(plans.saves, 1);
+      handle.dispose();
+    });
+
+    testWidgets('si no se pudo separar, lo dice y conserva el monto', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final plans = FakePlans(
+        goals: [_goal()],
+        onSave: () => Future.error(Exception('falla')),
+      );
+      await open(
+        tester,
+        Routes.contribute('g'),
+        overrides: [plansRepositoryProvider.overrideWithValue(plans)],
+      );
+      await typeAmount(tester, '5000');
+      await tapText(tester, r'Separar $5.000');
+      expect(
+        find.text('No pudimos anotarlo. Lo que escribiste sigue aquí.'),
+        findsOneWidget,
+      );
+      expect(find.text(r'Separar $5.000'), findsOneWidget);
       handle.dispose();
     });
 

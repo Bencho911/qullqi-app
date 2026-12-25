@@ -259,9 +259,12 @@ class _StripPainter extends CustomPainter {
     bar(0, size.width, track);
     bar(x(0), x(after), left);
     if (before > after && before > 0) {
-      final from = x(math.max(after, 0));
-      final to = math.max(x(before), from + _minimum + _gap);
-      bar(from + (after > 0 ? _gap : 0), to, taken);
+      final to = math.max(x(before), _minimum);
+      final from = math.min(
+        x(math.max(after, 0)) + (after > 0 ? _gap : 0),
+        to - _minimum,
+      );
+      bar(from, to, taken);
     }
     // Lo que falta crece hacia la izquierda del cero.
     bar(x(after), x(math.min(before, 0)), missing);

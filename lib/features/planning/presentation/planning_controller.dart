@@ -107,7 +107,8 @@ class GoalsView {
   /// Primero las que siguen en camino.
   final List<Goal> goals;
 
-  /// Lo que hay en las cuentas de la vista, o `null` si aún no se sabe.
+  /// Lo que hay en las cuentas de la vista, o `null` si no se sabe (no han
+  /// cargado, o no hay ninguna).
   final int? inAccounts;
 
   int get saved => goals.fold(0, (s, g) => s + g.saved);
@@ -127,13 +128,16 @@ final goalsViewProvider = Provider<AsyncValue<GoalsView>>((ref) {
     final mine = goals.requireValue
         .where((g) => g.ownership.visibleIn(scope))
         .toList();
+    final wallets = accounts?.where(
+      (a) => a.kind.isLiquid && a.ownership.visibleIn(scope),
+    );
     return GoalsView(
       now: now,
       scope: scope,
       goals: [...mine.where((g) => !g.done), ...mine.where((g) => g.done)],
-      inAccounts: accounts
-          ?.where((a) => a.kind.isLiquid && a.ownership.visibleIn(scope))
-          .fold<int>(0, (s, a) => s + a.balance),
+      inAccounts: wallets == null || wallets.isEmpty
+          ? null
+          : wallets.fold<int>(0, (s, a) => s + a.balance),
     );
   });
 });

@@ -9,6 +9,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -223,7 +224,10 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final p = progress;
-    final name = p.budget.category.name;
+    // La misma categoría puede tener un tope personal y otro del negocio.
+    final name =
+        '${p.budget.category.name}'
+        '${p.budget.ownership == Ownership.business ? ', del negocio' : ''}';
     final month = Dates.month(now);
     final last = now.day + p.daysLeft - 1;
     final days = p.daysLeft == 1 ? 'Queda 1 día' : 'Quedan ${p.daysLeft} días';

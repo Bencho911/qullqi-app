@@ -104,6 +104,17 @@ class _GoalCelebrationState extends ConsumerState<GoalCelebration>
     return 'en ${Dates.span((days / 30.4).round())}';
   }
 
+  static double _heightOf(BuildContext context, Text text, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: text.data, style: text.style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -123,30 +134,29 @@ class _GoalCelebrationState extends ConsumerState<GoalCelebration>
         sun: _sun,
       ),
     );
+    final title = Text(
+      'Completaste ${g.name}',
+      style: AppTypography.title.copyWith(color: c.ink),
+    );
+    final message = Text(
+      '${['Separaste ${Cop.format(g.saved)}', ?took].join(' ')}. Te lo '
+      'ganaste.',
+      style: AppTypography.body.copyWith(color: c.inkMuted),
+    );
+    const around = EdgeInsets.fromLTRB(
+      AppSpace.gutter,
+      AppSpace.lg,
+      AppSpace.gutter,
+      AppSpace.md,
+    );
     final words = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.lg,
-        AppSpace.gutter,
-        AppSpace.md,
-      ),
+      padding: around,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            liveRegion: true,
-            child: Text(
-              'Completaste ${g.name}',
-              style: AppTypography.figure.copyWith(color: c.ink),
-            ),
-          ),
+          Semantics(header: true, liveRegion: true, child: title),
           const SizedBox(height: AppSpace.xs),
-          Text(
-            '${['Separaste ${Cop.format(g.saved)}', ?took].join(' ')}. Te lo '
-            'ganaste.',
-            style: AppTypography.body.copyWith(color: c.inkMuted),
-          ),
+          message,
         ],
       ),
     );
@@ -179,14 +189,18 @@ class _GoalCelebrationState extends ConsumerState<GoalCelebration>
           children: [
             Expanded(child: art),
             Expanded(
-              child: SafeArea(
-                left: false,
-                bottom: false,
-                child: Column(
-                  children: [
-                    Expanded(child: SingleChildScrollView(child: words)),
-                    actions,
-                  ],
+              // La cámara queda del lado del dibujo: aquí no estorba.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    children: [
+                      Expanded(child: SingleChildScrollView(child: words)),
+                      actions,
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -201,12 +215,19 @@ class _GoalCelebrationState extends ConsumerState<GoalCelebration>
           Expanded(
             child: LayoutBuilder(
               builder: (context, box) {
-                // El dibujo toma lo que dejan dos líneas de título y dos de
-                // texto; si la letra es muy grande, se desliza.
-                final text = MediaQuery.textScalerOf(context).scale(118);
+                // El dibujo toma todo lo que dejan los textos. Si la letra es
+                // tan grande que casi no deja, la pantalla se desliza.
+                final width =
+                    math.min(box.maxWidth, AppSize.contentMax) -
+                    around.horizontal;
+                final text =
+                    _heightOf(context, title, width) +
+                    _heightOf(context, message, width) +
+                    AppSpace.xs +
+                    around.vertical;
                 final height = math.max(
                   math.min(box.maxHeight * 0.45, 260),
-                  box.maxHeight - text - AppSpace.xxl,
+                  box.maxHeight - text,
                 );
                 return SingleChildScrollView(
                   child: Column(

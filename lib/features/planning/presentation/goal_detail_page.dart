@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -122,7 +124,9 @@ class _Detail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Figure(
-            label: g.done ? 'Completaste ${g.name}' : 'Llevas para ${g.name}',
+            label:
+                '${g.done ? 'Completaste' : 'Llevas para'} ${g.name}'
+                '${g.ownership == Ownership.business ? ', del negocio' : ''}',
             value: g.saved,
           ),
           GoalLandscape(goal: g, now: now),
@@ -147,14 +151,12 @@ class _Detail extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (g.done) const _WhenDone() else _Outlook(goal: g, now: now),
-              Section(
-                title: 'Lo que has separado',
-                count: separated.isEmpty ? null : separated.length,
-                children: [
-                  if (separated.isEmpty)
-                    const SectionNote('Aún no separas plata para esta meta.'),
-                ],
-              ),
+              if (separated.isNotEmpty)
+                Section(
+                  title: 'Lo que has separado',
+                  count: separated.length,
+                  children: const [],
+                ),
             ],
           ),
         ),
@@ -199,17 +201,20 @@ class _Outlook extends StatelessWidget {
           : 'No has separado nada en los últimos 3 meses.';
       return o.needed == null
           ? '$start Cuando lo hagas, te decimos en qué mes llegas.'
+          : inMonth(d!, now)
+          ? '$start Si separas ${Cop.format(o.needed!)} este mes, llegas.'
           : '$start Con ${Cop.format(o.needed!)} al mes llegas en '
-                '${monthYear(d!)}.';
+                '${monthYear(d)}.';
     }
+    if (o.distant) return 'A este ritmo tardas más de 10 años.';
     final when = 'Llegas en ${monthYear(arrival)}';
     if (d == null) return '$when.';
     final gap = (arrival.year - d.year) * 12 + arrival.month - d.month;
     if (gap == 0) return '$when, justo cuando la querías.';
-    final months = gap.abs() == 1 ? '1 mes' : '${gap.abs()} meses';
+    final span = Dates.span(gap.abs());
     return gap < 0
-        ? '$when, $months antes de lo que querías.'
-        : '$when, $months después de lo que querías.';
+        ? '$when, $span antes de lo que querías.'
+        : '$when, $span después de lo que querías.';
   }
 
   @override
@@ -229,9 +234,17 @@ class _Outlook extends StatelessWidget {
         ),
         FactList(
           children: [
-            if (moving) FactRow.money('Separas al mes', o.monthly),
-            if (o.pace == GoalPace.late)
-              FactRow.money('Para llegar a tiempo, al mes', o.needed!),
+            // Es un promedio, y se dice: quien separa $300.000 desde hace dos
+            // meses ve $200.000.
+            if (moving)
+              FactRow.money('Promedio de los últimos 3 meses', o.monthly),
+            if (o.pace == GoalPace.late && o.needed != null)
+              FactRow.money(
+                inMonth(goal.deadline!, now)
+                    ? 'Para llegar este mes'
+                    : 'Para llegar a tiempo, al mes',
+                o.needed!,
+              ),
           ],
         ),
         RowTile(

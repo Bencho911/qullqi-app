@@ -52,6 +52,4 @@ class PaymentPlan {
 
   /// Lo que queda después de pagarlo todo.
   int get left => horizon.end;
-
-  bool get isEmpty => horizon.steps.isEmpty && beyond.isEmpty;
 }

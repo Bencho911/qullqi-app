@@ -37,7 +37,7 @@ class GoalsHeader extends ConsumerWidget {
               value: value.saved,
               // Si ya se gastó una parte, decir que sigue ahí sería mentira.
               caption: value.overcommitted
-                  ? 'Cuenta dentro de tu disponible para gastar.'
+                  ? 'Está dentro de tu disponible para gastar.'
                   : 'Sigue en tus cuentas y dentro de tu disponible para '
                         'gastar.',
             ),
@@ -162,7 +162,8 @@ class _GoalsList extends StatelessWidget {
                     title: 'Parte de lo separado ya no está',
                     message:
                         'En tus cuentas hay ${Cop.format(v.inAccounts!)}, '
-                        'menos de lo que separaste.',
+                        'menos de lo que separaste. Tenlo en cuenta antes de '
+                        'gastar.',
                   ),
                 ),
               Section(

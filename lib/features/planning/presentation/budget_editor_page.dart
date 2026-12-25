@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +31,7 @@ String newBudgetFor(String categoryId, Ownership ownership) =>
 String habitNote(SpendingHabit h, DateTime now) {
   if (h.typical != null) {
     // Es un promedio: con el peso exacto parecería más preciso de lo que es.
-    final rounded = (h.typical! / 1000).round() * 1000;
+    final rounded = math.max(1, (h.typical! / 1000).round()) * 1000;
     return 'Sueles gastar unos ${Cop.format(rounded)} al mes';
   }
   if (h.lastMonth > 0) {
@@ -70,7 +71,12 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
 
   bool get _isNew => widget.editId == null;
 
-  void _start(Budget? editing, List<Transaction> txs, DateTime now) {
+  void _start(
+    Budget? editing,
+    List<Budget> budgets,
+    List<Transaction> txs,
+    DateTime now,
+  ) {
     _ready = true;
     if (editing != null) {
       _categoryId = editing.categoryId;
@@ -82,7 +88,11 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
           from['de'] == Ownership.business.name ||
           (from['de'] == null && ref.read(scopeProvider) == Scope.business);
       _ownership = business ? Ownership.business : Ownership.personal;
-      _categoryId = from['categoria'];
+      // Un enlace viejo puede traer una que ya tiene presupuesto.
+      _categoryId = _free(
+        budgets,
+        _ownership,
+      ).where((c) => c.id == from['categoria']).firstOrNull?.id;
       if (_categoryId != null) {
         _amount = SpendingHabit.of(
           _categoryId!,
@@ -131,7 +141,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final gone = !_isNew && budgets.hasValue && editing == null;
     final known = txs.hasValue || txs.hasError;
     if (!_ready && budgets.hasValue && !gone && known) {
-      _start(editing, txs.value ?? const [], now);
+      _start(editing, budgets.requireValue, txs.value ?? const [], now);
     }
     if (!_ready) {
       return AppPage(
@@ -160,14 +170,9 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final habit = _categoryId == null || !txs.hasValue
         ? null
         : SpendingHabit.of(_categoryId!, _ownership, txs.value!, now);
-    // No se repite una categoría que ya tiene presupuesto.
-    final taken = {
-      for (final b in budgets.value ?? const <Budget>[])
-        if (b.ownership == _ownership) b.categoryId,
-    };
     final choices = [
-      for (final c in Categories.pickable)
-        if (!taken.contains(c.id)) Choice(c.id, c.name, icon: c.icon),
+      for (final c in _free(budgets.value ?? const [], _ownership))
+        Choice(c.id, c.name, icon: c.icon),
     ];
     final suggested = habit?.suggestedLimit;
 
@@ -258,6 +263,12 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
       ),
     );
   }
+
+  /// Las categorías que aún no tienen tope: no se repite ninguna.
+  static Iterable<Category> _free(List<Budget> budgets, Ownership o) =>
+      Categories.pickable.where(
+        (c) => !budgets.any((b) => b.categoryId == c.id && b.ownership == o),
+      );
 
   static String _help(SpendingHabit h, DateTime now) =>
       (h.typical != null || h.lastMonth > 0) && h.thisMonth > 0
