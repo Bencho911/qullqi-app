@@ -61,6 +61,7 @@ Future<ProviderContainer> pumpApp(
   bool signedIn = true,
   bool lockOnStart = false,
   DateTime Function()? clock,
+  IdentityVerifier? identity,
 }) async {
   await loadAppFonts();
   _setView(tester, size);
@@ -76,8 +77,9 @@ Future<ProviderContainer> pumpApp(
         }),
       ),
       lockOnStartProvider.overrideWithValue(lockOnStart),
+      // Por defecto reconoce la huella y el PIN 123456.
       identityVerifierProvider.overrideWithValue(
-        MockIdentityVerifier(latency: Duration.zero),
+        identity ?? MockIdentityVerifier(latency: Duration.zero),
       ),
       clockProvider.overrideWithValue(clock ?? () => testNow),
       mockLatencyProvider.overrideWithValue(Duration.zero),

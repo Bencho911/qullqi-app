@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/memory_list.dart';
@@ -12,7 +14,7 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 // ---------------------------------------------------------------------------
-// Cuentas por pagar
+// Pagos a proveedores
 // ---------------------------------------------------------------------------
 
 abstract interface class BillsRepository {
@@ -26,8 +28,16 @@ abstract interface class BillsRepository {
     required String categoryId,
   });
 
+  /// Lo deja pagado. Si ya lo estaba, no cambia nada.
   Future<void> markPaid(String id);
+
+  /// Vuelve a dejarlo pendiente.
+  Future<void> reopen(String id);
+
   Future<void> delete(String id);
+
+  /// Devuelve un pago eliminado. Si ya está, no cambia nada.
+  Future<void> restore(Bill bill);
 }
 
 final billsRepositoryProvider = Provider<BillsRepository>((ref) {
@@ -80,13 +90,26 @@ class MockBillsRepository implements BillsRepository {
   Future<void> markPaid(String id) async {
     await _store.roundTrip();
     final t = now();
-    _store.update((b) => b.id == id, (b) => b.paid(t));
+    _store.update((b) => b.id == id && b.paidOn == null, (b) => b.paid(t));
+  }
+
+  @override
+  Future<void> reopen(String id) async {
+    await _store.roundTrip();
+    _store.update((b) => b.id == id, (b) => b.reopened());
   }
 
   @override
   Future<void> delete(String id) async {
     await _store.roundTrip();
     _store.removeWhere((b) => b.id == id);
+  }
+
+  @override
+  Future<void> restore(Bill bill) async {
+    await _store.roundTrip();
+    if (_store.items.any((b) => b.id == bill.id)) return;
+    _store.prepend(bill);
   }
 
   void dispose() => _store.dispose();
@@ -130,6 +153,9 @@ class MockBillsRepository implements BillsRepository {
 
 abstract interface class AccountantRepository {
   Stream<List<AccountantInvite>> watch();
+
+  /// Invita a [email] a ver el negocio. Si ya tiene acceso o una invitación
+  /// pendiente, devuelve esa.
   Future<AccountantInvite> invite(String email);
   Future<void> revoke(String id);
 }
@@ -162,9 +188,14 @@ class MockAccountantRepository implements AccountantRepository {
   @override
   Future<AccountantInvite> invite(String email) async {
     await _store.roundTrip();
+    final address = email.trim().toLowerCase();
+    final same = _store.items
+        .where((i) => i.email == address && i.status != InviteStatus.revoked)
+        .firstOrNull;
+    if (same != null) return same;
     final invite = AccountantInvite(
       id: 'inv-${_seq++}',
-      email: email.trim().toLowerCase(),
+      email: address,
       createdAt: dateOnly(now()),
       status: InviteStatus.pending,
     );
@@ -193,8 +224,29 @@ class MockAccountantRepository implements AccountantRepository {
   ];
 }
 
+/// El archivo para el contador. No existe hasta tener todas las fuentes: a
+/// medias, le llegarían cuentas incompletas sin que nadie lo note.
+final ProviderFamily<AsyncValue<AccountantExport>, ExportPeriod>
+accountantExportProvider =
+    Provider.family<AsyncValue<AccountantExport>, ExportPeriod>((ref, period) {
+      final invoices = ref.watch(invoicesProvider);
+      final bills = ref.watch(billsProvider);
+      final txs = ref.watch(transactionsProvider);
+      final now = ref.watch(nowProvider);
+      return combineAsync(
+        [invoices, bills, txs],
+        () => buildAccountantExport(
+          invoices: invoices.requireValue,
+          bills: bills.requireValue,
+          transactions: txs.requireValue,
+          period: period,
+          now: now,
+        ),
+      );
+    });
+
 // ---------------------------------------------------------------------------
-// Conciliación
+// Pagos por confirmar
 // ---------------------------------------------------------------------------
 
 /// Sugerencias que la persona descartó ("No es este pago").
@@ -211,9 +263,14 @@ class DismissedReconcileNotifier extends Notifier<Set<String>> {
       (ref.read(sharedPreferencesProvider).getStringList(_key) ?? const [])
           .toSet();
 
-  Future<void> dismiss(String id) async {
-    state = {...state, id};
-    await ref.read(sharedPreferencesProvider).setStringList(_key, [...state]);
+  Future<void> dismiss(String id) => _save({...state, id});
+
+  /// Vuelve a sugerirla (deshacer un "no es este pago").
+  Future<void> restore(String id) => _save({...state}..remove(id));
+
+  Future<void> _save(Set<String> next) async {
+    state = next;
+    await ref.read(sharedPreferencesProvider).setStringList(_key, [...next]);
   }
 }
 
@@ -224,13 +281,9 @@ final reconcileSuggestionsProvider =
       final txs = ref.watch(transactionsProvider);
       final dismissed = ref.watch(dismissedReconcileProvider);
       final now = ref.watch(nowProvider);
-      if (invoices.hasError) {
-        return AsyncError(invoices.error!, invoices.stackTrace!);
-      }
-      if (txs.hasError) return AsyncError(txs.error!, txs.stackTrace!);
-      if (!invoices.hasValue || !txs.hasValue) return const AsyncLoading();
-      return AsyncData(
-        suggestMatches(
+      return combineAsync(
+        [invoices, txs],
+        () => suggestMatches(
           invoices: invoices.requireValue,
           transactions: txs.requireValue,
           now: now,

@@ -23,6 +23,11 @@ abstract final class AppTheme {
             statusBarColor: Colors.transparent,
             systemNavigationBarColor: Colors.transparent,
             systemNavigationBarContrastEnforced: false,
+            // El estilo de Flutter solo oscurece la hora y la batería: los tres
+            // botones de Android quedaban blancos sobre blanco.
+            systemNavigationBarIconBrightness: b == Brightness.light
+                ? Brightness.dark
+                : Brightness.light,
           );
 
   static ThemeData _build(AppColors c, Brightness b) {
