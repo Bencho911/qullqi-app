@@ -1,3 +1,4 @@
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 
@@ -18,8 +19,13 @@ String joinNames(List<String> names) {
   final and = RegExp('^(i|í|hi(?!e))', caseSensitive: false).hasMatch(last)
       ? 'e'
       : 'y';
-  return '${names.sublist(0, names.length - 1).join(', ')} $and $last';
+  // Espacio duro: el último nombre no queda solo en otra línea.
+  return '${names.sublist(0, names.length - 1).join(', ')} $and\u00A0$last';
 }
+
+/// Primera letra en mayúscula, para empezar una línea con una frase.
+String capital(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 /// "Laura, Andrés y tú": los demás primero y tú de último. Si son más de
 /// [max], el resto se cuenta: "Laura, Andrés y 5 más".
@@ -32,6 +38,18 @@ String namesOf(Iterable<Person> people, {int max = 4}) {
   if (names.length <= max) return joinNames(names);
   final shown = names.take(max - 1);
   return '${shown.join(', ')} y ${names.length - shown.length} más';
+}
+
+/// "hoy", "ayer", "21 de octubre" o, si es de otro año, "21 de octubre de
+/// 2025".
+String dayOf(DateTime d, DateTime now) => d.year == now.year
+    ? Dates.relativeDay(d, now).toLowerCase()
+    : '${Dates.dayMonth(d)} de ${d.year}';
+
+/// "hoy", "ayer" o "el 21 de octubre": cuándo pasó algo.
+String onDay(DateTime d, DateTime now) {
+  final day = dayOf(d, now);
+  return day.contains(' ') ? 'el $day' : day;
 }
 
 /// "2 personas", "1 persona".
@@ -66,23 +84,31 @@ String owesLine(
     ? 'Le debes ${pesos(amount)} a ${to.name}'
     : '${from.name} le debe ${pesos(amount)} a ${to.name}';
 
-/// "Laura te pagó $30.000", "Le pagaste $30.000 a Laura".
+/// "Laura te pagó $30.000", "Le pagaste $30.000 a Laura". Sin [amount], solo
+/// quién le pagó a quién.
 String paidBackLine(
   Person from,
-  Person to,
-  int amount, {
+  Person to, [
+  int? amount,
   Pesos pesos = Cop.format,
-}) => to.isMe
-    ? '${from.name} te pagó ${pesos(amount)}'
-    : from.isMe
-    ? 'Le pagaste ${pesos(amount)} a ${to.name}'
-    : '${from.name} le pagó ${pesos(amount)} a ${to.name}';
+]) {
+  final much = amount == null ? '' : ' ${pesos(amount)}';
+  return to.isMe
+      ? '${from.name} te pagó$much'
+      : from.isMe
+      ? 'Le pagaste$much a ${to.name}'
+      : '${from.name} le pagó$much a ${to.name}';
+}
 
 /// "Pagaste tú", "Pagó Laura".
 String paidByLine(Person p) => p.isMe ? 'Pagaste tú' : 'Pagó ${p.name}';
 
 /// "Te toca a ti", "Le toca a Laura".
 String shareLine(Person p) => p.isMe ? 'Te toca a ti' : 'Le toca a ${p.name}';
+
+/// "Te tocan $120.000": lo tuyo de un gasto que pagó cualquiera.
+String myShareLine(int share, {Pesos pesos = Cop.format}) =>
+    share == 0 ? 'No te toca' : 'Te tocan ${pesos(share)}';
 
 /// "Pusiste $500.000", "Laura puso $500.000".
 String putLine(Person p, int amount, {Pesos pesos = Cop.format}) =>
@@ -109,4 +135,10 @@ String splitMessage(BillSplit s, {required int tipPercent}) {
             '$tipPercent % queda en ${Cop.format(s.total)}.';
   return '$bill Entre ${s.people}, cada persona pone '
       '${Cop.format(s.perPerson)}.';
+}
+
+/// "Laura: le deben $530.000", para enumerar cómo va cada quien.
+String balanceSentence(Person p, int balance, {Pesos pesos = Cop.format}) {
+  final line = balanceLineOf(p, balance, pesos: pesos);
+  return '${p.label}: ${line[0].toLowerCase()}${line.substring(1)}';
 }

@@ -78,6 +78,9 @@ abstract interface class GroupsRepository {
   /// Borra pagos anotados: vuelve a deberse lo que cubrían.
   Future<void> deleteSettlements(Set<String> ids);
 
+  /// Deshace [deleteSettlements]: los pagos vuelven iguales y con su fecha.
+  Future<void> restoreSettlements(Set<String> ids);
+
   Future<void> deleteGroup(String id);
 }
 
@@ -109,13 +112,16 @@ class MockGroupsRepository implements GroupsRepository {
         MemoryList(initial: _seedExpenses(now()), latency: latency),
         (e) => e.id,
       ),
-      _settlements = MemoryList<Settlement>(initial: [], latency: latency);
+      _settlements = _Undoable(
+        MemoryList(initial: [], latency: latency),
+        (s) => s.id,
+      );
 
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<SharedGroup> _groups;
   final _Undoable<SharedExpense> _expenses;
-  final MemoryList<Settlement> _settlements;
+  final _Undoable<Settlement> _settlements;
   int _seq = 0;
 
   @override
@@ -203,10 +209,10 @@ class MockGroupsRepository implements GroupsRepository {
   }
 
   @override
-  Future<void> deleteExpense(String id) => _expenses.remove(id);
+  Future<void> deleteExpense(String id) => _expenses.remove({id});
 
   @override
-  Future<void> restoreExpense(String id) => _expenses.restore(id);
+  Future<void> restoreExpense(String id) => _expenses.restore({id});
 
   @override
   Future<void> settle({
@@ -241,10 +247,10 @@ class MockGroupsRepository implements GroupsRepository {
   }
 
   @override
-  Future<void> deleteSettlements(Set<String> ids) async {
-    await _settlements.roundTrip();
-    _settlements.removeWhere((s) => ids.contains(s.id));
-  }
+  Future<void> deleteSettlements(Set<String> ids) => _settlements.remove(ids);
+
+  @override
+  Future<void> restoreSettlements(Set<String> ids) => _settlements.restore(ids);
 
   @override
   Future<void> deleteGroup(String id) async {
@@ -356,15 +362,15 @@ class _Undoable<T> {
 
   void removeWhere(bool Function(T) test) => _list.removeWhere(test);
 
-  Future<void> remove(String id) async {
+  Future<void> remove(Set<String> ids) async {
     await _list.roundTrip();
-    _hidden.add(id);
+    _hidden.addAll(ids);
     _announce();
   }
 
-  Future<void> restore(String id) async {
+  Future<void> restore(Set<String> ids) async {
     await _list.roundTrip();
-    _hidden.remove(id);
+    _hidden.removeAll(ids);
     _announce();
   }
 
@@ -485,10 +491,10 @@ class MockDebtsRepository implements DebtsRepository {
   }
 
   @override
-  Future<void> delete(String id) => _store.remove(id);
+  Future<void> delete(String id) => _store.remove({id});
 
   @override
-  Future<void> restore(String id) => _store.restore(id);
+  Future<void> restore(String id) => _store.restore({id});
 
   void dispose() => _store.dispose();
 

@@ -26,15 +26,11 @@ class GroupAccount {
     return GroupAccount(
       group: group,
       expenses: _newestFirst(
-        expenses,
-        group.id,
-        (e) => e.groupId,
+        expenses.where((e) => e.groupId == group.id),
         (e) => e.date,
       ),
       payments: _newestFirst(
-        payments,
-        group.id,
-        (s) => s.groupId,
+        payments.where((s) => s.groupId == group.id),
         (s) => s.date,
       ),
       balances: balances,
@@ -62,23 +58,49 @@ class GroupAccount {
   Person person(String id) =>
       group.member(id) ?? Person(id: id, name: 'Alguien que ya no está');
 
-  static List<T> _newestFirst<T>(
-    List<T> all,
-    String groupId,
-    String Function(T) groupOf,
-    DateTime Function(T) dateOf,
-  ) {
-    // Con el índice de por medio, lo de un mismo día conserva su orden.
-    final mine =
-        [
-          for (final (i, item) in all.indexed)
-            if (groupOf(item) == groupId) (i, item),
-        ]..sort((a, b) {
-          final byDate = dateOf(b.$2).compareTo(dateOf(a.$2));
-          return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
-        });
-    return [for (final (_, item) in mine) item];
-  }
+  int balanceOf(Person p) => balances[p.id] ?? 0;
+
+  /// Gastos y pagos en una sola historia, del más reciente al más antiguo.
+  List<GroupEvent> get log => _newestFirst([
+    for (final s in payments) PaymentEvent(s),
+    for (final e in expenses) ExpenseEvent(e),
+  ], (e) => e.date);
+}
+
+/// Del más reciente al más antiguo. Lo de un mismo día conserva su orden.
+List<T> _newestFirst<T>(Iterable<T> items, DateTime Function(T) dateOf) {
+  final sorted = items.indexed.toList()
+    ..sort((a, b) {
+      final byDate = dateOf(b.$2).compareTo(dateOf(a.$2));
+      return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
+    });
+  return [for (final (_, item) in sorted) item];
+}
+
+/// Algo que pasó en un grupo.
+@immutable
+sealed class GroupEvent {
+  const GroupEvent();
+
+  DateTime get date;
+}
+
+class ExpenseEvent extends GroupEvent {
+  const ExpenseEvent(this.expense);
+
+  final SharedExpense expense;
+
+  @override
+  DateTime get date => expense.date;
+}
+
+class PaymentEvent extends GroupEvent {
+  const PaymentEvent(this.payment);
+
+  final Settlement payment;
+
+  @override
+  DateTime get date => payment.date;
 }
 
 /// Lo que hace falta para sacar las cuentas de los grupos.

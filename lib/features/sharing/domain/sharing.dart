@@ -109,12 +109,12 @@ Map<String, int> splitEvenly(int amount, List<String> people) {
 
 /// Cómo se reparte un gasto mientras se arma.
 @immutable
-class Split {
-  const Split({required this.shares, required this.left});
+class ExpenseSplit {
+  const ExpenseSplit({required this.shares, required this.left});
 
   /// Quien tiene un valor en [fixed] pone eso; lo que queda va en partes
   /// iguales entre las demás [people]. Así el reparto cuadra solo.
-  factory Split.of({
+  factory ExpenseSplit.of({
     required int amount,
     required List<String> people,
     Map<String, int> fixed = const {},
@@ -126,7 +126,7 @@ class Split {
     ];
     final left = amount - set.values.fold<int>(0, (sum, v) => sum + v);
     final even = splitEvenly(left > 0 ? left : 0, others);
-    return Split(
+    return ExpenseSplit(
       shares: {for (final p in people) p: set[p] ?? even[p]!},
       left: left > 0 && others.isNotEmpty ? 0 : left,
     );
