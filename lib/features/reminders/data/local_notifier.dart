@@ -143,7 +143,8 @@ class FlutterLocalNotifier implements LocalNotifier {
     tz.setLocalLocation(tz.getLocation('America/Bogota'));
     await _plugin.initialize(
       settings: InitializationSettings(
-        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        // Silueta: Android pinta de blanco cualquier ícono a color.
+        android: const AndroidInitializationSettings('ic_stat_inti'),
         iOS: DarwinInitializationSettings(
           // El permiso se pide cuando la persona activa los avisos.
           requestAlertPermission: false,

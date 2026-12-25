@@ -356,14 +356,16 @@ class HorizonGround extends StatelessWidget {
     );
     return BleedBox(
       color: horizon.end > 0 ? c.ground : c.page,
+      overlap: horizon.end > 0 ? 1 : 0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ExcludeSemantics(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppSpace.gutter,
-                0,
+                // Dentro de la tierra ya hay aire; sin ella, lo pone el eje.
+                horizon.end > 0 ? 0 : AppSpace.xs,
                 AppSpace.gutter,
                 AppSpace.sm,
               ),

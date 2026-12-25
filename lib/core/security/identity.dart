@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart';
+import 'package:local_auth_darwin/local_auth_darwin.dart';
 
 /// Comprueba que quien usa el teléfono es la persona dueña de la cuenta:
 /// biometría del sistema (huella, Face ID) y un PIN de 6 dígitos de Inti.
@@ -71,6 +73,18 @@ class DeviceIdentityVerifier implements IdentityVerifier {
     try {
       return await _auth.authenticate(
         localizedReason: reason,
+        // Sin esto el diálogo del sistema sale en inglés.
+        authMessages: const [
+          AndroidAuthMessages(
+            signInTitle: 'Confirma que eres tú',
+            signInHint: '',
+            cancelButton: 'Usar PIN',
+          ),
+          IOSAuthMessages(
+            cancelButton: 'Usar PIN',
+            localizedFallbackTitle: '',
+          ),
+        ],
         biometricOnly: true,
       );
     } on Exception {
