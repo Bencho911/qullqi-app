@@ -227,6 +227,12 @@ class _AppPageState extends State<AppPage> {
             ],
           ),
         ),
+        // Con poco contenido, el cielo de atrás no vuelve a asomarse abajo.
+        if (w.sky)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: ColoredBox(color: page),
+          ),
       ],
     );
 
