@@ -1,26 +1,33 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/dates.dart';
-import 'package:inti/core/legacy/legacy.dart';
-import 'package:inti/core/money/money.dart';
-import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
+import 'package:inti/features/statements/presentation/line_selection.dart';
+import 'package:inti/features/statements/presentation/widgets/import_done.dart';
+import 'package:inti/features/statements/presentation/widgets/statement_lines.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 
 enum _Stage { choose, reading, review, done }
 
-/// Importar un extracto (PDF, Excel o CSV) a una cuenta: para las cuentas
-/// sin conexión o para traer meses anteriores.
+/// Importar un extracto a una cuenta que se lleva a mano, o los meses de antes
+/// de conectar el banco: elegir el archivo, revisar qué se trae y traerlo.
 class ImportStatementPage extends ConsumerStatefulWidget {
   const ImportStatementPage({super.key, this.accountId});
 
@@ -32,358 +39,403 @@ class ImportStatementPage extends ConsumerStatefulWidget {
       _ImportStatementPageState();
 }
 
-class _ImportStatementPageState extends ConsumerState<ImportStatementPage> {
+class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
+    with BusyAction {
   _Stage _stage = _Stage.choose;
   late String? _accountId = widget.accountId;
   bool _tried = false;
   StatementProblem? _problem;
-  String _fileName = '';
-  List<ImportCandidate> _candidates = const [];
-  Set<int> _selected = {};
-  bool _saving = false;
-  int _imported = 0;
-  int _toReview = 0;
 
-  Future<void> _pickAndRead(List<Account> accounts) async {
+  /// El último que se eligió: para volver a intentar sin buscarlo otra vez.
+  StatementFile? _file;
+  LineSelection? _lines;
+
+  /// Cuántos van guardados.
+  int _sent = 0;
+  late ImportSummary _summary;
+
+  @override
+  void dispose() {
+    _lines?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(Account? account) async {
     setState(() {
       _tried = true;
       _problem = null;
     });
-    final account = accounts.where((a) => a.id == _accountId).firstOrNull;
-    if (account == null) return;
+    if (account == null) return revealErrors(context);
     final StatementFile? file;
     try {
       file = await ref.read(statementPickerProvider).pick();
     } on Object {
-      setState(() => _problem = StatementProblem.failed);
-      return;
+      return _fail(StatementProblem.cannotOpen);
     }
     if (file == null || !mounted) return;
+    _file = file;
+    await _read(file, account);
+  }
+
+  Future<void> _read(StatementFile file, Account account) async {
     setState(() {
+      _problem = null;
       _stage = _Stage.reading;
-      _fileName = file!.name;
     });
     try {
       final lines = await ref.read(statementReaderProvider).read(file);
-      final existing = ref.read(transactionsProvider).value ?? const [];
-      final candidates = matchStatement(lines, existing, account.id);
-      if (!mounted) return;
+      final found = LineSelection(
+        matchStatement(lines, await _existing(), account.id),
+      );
+      if (!mounted) return found.dispose();
       setState(() {
-        _candidates = candidates;
-        _selected = {
-          for (final (i, c) in candidates.indexed)
-            if (!c.duplicate) i,
-        };
+        _lines?.dispose();
+        _lines = found;
         _stage = _Stage.review;
       });
     } on StatementException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _problem = e.problem;
-        _stage = _Stage.choose;
-      });
+      _fail(e.problem);
     } on Object {
-      if (!mounted) return;
-      setState(() {
-        _problem = StatementProblem.failed;
-        _stage = _Stage.choose;
-      });
+      _fail(StatementProblem.failed);
     }
   }
 
-  Future<void> _import(Account account) async {
-    final lines = [for (final i in _selected) _candidates[i].line];
-    setState(() => _saving = true);
+  /// Lo que ya hay en Inti. Sin eso no se sigue: no se sabría qué se repite.
+  Future<List<Transaction>> _existing() async {
     try {
-      final count = await ref
-          .read(statementImporterProvider)
-          .import(account, lines);
-      if (!mounted) return;
-      setState(() {
-        _imported = count;
-        _toReview = lines.where(looksLikeTransfer).length;
-        _stage = _Stage.done;
-        _saving = false;
-      });
+      final now = ref.read(transactionsProvider);
+      if (now.hasValue) return now.requireValue;
+      if (now.hasError) ref.invalidate(transactionsProvider);
+      return await ref.read(transactionsProvider.future);
     } on Object {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      showQToast(context, 'No pudimos importar. Inténtalo de nuevo.');
+      throw const StatementException(StatementProblem.cannotCompare);
     }
   }
 
+  void _fail(StatementProblem problem) {
+    if (!mounted) return;
+    Haptics.failure();
+    setState(() {
+      _problem = problem;
+      _stage = _Stage.choose;
+    });
+  }
+
+  Future<void> _import(Account account, LineSelection lines) async {
+    final chosen = lines.chosen;
+    if (chosen.isEmpty) {
+      Haptics.reject();
+      showToast(
+        context,
+        'Marca al menos un movimiento para importar.',
+        kind: ToastKind.info,
+      );
+      return;
+    }
+    setState(() => _sent = 0);
+    final ok = await runBusy(
+      () => ref
+          .read(statementImporterProvider)
+          .import(
+            account,
+            chosen,
+            onProgress: (n) {
+              if (mounted) setState(() => _sent = n);
+            },
+          ),
+      failed: 'No pudimos importar. No quedó ninguno: intenta de nuevo.',
+    );
+    if (!ok || !mounted) return;
+    Haptics.success();
+    setState(() {
+      _summary = ImportSummary.of(lines);
+      _stage = _Stage.done;
+    });
+  }
+
+  /// Lleva a lo que se acaba de traer: su mes si es uno solo, o el historial.
   void _seeMovements(Account account) {
+    final months = {for (final l in _lines!.chosen) monthStart(l.date)};
     ref
         .read(transactionFilterProvider.notifier)
-        .set(TransactionFilter(range: DateRange.all, accountIds: {account.id}));
+        .set(
+          months.length == 1
+              ? TransactionFilter(
+                  month: months.single,
+                  accountIds: {account.id},
+                )
+              : TransactionFilter(
+                  range: DateRange.all,
+                  accountIds: {account.id},
+                ),
+        );
     context.go(Routes.transactions);
   }
 
   @override
   Widget build(BuildContext context) {
-    return DiscardGuard(
-      dirty: _stage == _Stage.review && !_saving,
-      title: '¿Descartar la importación?',
-      confirmLabel: 'Descartar importación',
-      message: 'No traemos ningún movimiento de este extracto.',
-      child: Scaffold(
-        appBar: AppBar(
-          leading: const CloseButton(),
-          title: const Text('Importar extracto'),
-        ),
-        body: AccountsGate(
-          builder: (accounts) {
-            final account = accounts
-                .where((a) => a.id == _accountId)
-                .firstOrNull;
-            return switch (_stage) {
-              _Stage.choose => _choose(accounts, account),
-              _Stage.reading => BusyMessage(
-                title: 'Leyendo tu extracto',
-                message: _fileName,
-              ),
-              _Stage.review => _review(account!),
-              _Stage.done => _done(account!),
-            };
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _choose(List<Account> accounts, Account? account) {
-    final c = context.colors;
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.gutter,
-          AppSpace.xs,
-          AppSpace.gutter,
-          AppSpace.xl,
-        ),
-        children: [
-          Text(
-            'Trae los movimientos de una cuenta sin conexión o de meses '
-            'anteriores. Usa el extracto que descargas de tu banco.',
-            style: AppTypography.body.copyWith(color: c.inkMuted),
-          ),
-          const SizedBox(height: AppSpace.lg),
-          AccountField(
-            label: 'Cuenta del extracto',
+    final accounts = ref.watch(accountsProvider);
+    // Se pide desde ya: al leer el archivo hay que saber qué está repetido.
+    ref.watch(transactionsProvider);
+    final all = accounts.value ?? const <Account>[];
+    final account = all.where((a) => a.id == _accountId).firstOrNull;
+    return PopScope(
+      // Mientras se guardan no se puede salir a medias.
+      canPop: !busy,
+      child: DiscardGuard(
+        dirty: _stage == _Stage.review && !busy,
+        title: '¿Dejar la importación?',
+        confirmLabel: 'Dejar la importación',
+        message: 'No se trae ningún movimiento de este extracto.',
+        child: switch (_stage) {
+          _Stage.choose => _Choose(
+            accounts: accounts,
             account: account,
-            error: _tried && account == null
-                ? 'Elige a qué cuenta pertenece el extracto.'
+            missing: _tried && account == null,
+            problem: _problem,
+            onAccount: () => _pickAccount(all, account),
+            onFile: () => _pick(account),
+            onRetry:
+                _problem == StatementProblem.cannotCompare &&
+                    account != null &&
+                    _file != null
+                ? () => _read(_file!, account)
                 : null,
-            onTap: () async {
-              final id = await pickAccount(
-                context,
-                title: 'Cuenta del extracto',
-                accounts: accounts,
-                selected: _accountId,
-              );
-              if (id != null) setState(() => _accountId = id);
-            },
           ),
-          if (_problem case final p?) ...[
-            const SizedBox(height: AppSpace.md),
-            QBanner(
-              tone: BannerTone.danger,
-              title: p.title,
-              message: p.message,
-            ),
-          ],
-          const SizedBox(height: AppSpace.lg),
-          QButton(
-            label: 'Elegir archivo',
-            icon: Icons.upload_file_rounded,
-            onPressed: () => _pickAndRead(accounts),
+          _Stage.reading => _Reading(name: _file!.name),
+          _Stage.review => _Review(
+            account: account!,
+            lines: _lines!,
+            busy: busy,
+            sent: _sent,
+            onImport: () => _import(account, _lines!),
+            onOther: () => setState(() => _stage = _Stage.choose),
           ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            'PDF, Excel (.xlsx) o CSV, hasta 10 MB.',
-            textAlign: TextAlign.center,
-            style: context.text.bodySmall,
+          _Stage.done => ImportDone(
+            account: account!,
+            summary: _summary,
+            onSee: () => _seeMovements(account),
           ),
-          const SizedBox(height: AppSpace.xl),
-          const TrustNote(
-            'Solo leemos los movimientos. No guardamos el archivo ni te '
-            'pedimos la clave de tu banco.',
-          ),
-        ],
+        },
       ),
     );
   }
 
-  Widget _review(Account account) {
-    final c = context.colors;
-    final duplicates = _candidates.where((x) => x.duplicate).length;
-    final count = _selected.length;
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.gutter,
-          AppSpace.xs,
-          AppSpace.gutter,
-          AppSpace.xl,
+  Future<void> _pickAccount(List<Account> all, Account? current) async {
+    final id = await pickAccount(
+      context,
+      title: '¿De qué cuenta es?',
+      accounts: all,
+      selected: current?.id,
+    );
+    if (id != null && mounted) setState(() => _accountId = id);
+  }
+}
+
+/// La cuenta y el archivo, con lo que hace falta saber para no fallar.
+class _Choose extends ConsumerWidget {
+  const _Choose({
+    required this.accounts,
+    required this.account,
+    required this.missing,
+    required this.problem,
+    required this.onAccount,
+    required this.onFile,
+    required this.onRetry,
+  });
+
+  final AsyncValue<List<Account>> accounts;
+  final Account? account;
+
+  /// Se intentó seguir sin elegir la cuenta.
+  final bool missing;
+  final StatementProblem? problem;
+  final VoidCallback onAccount;
+  final VoidCallback onFile;
+
+  /// Volver a intentar con el mismo archivo.
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = problem;
+    return AppPage(
+      title: 'Importar extracto',
+      subtitle:
+          'Trae lo que pasó antes de conectar el banco, o lo de una cuenta que '
+          'llevas a mano.',
+      modal: true,
+      footer: ActionBar(
+        primary: AppButton(
+          label: 'Elegir archivo',
+          icon: AppIcons.import,
+          onPressed: onFile,
         ),
-        children: [
-          Text(
-            'Encontramos ${_candidates.length} movimientos para '
-            '${account.shortName}.',
-            style: LegacyType.subtitle.copyWith(color: c.ink),
+      ),
+      children: [
+        if (p != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpace.md),
+            child: Semantics(
+              liveRegion: true,
+              child: InlineNotice(
+                tone: MessageTone.danger,
+                title: p.title,
+                message: p.message,
+                actionLabel: onRetry == null ? null : 'Intentar de nuevo',
+                onAction: onRetry,
+              ),
+            ),
           ),
-          const SizedBox(height: AppSpace.xxs),
-          Text(
-            duplicates == 0
-                ? 'Quita los que no quieras traer.'
-                : duplicates == 1
-                ? 'Uno ya estaba en Inti: no lo traemos otra vez.'
-                : '$duplicates ya estaban en Inti: no los traemos otra '
-                      'vez.',
-            style: context.text.bodySmall,
-          ),
-          const SizedBox(height: AppSpace.md),
-          QCard(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: Column(
+        AsyncView(
+          value: accounts,
+          what: 'tus cuentas',
+          onRetry: () => ref.invalidate(accountsProvider),
+          loading: const SkeletonRows(count: 1),
+          builder: (all) => all.isEmpty
+              ? const NoAccounts(why: 'Un extracto es de una cuenta.')
+              : AccountField(
+                  label: '¿De qué cuenta es?',
+                  account: account,
+                  error: missing
+                      ? 'Elige a qué cuenta pertenece el extracto.'
+                      : null,
+                  onTap: onAccount,
+                ),
+        ),
+        const Section(
+          title: 'Qué archivo sirve',
+          children: [
+            RowGroup(
               children: [
-                for (final (i, x) in _candidates.indexed) ...[
-                  if (i > 0) const Divider(),
-                  _LineRow(
-                    candidate: x,
-                    selected: _selected.contains(i),
-                    onChanged: x.duplicate || _saving
-                        ? null
-                        : (on) => setState(
-                            () => on ? _selected.add(i) : _selected.remove(i),
-                          ),
-                  ),
-                ],
+                RowTile(
+                  leading: LeadingIcon(AppIcons.summary),
+                  title: 'PDF',
+                  subtitle: 'El extracto del mes, sin clave',
+                ),
+                RowTile(
+                  leading: LeadingIcon(AppIcons.table),
+                  title: 'Excel o CSV',
+                  subtitle: 'La lista de movimientos que descargas del banco',
+                ),
               ],
             ),
-          ),
-          const SizedBox(height: AppSpace.xl),
-          QButton(
-            label: switch (count) {
-              0 => 'Elige al menos un movimiento',
-              1 => 'Importar 1 movimiento',
-              _ => 'Importar $count movimientos',
-            },
-            loading: _saving,
-            loadingLabel: 'Importando',
-            onPressed: count == 0 ? null : () => _import(account),
-          ),
-          const SizedBox(height: AppSpace.xs),
-          QButton.secondary(
-            label: 'Elegir otro archivo',
-            onPressed: _saving
-                ? null
-                : () => setState(() {
-                    _stage = _Stage.choose;
-                    _candidates = const [];
-                  }),
-          ),
-          const SizedBox(height: AppSpace.md),
-          Text(
-            'El saldo de la cuenta no cambia: el extracto cuenta lo que ya '
-            'pasó.',
-            textAlign: TextAlign.center,
-            style: context.text.bodySmall,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _done(Account account) {
-    final review = switch (_toReview) {
-      0 => '',
-      1 => ' Uno parece un traslado: revísalo en Movimientos.',
-      _ => ' $_toReview parecen traslados: revísalos en Movimientos.',
-    };
-    return MessageBody(
-      child: EmptyState(
-        icon: Icons.check_rounded,
-        celebrate: true,
-        title: _imported == 1
-            ? 'Importamos 1 movimiento'
-            : 'Importamos $_imported movimientos',
-        message:
-            'Ya cuentan en tus reportes. Le pusimos categoría a cada uno; '
-            'puedes cambiarla.$review',
-        actionLabel: 'Ver movimientos',
-        onAction: () => _seeMovements(account),
-        secondaryLabel: 'Listo',
-        onSecondary: () => context.pop(),
-      ),
+            SectionNote(
+              'Hasta 10 MB. Lo encuentras en la página o la app de tu banco, '
+              'en Extractos o en Movimientos.',
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.sm),
+        const TrustNote(
+          'Solo leemos los movimientos. El archivo no se guarda.',
+        ),
+      ],
     );
   }
 }
 
-/// Renglón del extracto con su casilla. Los que ya estaban no se eligen.
-class _LineRow extends StatelessWidget {
-  const _LineRow({
-    required this.candidate,
-    required this.selected,
-    required this.onChanged,
+class _Reading extends StatelessWidget {
+  const _Reading({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => AppPage(
+    title: 'Importar extracto',
+    showTitle: false,
+    modal: true,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: AppSpace.xxl * 2),
+        child: BusyView(title: 'Leyendo tu extracto', message: name),
+      ),
+    ],
+  );
+}
+
+/// Qué se va a traer. Los repetidos vienen sin marcar.
+class _Review extends StatelessWidget {
+  const _Review({
+    required this.account,
+    required this.lines,
+    required this.busy,
+    required this.sent,
+    required this.onImport,
+    required this.onOther,
   });
 
-  final ImportCandidate candidate;
-  final bool selected;
-  final ValueChanged<bool>? onChanged;
+  final Account account;
+  final LineSelection lines;
+  final bool busy;
+  final int sent;
+  final VoidCallback onImport;
+  final VoidCallback onOther;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final l = candidate.line;
-    final income = l.amount > 0;
-    final date = Dates.dayMonth(l.date);
-    return Semantics(
-      checked: selected,
-      enabled: onChanged != null,
-      label: [
-        l.description,
-        if (income) 'Ingreso' else 'Gasto',
-        Cop.spoken(l.amount.abs()),
-        date,
-        if (candidate.duplicate) 'Ya está en Inti',
-      ].join('. '),
-      // La acción va en este nodo: la casilla de adentro queda excluida.
-      onTap: onChanged == null ? null : () => onChanged!(!selected),
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onChanged == null ? null : () => onChanged!(!selected),
-        borderRadius: LegacyRadius.controlAll,
-        child: AmountRowLayout(
-          leading: Checkbox(
-            value: selected,
-            onChanged: onChanged == null ? null : (v) => onChanged!(v ?? false),
-          ),
-          title: l.description,
-          titleLines: 2,
-          details: [
-            Text(date, style: LegacyType.caption.copyWith(color: c.inkSubtle)),
-            if (candidate.duplicate)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpace.xxs),
-                child: StatusPill('Ya está en Inti'),
-              ),
-          ],
-          trailing: MoneyText(
-            l.amount,
-            signed: income,
-            animate: false,
-            style: AppTypography.body.copyWith(
-              color: candidate.duplicate
-                  ? c.inkSubtle
-                  : income
-                  ? c.income
-                  : c.ink,
-              fontWeight: FontWeight.w700,
-            ),
+    final n = lines.candidates.length;
+    final from = lines.candidates.last.line.date;
+    final to = lines.candidates.first.line.date;
+    final start = monthStart(from) == monthStart(to)
+        ? '${from.day}'
+        : Dates.dayMonth(from);
+    final dates = from == to
+        ? 'del ${Dates.dayMonth(to)}'
+        : 'del $start al ${Dates.dayMonth(to)}';
+    final repeated = switch (lines.duplicates) {
+      0 => 'Ninguno estaba en Inti.',
+      1 => 'Uno ya estaba en Inti y viene sin marcar.',
+      final d when d == n => 'Todos estaban ya en Inti.',
+      final d => '$d ya estaban en Inti y vienen sin marcar.',
+    };
+    return AppPage(
+      title: 'Encontramos ${movementsLabel(n)}',
+      subtitle: 'De ${account.shortName}, $dates. $repeated',
+      modal: true,
+      footer: ValueListenableBuilder(
+        valueListenable: lines.count,
+        builder: (context, count, _) => ActionBar(
+          primary: AppButton(
+            label: count == 0 ? 'Importar' : 'Importar $count',
+            loading: busy,
+            loadingLabel: 'Importando $sent de $count…',
+            onPressed: onImport,
           ),
         ),
       ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: ValueListenableBuilder(
+            valueListenable: lines.count,
+            builder: (context, count, _) => SectionTitle(
+              '$count por traer',
+              action: count > 0 ? 'Quitar todos' : 'Marcar los nuevos',
+              onAction: busy
+                  ? null
+                  : count > 0
+                  ? lines.clear
+                  : lines.markFresh,
+            ),
+          ),
+        ),
+        StatementLines(selection: lines, enabled: !busy),
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              SectionNote(
+                'El saldo de ${account.shortName} no cambia: el extracto '
+                'cuenta lo que ya pasó.',
+                padding: AppSpace.side.copyWith(top: AppSpace.md),
+              ),
+              AppButton.text(
+                label: 'Elegir otro archivo',
+                onPressed: busy ? null : onOther,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -71,24 +71,35 @@ class StatementLine {
 enum StatementProblem {
   unsupported(
     'Ese archivo no es un extracto que podamos leer',
-    'Usa el PDF, el Excel (.xlsx) o el CSV que descargas de tu banco.',
+    'Usa el PDF, el Excel o el CSV que descargas de tu banco. Una foto no '
+        'sirve.',
   ),
   tooLarge(
     'El archivo es muy grande',
-    'Descarga el extracto de menos meses (hasta 10 MB) e inténtalo de nuevo.',
+    'Descarga el extracto de menos meses (hasta 10 MB) y elígelo de nuevo.',
   ),
   noMovements(
     'No encontramos movimientos en el archivo',
-    'Revisa que sea el extracto de la cuenta y no un certificado o un '
-        'resumen.',
+    'Mira que sea el extracto de la cuenta y no un certificado o un resumen.',
   ),
   protected(
     'El PDF tiene clave',
-    'Ábrelo en tu banco, descárgalo sin clave o usa el Excel o CSV.',
+    'Ábrelo, guárdalo sin clave y elígelo de nuevo. También sirve el Excel o '
+        'el CSV.',
+  ),
+  cannotOpen(
+    'No pudimos abrir tus archivos',
+    'El teléfono no nos dejó. Intenta de nuevo.',
+  ),
+  cannotCompare(
+    'No pudimos ver qué movimientos ya tienes',
+    'Sin eso podríamos repetirlos. El extracto sí se leyó: intenta de nuevo en '
+        'un momento.',
   ),
   failed(
     'No pudimos leer el extracto',
-    'Revisa tu conexión a internet e inténtalo de nuevo.',
+    'Falló de nuestro lado y no se importó nada. Intenta de nuevo en un '
+        'momento.',
   );
 
   StatementProblem(this.title, this.message);
@@ -357,15 +368,18 @@ bool looksLikeTransfer(StatementLine line) {
   return _transferWords.any(text.contains);
 }
 
-/// Un renglón listo para importar: si ya estaba en Inti, viene marcado.
+/// Un renglón listo para importar.
 @immutable
 class ImportCandidate {
-  const ImportCandidate({required this.line, required this.duplicate});
+  const ImportCandidate({required this.line, this.match});
 
   final StatementLine line;
 
-  /// Ya hay un movimiento de la cuenta con la misma fecha y el mismo valor.
-  final bool duplicate;
+  /// El movimiento de la cuenta con la misma fecha y el mismo valor: casi
+  /// seguro es este.
+  final Transaction? match;
+
+  bool get duplicate => match != null;
 }
 
 /// Compara el extracto con lo que ya tiene la cuenta, del más reciente al
@@ -376,16 +390,16 @@ List<ImportCandidate> matchStatement(
   List<Transaction> existing,
   String accountId,
 ) {
-  final pool = [
-    for (final t in existing)
-      if (t.accountId == accountId) (dateOnly(t.date), t.signedAmount),
-  ];
+  final pool = <(DateTime, int), List<Transaction>>{};
+  for (final t in existing) {
+    if (t.accountId != accountId) continue;
+    pool.putIfAbsent((dateOnly(t.date), t.signedAmount), () => []).add(t);
+  }
+  Transaction? take(StatementLine l) {
+    final same = pool[(dateOnly(l.date), l.amount)];
+    return same == null || same.isEmpty ? null : same.removeAt(0);
+  }
+
   final sorted = [...lines]..sort((a, b) => b.date.compareTo(a.date));
-  return [
-    for (final l in sorted)
-      ImportCandidate(
-        line: l,
-        duplicate: pool.remove((dateOnly(l.date), l.amount)),
-      ),
-  ];
+  return [for (final l in sorted) ImportCandidate(line: l, match: take(l))];
 }
