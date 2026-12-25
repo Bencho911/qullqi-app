@@ -17,6 +17,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -48,18 +49,25 @@ class RecurringPage extends ConsumerWidget {
     final scope = ref.watch(scopeProvider);
     final now = ref.watch(nowProvider);
     final all = recurring.value;
-    if (all == null) {
+    if (all == null && recurring.hasError) {
       return AppPage(
         title: _title,
+        showTitle: false,
         actions: const [ScopeAction(onSky: false)],
         children: [
-          AsyncView<List<RecurringCharge>>(
-            value: recurring,
+          LoadError(
             what: 'tus cobros',
             onRetry: () => ref.invalidate(transactionsProvider),
-            builder: (_) => const SizedBox.shrink(),
           ),
         ],
+      );
+    }
+    if (all == null) {
+      return const AppPage.sky(
+        title: _title,
+        actions: [ScopeAction()],
+        header: PlanHeaderSkeleton(),
+        children: [PlanRowsSkeleton('tus cobros')],
       );
     }
     final charges = all.where((c) => c.ownership.visibleIn(scope)).toList();

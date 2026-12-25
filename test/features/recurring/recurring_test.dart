@@ -20,15 +20,19 @@ import '../../helpers/pump.dart';
 
 const _tall = Size(390, 1700);
 
-/// Movimientos fijos, o una falla.
+/// Movimientos fijos, una falla o una carga que no termina.
 class _FakeTransactions implements TransactionsRepository {
-  _FakeTransactions(this.items);
+  _FakeTransactions(this.items, {this.loading = false});
 
   List<Transaction>? items;
+  final bool loading;
 
   @override
-  Stream<List<Transaction>> watch() =>
-      items == null ? Stream.error(Exception('falla')) : Stream.value(items!);
+  Stream<List<Transaction>> watch() => loading
+      ? Stream.fromFuture(Completer<List<Transaction>>().future)
+      : items == null
+      ? Stream.error(Exception('falla'))
+      : Stream.value(items!);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -339,6 +343,22 @@ void main() {
       );
       expect(find.text('Aún no vemos cobros que se repitan'), findsOneWidget);
       expect(find.text('Ver tus movimientos'), findsOneWidget);
+    });
+
+    testWidgets('mientras carga no dice que no hay cobros', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(
+        tester,
+        Routes.recurring,
+        overrides: [
+          transactionsRepositoryProvider.overrideWithValue(
+            _FakeTransactions(null, loading: true),
+          ),
+        ],
+      );
+      expect(find.bySemanticsLabel('Cargando tus cobros'), findsOneWidget);
+      expect(find.textContaining('Aún no vemos'), findsNothing);
+      handle.dispose();
     });
 
     testWidgets('si fallan los movimientos, error con reintento', (
