@@ -23,6 +23,7 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
+import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
 enum _Stage { choose, reading, review, done }
 
@@ -187,36 +188,39 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
         title: '¿Dejar la importación?',
         confirmLabel: 'Dejar la importación',
         message: 'No se trae ningún movimiento de este extracto.',
-        child: switch (_stage) {
-          _Stage.choose => _Choose(
-            accounts: accounts,
-            account: account,
-            missing: _tried && account == null,
-            problem: _problem,
-            onAccount: () => _pickAccount(all, account),
-            onFile: () => _pick(account),
-            onRetry:
-                _problem == StatementProblem.cannotCompare &&
-                    account != null &&
-                    _file != null
-                ? () => _read(_file!, account)
-                : null,
-          ),
-          _Stage.reading => _Reading(name: _file!.name),
-          _Stage.review => _Review(
-            account: account!,
-            lines: _lines!,
-            busy: busy,
-            sent: _sent,
-            onImport: () => _import(account, _lines!),
-            onOther: () => setState(() => _stage = _Stage.choose),
-          ),
-          _Stage.done => ImportDone(
-            account: account!,
-            summary: _summary,
-            onSee: () => _seeMovements(account),
-          ),
-        },
+        child: StepSwitcher(
+          step: _stage,
+          child: switch (_stage) {
+            _Stage.choose => _Choose(
+              accounts: accounts,
+              account: account,
+              missing: _tried && account == null,
+              problem: _problem,
+              onAccount: () => _pickAccount(all, account),
+              onFile: () => _pick(account),
+              onRetry:
+                  _problem == StatementProblem.cannotCompare &&
+                      account != null &&
+                      _file != null
+                  ? () => _read(_file!, account)
+                  : null,
+            ),
+            _Stage.reading => _Reading(name: _file!.name),
+            _Stage.review => _Review(
+              account: account!,
+              lines: _lines!,
+              busy: busy,
+              sent: _sent,
+              onImport: () => _import(account, _lines!),
+              onOther: () => setState(() => _stage = _Stage.choose),
+            ),
+            _Stage.done => ImportDone(
+              account: account!,
+              summary: _summary,
+              onSee: () => _seeMovements(account),
+            ),
+          },
+        ),
       ),
     );
   }

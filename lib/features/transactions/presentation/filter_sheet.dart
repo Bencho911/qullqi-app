@@ -70,7 +70,6 @@ class _Options extends StatelessWidget {
         _Group(
           title: 'Cuándo',
           child: ChoiceChips<DateRange>(
-            label: 'Cuándo',
             selected: f.range,
             options: [
               for (final r in DateRange.values)
@@ -88,7 +87,6 @@ class _Options extends StatelessWidget {
           _Group(
             title: 'Cuentas',
             child: MultiChips<String>(
-              label: 'Cuentas',
               selected: f.accountIds,
               options: [for (final a in accounts) Choice(a.id, a.shortName)],
               onChanged: (ids) => onChanged(f.copyWith(accountIds: ids)),
@@ -97,7 +95,6 @@ class _Options extends StatelessWidget {
         _Group(
           title: 'Categorías',
           child: MultiChips<String>(
-            label: 'Categorías',
             selected: f.categoryIds,
             options: [
               for (final c in Categories.pickable)

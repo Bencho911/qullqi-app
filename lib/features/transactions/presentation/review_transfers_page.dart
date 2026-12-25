@@ -17,6 +17,7 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/domain/transfer_guess.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 import 'package:inti/features/transactions/presentation/widgets/transfer_question.dart';
 
 /// Traslados que detectamos: de a uno, con una sola pregunta. Lo que se
@@ -77,36 +78,41 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
     final accounts = ref.watch(accountsProvider);
     final review = ref.watch(transfersToReviewProvider);
     final both = combineAsync([accounts, review], () => review.requireValue);
-    return switch (both) {
-      AsyncValue(:final value?) when value.isNotEmpty => _Question(
-        transaction: value.first,
-        accounts: accounts.requireValue,
-        position: _done.length + 1,
-        total: _done.length + value.length,
-        saving: busy ? _choice : null,
-        locked: busy || _settling,
-        onUndo: _done.isEmpty ? null : () => unawaited(_undo()),
-        onAnswer: ({required isTransfer}) =>
-            unawaited(_answer(value.first, isTransfer: isTransfer)),
-      ),
-      AsyncValue(hasValue: true) => _Closing(
-        done: _done,
-        onUndo: _done.isEmpty || busy ? null : () => unawaited(_undo()),
-      ),
-      _ => AppPage(
-        title: 'Traslados por revisar',
-        children: [
-          AsyncView(
-            value: both,
-            what: 'tus traslados',
-            onRetry: () =>
-                retryAll(ref, [transactionsProvider, accountsProvider]),
-            loading: const SkeletonRows(count: 2),
-            builder: (_) => const SizedBox.shrink(),
-          ),
-        ],
-      ),
-    };
+    // El siguiente aparece con un fundido: con la misma pregunta en el mismo
+    // sitio, sin eso no se nota que es otro.
+    return StepSwitcher(
+      step: both.value?.firstOrNull?.id ?? both.hasValue,
+      child: switch (both) {
+        AsyncValue(:final value?) when value.isNotEmpty => _Question(
+          transaction: value.first,
+          accounts: accounts.requireValue,
+          position: _done.length + 1,
+          total: _done.length + value.length,
+          saving: busy ? _choice : null,
+          locked: busy || _settling,
+          onUndo: _done.isEmpty ? null : () => unawaited(_undo()),
+          onAnswer: ({required isTransfer}) =>
+              unawaited(_answer(value.first, isTransfer: isTransfer)),
+        ),
+        AsyncValue(hasValue: true) => _Closing(
+          done: _done,
+          onUndo: _done.isEmpty || busy ? null : () => unawaited(_undo()),
+        ),
+        _ => AppPage(
+          title: 'Traslados por revisar',
+          children: [
+            AsyncView(
+              value: both,
+              what: 'tus traslados',
+              onRetry: () =>
+                  retryAll(ref, [transactionsProvider, accountsProvider]),
+              loading: const SkeletonRows(count: 2),
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      },
+    );
   }
 }
 

@@ -23,6 +23,7 @@ import 'package:inti/features/move_money/presentation/widgets/move_form.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_result_view.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_review.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
+import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
 enum _Step { form, review, sending, result }
 
@@ -220,7 +221,7 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
   Widget build(BuildContext context) {
     final accounts = ref.watch(accountsProvider);
     if (accounts.value case final all? when all.isNotEmpty) {
-      return _steps(context, all);
+      return StepSwitcher(step: _step, child: _steps(context, all));
     }
     return AppPage.sky(
       title: 'Mover plata',

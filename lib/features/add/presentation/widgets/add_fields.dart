@@ -123,7 +123,8 @@ class CategoryField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FieldLabel('Categoría'),
+        // El grupo de abajo ya dice el nombre al lector de pantalla.
+        const ExcludeSemantics(child: FieldLabel('Categoría')),
         ChoiceChips<String>(
           label: 'Categoría',
           scroll: true,

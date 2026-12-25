@@ -32,12 +32,14 @@ class ListResults extends StatelessWidget {
       [final a, final b] => '$a y $b',
       _ => sums.first,
     };
+    final line = '${movementsLabel(view.count)}: $text.';
     return Semantics(
       liveRegion: true,
       child: Padding(
         padding: AppSpace.side.copyWith(top: AppSpace.sm),
         child: Text(
-          '${movementsLabel(view.count)}: $text.',
+          line,
+          semanticsLabel: Cop.spokenIn(line),
           style: AppTypography.small.copyWith(color: context.colors.inkMuted),
         ),
       ),

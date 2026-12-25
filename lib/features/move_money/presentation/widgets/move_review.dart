@@ -62,7 +62,6 @@ class MoveReview extends StatelessWidget {
               label: paying ? 'Pagas con' : 'Sale de',
               account: o.from,
               note: 'Quedan ${Cop.format(o.fromAfter)}',
-              spokenNote: 'Quedan ${Cop.spoken(o.fromAfter)}',
             ),
             to: RouteEnd(
               label: paying ? 'Pagas' : 'Llega a',
@@ -72,11 +71,6 @@ class MoveReview extends StatelessWidget {
                   : o.toAfter == 0
                   ? 'Quedas sin deuda'
                   : 'Quedas debiendo ${Cop.format(o.toAfter)}',
-              spokenNote: !paying
-                  ? 'Quedan ${Cop.spoken(o.toAfter)}'
-                  : o.toAfter == 0
-                  ? null
-                  : 'Quedas debiendo ${Cop.spoken(o.toAfter)}',
             ),
           ),
           Section(

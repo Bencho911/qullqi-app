@@ -9,6 +9,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/presentation/widgets/receipt_sketch.dart';
+import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
 enum _Stage { ready, reading, denied, unreadable, failed }
 
@@ -56,7 +57,10 @@ class _ScanReceiptPageState extends ConsumerState<ScanReceiptPage> {
   void _byHand() => context.pushReplacement(Routes.addExpense);
 
   @override
-  Widget build(BuildContext context) => switch (_stage) {
+  Widget build(BuildContext context) =>
+      StepSwitcher(step: _stage, child: _step());
+
+  Widget _step() => switch (_stage) {
     _Stage.ready => AppPage(
       title: 'Escanear factura',
       subtitle:

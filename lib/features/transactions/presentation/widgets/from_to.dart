@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -16,7 +17,6 @@ class RouteEnd {
     required this.account,
     this.unknown = 'No sabemos cuál',
     this.note,
-    this.spokenNote,
   });
 
   /// "Sale de", "Llega a".
@@ -28,10 +28,11 @@ class RouteEnd {
 
   /// Cómo queda esa cuenta ("Te quedan $2.900.000").
   final String? note;
-
-  /// [note] con el monto dicho en palabras.
-  final String? spokenNote;
 }
+
+/// "Visa •• 4521" → "Visa terminada en 4521": los puntos no se entienden al
+/// oírlos.
+String sayEnding(String text) => text.replaceAll('••', 'terminada en');
 
 /// De dónde sale y a dónde llega la plata: dos cuentas unidas por una línea.
 /// Los nombres siempre van completos: es lo que hay que comprobar.
@@ -72,8 +73,8 @@ class _End extends StatelessWidget {
       label: [
         '${end.label} $name',
         ?a?.secondaryLine,
-        ?(end.spokenNote ?? note),
-      ].join('. '),
+        if (note != null) Cop.spokenIn(note) ?? note,
+      ].map(sayEnding).join('. '),
       excludeSemantics: true,
       child: IntrinsicHeight(
         child: Row(
