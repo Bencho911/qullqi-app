@@ -132,6 +132,14 @@ void main() {
       expect(groceries.difference, 50400);
     });
 
+    test('el primer día del mes no dice "1 al 1"', () {
+      final first = DateTime(2026, 11, 1, 9);
+      expect(
+        monthSummary(txs, first, first, Scope.all).range,
+        '1 de noviembre',
+      );
+    });
+
     test('un mes cerrado cuenta también lo que bajó', () {
       final december = DateTime(2026, 11, 30, 12);
       final s = monthSummary(txs, DateTime(2026, 10), december, Scope.all);

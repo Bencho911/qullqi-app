@@ -38,7 +38,7 @@ class WhereItWent extends StatelessWidget {
       title: 'En qué se fue',
       first: true,
       children: [
-        if (s.byCategory.isEmpty)
+        if (s.expense == 0)
           const SectionNote('No hubo gastos.')
         else
           RankedBars(

@@ -151,8 +151,10 @@ class PeriodSummary {
   /// Positivo: gastaste más que en el periodo anterior.
   int get expenseChange => expense - previousExpense;
 
-  /// "18 al 24 de octubre" o "28 de octubre al 3 de noviembre".
+  /// "18 al 24 de octubre", "28 de octubre al 3 de noviembre" o, el primer día
+  /// del mes, "1 de noviembre".
   String get range {
+    if (start == end) return Dates.dayMonth(end);
     if (start.month == end.month && start.year == end.year) {
       return '${start.day} al ${Dates.dayMonth(end)}';
     }

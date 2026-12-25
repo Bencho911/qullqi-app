@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/money/money.dart';
@@ -18,7 +20,7 @@ class SummaryBalance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = summary;
-    final most = s.income > s.expense ? s.income : s.expense;
+    final most = math.max(1, math.max(s.income, s.expense));
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.xs, bottom: AppSpace.lg),
       child: Column(
@@ -35,7 +37,7 @@ class SummaryBalance extends StatelessWidget {
               (false, false) => 'Gastaste más de lo que entró',
             },
             value: s.saved.abs(),
-            caption: 'Del ${s.range}.',
+            caption: '${s.start == s.end ? 'El' : 'Del'} ${s.range}.',
           ),
           const SizedBox(height: AppSpace.md),
           _Flow(

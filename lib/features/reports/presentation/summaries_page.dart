@@ -11,6 +11,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/reports/domain/summaries.dart';
 import 'package:inti/features/reports/presentation/widgets/summary_header.dart';
@@ -53,6 +54,10 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
             value: txs,
             what: 'tu resumen',
             onRetry: () => ref.invalidate(transactionsProvider),
+            loading: const Padding(
+              padding: EdgeInsets.only(top: AppSpace.lg),
+              child: SkeletonRows(),
+            ),
             builder: (_) => const SizedBox.shrink(),
           ),
         ],
