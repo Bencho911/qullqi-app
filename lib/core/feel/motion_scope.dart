@@ -79,7 +79,20 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     if (AppMotion.reduced(context)) {
-      return FadeTransition(opacity: animation, child: child);
+      return FadeTransition(
+        opacity: animation,
+        // En iPhone el gesto de volver deslizando sigue ahí: la pantalla se
+        // desvanece en vez de correrse.
+        child: _platform is CupertinoPageTransitionsBuilder
+            ? CupertinoRouteTransitionMixin.buildPageTransitions<T>(
+                route,
+                context,
+                kAlwaysCompleteAnimation,
+                kAlwaysDismissedAnimation,
+                child,
+              )
+            : child,
+      );
     }
     // Una tarea que se abre encima sube desde abajo.
     if (route.fullscreenDialog &&
@@ -110,8 +123,11 @@ Page<void> stackedPage(LocalKey key, Widget child) =>
 
 /// Pantalla que se abre como tarea y se cierra con X. En iOS es una hoja
 /// apilada que también se cierra arrastrando; en Android sube desde abajo.
+///
+/// Al abrirse retira el aviso breve que hubiera: era de lo anterior y taparía
+/// las teclas o los campos.
 class TaskPage extends Page<void> {
-  const TaskPage({required this.child, super.key});
+  TaskPage({required Widget child, super.key}) : child = _FreshStart(child);
 
   final Widget child;
 
@@ -120,6 +136,28 @@ class TaskPage extends Page<void> {
       context.isApple && !AppMotion.reduced(context)
       ? _TaskSheetRoute(page: this)
       : _TaskRoute(page: this);
+}
+
+class _FreshStart extends StatefulWidget {
+  const _FreshStart(this.child);
+
+  final Widget child;
+
+  @override
+  State<_FreshStart> createState() => _FreshStartState();
+}
+
+class _FreshStartState extends State<_FreshStart> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _TaskRoute extends MaterialPageRoute<void> {

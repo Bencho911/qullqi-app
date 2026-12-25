@@ -239,38 +239,34 @@ class _AppPageState extends State<AppPage> {
 
     return Scaffold(
       backgroundColor: page,
-      body: Column(
+      // Los avisos breves salen encima del pie, nunca sobre su botón.
+      bottomNavigationBar: w.footer == null
+          ? null
+          : AboveKeyboard(child: w.footer!),
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Al estirar la lista más allá del borde (iOS), arriba sigue
-                // habiendo cielo.
-                if (w.sky)
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: FractionallySizedBox(
-                      heightFactor: 0.5,
-                      widthFactor: 1,
-                      child: ColoredBox(color: top),
-                    ),
-                  ),
-                if (w.onRefresh == null)
-                  scroll
-                else
-                  RefreshIndicator.adaptive(
-                    onRefresh: w.onRefresh!,
-                    color: c.action,
-                    backgroundColor: c.surface,
-                    edgeOffset:
-                        MediaQuery.paddingOf(context).top + kToolbarHeight,
-                    child: scroll,
-                  ),
-              ],
+          // Al estirar la lista más allá del borde (iOS), arriba sigue
+          // habiendo cielo.
+          if (w.sky)
+            Align(
+              alignment: Alignment.topCenter,
+              child: FractionallySizedBox(
+                heightFactor: 0.5,
+                widthFactor: 1,
+                child: ColoredBox(color: top),
+              ),
             ),
-          ),
-          ?w.footer,
+          if (w.onRefresh == null)
+            scroll
+          else
+            RefreshIndicator.adaptive(
+              onRefresh: w.onRefresh!,
+              color: c.action,
+              backgroundColor: c.surface,
+              edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              child: scroll,
+            ),
         ],
       ),
     );
@@ -315,6 +311,19 @@ class _LargeTitle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Sube con el teclado del sistema lo que va fijo al pie.
+class AboveKeyboard extends StatelessWidget {
+  const AboveKeyboard({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: child,
+  );
 }
 
 /// Botones fijos al pie: la acción principal siempre queda a la vista, al
@@ -470,14 +479,18 @@ class SectionTitle extends StatelessWidget {
         style: AppTypography.heading.copyWith(color: c.ink),
       ),
     );
-    final button = action == null
+    final link = action == null
         ? null
+        : TextButton(onPressed: onAction, child: Text(action!));
+    // "Ver todo" se entiende mirando; al oírlo hace falta decir de qué.
+    final button = link == null || actionLabel == null
+        ? link
         : Semantics(
-            label: actionLabel,
-            excludeSemantics: actionLabel != null,
             button: true,
-            onTap: actionLabel == null ? null : onAction,
-            child: TextButton(onPressed: onAction, child: Text(action!)),
+            label: actionLabel,
+            onTap: onAction,
+            excludeSemantics: true,
+            child: link,
           );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppSize.touch),

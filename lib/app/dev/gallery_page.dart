@@ -252,7 +252,13 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             SizedBox(height: AppSpace.md),
             AppField(label: 'Correo', error: 'Le falta algo como @correo.com.'),
             SizedBox(height: AppSpace.md),
-            SearchField(hint: 'Buscar en tus movimientos', onChanged: _ignore),
+            Padding(
+              padding: AppSpace.side,
+              child: SearchField(
+                hint: 'Buscar en tus movimientos',
+                onChanged: _ignore,
+              ),
+            ),
           ],
         ),
         Section(
