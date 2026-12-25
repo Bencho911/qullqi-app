@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/privacy_shade.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/session/session.dart';
@@ -16,6 +19,48 @@ void _lock(ProviderContainer c) => c.read(sessionProvider.notifier).lock();
 void _unlock(ProviderContainer c) => c.read(sessionProvider.notifier).unlock();
 
 void main() {
+  group('Selector de apps', () {
+    void go(WidgetTester tester, AppLifecycleState state) =>
+        tester.binding.handleAppLifecycleStateChanged(state);
+
+    testWidgets('en iPhone los saldos quedan cubiertos', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final container = await pumpApp(tester);
+      Finder cover() => find.descendant(
+        of: find.byType(PrivacyShade),
+        matching: find.byType(IntiMark),
+      );
+      expect(cover(), findsNothing);
+      go(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      expect(cover(), findsOneWidget);
+      go(tester, AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(cover(), findsNothing);
+
+      // Bloqueada ya no se ve nada: no hace falta otra tapa.
+      _lock(container);
+      await tester.pumpAndSettle();
+      final marks = cover().evaluate().length;
+      go(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      expect(cover().evaluate().length, marks);
+      go(tester, AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('en Android lo hace el sistema', (tester) async {
+      await pumpApp(tester);
+      go(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+      expect(find.byType(IntiMark), findsNothing);
+      go(tester, AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    });
+  });
+
   testWidgets('bloquear tapa la pantalla y al volver está lo escrito', (
     tester,
   ) async {

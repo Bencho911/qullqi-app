@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/lock_gate.dart';
+import 'package:inti/app/privacy_shade.dart';
 import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/shortcuts.dart';
@@ -150,7 +151,9 @@ class _IntiAppState extends ConsumerState<IntiApp> {
       supportedLocales: const [Locale('es', 'CO')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => MotionScope(child: LockGate(child: child!)),
+      builder: (context, child) => MotionScope(
+        child: PrivacyShade(child: LockGate(child: child!)),
+      ),
     );
   }
 }
