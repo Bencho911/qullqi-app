@@ -65,7 +65,14 @@ class _PinEntryState extends State<PinEntry> {
     // El sexto punto alcanza a llenarse antes de avanzar o de fallar.
     await Future<void>.delayed(AppMotion.fast);
     if (!mounted) return;
-    final error = await widget.onCompleted(_pin);
+    String? error;
+    try {
+      error = await widget.onCompleted(_pin);
+    } on Object {
+      // El almacén seguro puede fallar (pasa al restaurar un teléfono): el
+      // teclado no se queda esperando para siempre.
+      error = 'No pudimos revisar tu PIN. Escríbelo otra vez.';
+    }
     if (!mounted) return;
     if (error != null) Haptics.failure();
     setState(() {
