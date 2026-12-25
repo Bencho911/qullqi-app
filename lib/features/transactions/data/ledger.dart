@@ -54,7 +54,14 @@ class Ledger {
       source: TransactionSource.manual,
     );
     await transactions.add(tx);
-    await accounts.applyDelta(accountId, tx.signedAmount);
+    try {
+      await accounts.applyDelta(accountId, tx.signedAmount);
+    } on Object {
+      // Nada queda a medias: si no se ajustó el saldo, tampoco el movimiento.
+      // Así, volver a intentarlo no lo repite.
+      await transactions.delete(tx.id);
+      rethrow;
+    }
     return tx;
   }
 

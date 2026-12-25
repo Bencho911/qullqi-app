@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/features/transactions/domain/category_suggestion.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Tamaño máximo de un extracto (los de un año caben de sobra).
@@ -334,35 +335,6 @@ String tidyDescription(String raw) {
   ].join(' ');
 }
 
-const _categoryWords = {
-  'mercado': [
-    'exito',
-    'carulla',
-    'jumbo',
-    'olimpica',
-    'ara ',
-    'd1',
-    'makro',
-    'mercado',
-  ],
-  'transporte': [
-    'uber',
-    'didi',
-    'cabify',
-    'terpel',
-    'texaco',
-    'primax',
-    'peaje',
-    'gasolina',
-    'transmilenio',
-  ],
-  'salidas': ['juan valdez', 'tostao', 'restaurante', 'rappi', 'cafe', 'bar '],
-  'salud': ['drogueria', 'farmacia', 'cruz verde', 'colsubsidio', 'eps'],
-  'hogar': ['arriendo', 'administracion', 'enel', 'codensa', 'epm', 'vanti'],
-  'software': ['google', 'microsoft', 'adobe', 'figma', 'aws', 'github'],
-  'suscripciones': ['netflix', 'spotify', 'disney', 'youtube', 'claro', 'tigo'],
-};
-
 /// Palabras de un traslado entre cuentas propias o un pago de tarjeta.
 const _transferWords = [
   'traslado',
@@ -374,12 +346,9 @@ const _transferWords = [
 
 /// Categoría sugerida para un renglón; la persona puede cambiarla después.
 String guessCategory(StatementLine line) {
-  final text = ' ${_plain(line.description)} ';
-  for (final MapEntry(key: id, value: words) in _categoryWords.entries) {
-    if (words.any(text.contains)) return id;
-  }
-  if (line.amount > 0) return Categories.transferIn.id;
-  return Categories.other.id;
+  final known = categoryByWords(line.description);
+  if (known != null) return known;
+  return line.amount > 0 ? Categories.transferIn.id : Categories.other.id;
 }
 
 /// Si el renglón parece plata entre cuentas propias (se marca para revisar).

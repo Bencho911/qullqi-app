@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:inti/core/money/money.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
-import 'package:inti/features/transactions/domain/transaction_filter.dart';
 
 /// Las veces que pasó lo mismo (el mismo comercio, el mismo pagador), para
 /// ver de un vistazo si esta es normal.
@@ -32,10 +31,7 @@ class MerchantHistory {
   /// `null` si es la primera vez: no hay con qué comparar.
   static MerchantHistory? of(Transaction t, List<Transaction> all) {
     if (t.kind == TransactionKind.transfer || t.needsReview) return null;
-    // Sin comercio, el nombre es la categoría y no dice dónde fue.
-    if (normalizeForSearch(t.title) == normalizeForSearch(t.category.name)) {
-      return null;
-    }
+    if (!t.hasMerchant) return null;
     final key = recurringKey(t.title);
     if (key.isEmpty) return null;
     final visits =

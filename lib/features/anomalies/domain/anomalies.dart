@@ -72,6 +72,8 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
       .toList();
   final found = <Anomaly>[];
   for (final t in expenses) {
+    // Lo que anotó la persona no es un cobro: nadie se lo cobró dos veces.
+    if (t.source == TransactionSource.manual) continue;
     final age = daysBetween(t.date, now);
     if (age < 0) continue;
     final key = recurringKey(t.title);
