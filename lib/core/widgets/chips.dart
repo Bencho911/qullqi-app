@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -102,8 +103,9 @@ double _runSpacing(BuildContext context) =>
 
 /// Grupo de chips donde se elige una sola opción.
 ///
-/// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla);
-/// sin él, baja de línea. [trailing] agrega algo al final ("Más").
+/// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla) y
+/// deja a la vista la elegida; sin él, baja de línea. [trailing] agrega algo al
+/// final ("Más").
 class ChoiceChips<T> extends StatelessWidget {
   const ChoiceChips({
     required this.options,
@@ -151,10 +153,10 @@ class ChoiceChips<T> extends StatelessWidget {
       explicitChildNodes: true,
       label: label,
       child: scroll
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          ? _ChipStrip(
+              selected: options.indexWhere((o) => o.value == selected),
               padding: padding,
-              child: Row(spacing: AppSpace.xs, children: chips),
+              children: chips,
             )
           : Padding(
               padding: padding,
@@ -166,6 +168,80 @@ class ChoiceChips<T> extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Fila de chips que se desliza. La elegida queda en el centro: así se ve que
+/// hay más a los dos lados, y nunca queda elegida una que no se ve.
+class _ChipStrip extends StatefulWidget {
+  const _ChipStrip({
+    required this.selected,
+    required this.padding,
+    required this.children,
+  });
+
+  /// Posición de la elegida; -1 si no hay.
+  final int selected;
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  @override
+  State<_ChipStrip> createState() => _ChipStripState();
+}
+
+class _ChipStripState extends State<_ChipStrip> {
+  final ScrollController _scroll = ScrollController();
+  final GlobalKey _row = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _center(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(_ChipStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _center(animate: true);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _center({required bool animate}) {
+    if (widget.selected < 0) return;
+    // Hay que esperar a que la fila tenga medidas.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final row = _row.currentContext?.findRenderObject();
+      if (row is! RenderFlex || widget.selected >= row.childCount) return;
+      final chip = row.getChildrenAsList()[widget.selected];
+      // Solo se mueve esta fila; la pantalla se queda donde está.
+      final offset = RenderAbstractViewport.of(chip)
+          .getOffsetToReveal(chip, 0.5)
+          .offset
+          .clamp(0.0, _scroll.position.maxScrollExtent);
+      if (animate && !AppMotion.reduced(context)) {
+        _scroll.animateTo(
+          offset,
+          duration: AppMotion.standard,
+          curve: AppMotion.enter,
+        );
+      } else {
+        _scroll.jumpTo(offset);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _scroll,
+    scrollDirection: Axis.horizontal,
+    padding: widget.padding,
+    child: Row(key: _row, spacing: AppSpace.xs, children: widget.children),
+  );
 }
 
 /// Grupo de chips donde se pueden elegir varias opciones.
@@ -218,8 +294,11 @@ class MultiChips<T> extends StatelessWidget {
 }
 
 /// Selector de 2 o 3 opciones cortas que siempre están a la vista. Un
-/// indicador se desliza bajo la elegida. Con texto grande o poco ancho, las
-/// opciones se apilan en vez de encogerse.
+/// indicador se desliza bajo la elegida.
+///
+/// Los segmentos son iguales; si una etiqueta no cabe en el suyo, cada uno
+/// toma lo que pide su texto. Y si ni así caben (texto grande, pantalla muy
+/// angosta), las opciones se apilan en vez de encogerse.
 class Segmented<T> extends StatelessWidget {
   const Segmented({
     required this.options,
@@ -238,22 +317,32 @@ class Segmented<T> extends StatelessWidget {
 
   static const double _inset = AppSpace.xxs;
 
-  /// Si las etiquetas caben en segmentos iguales.
-  bool _fits(BuildContext context, double width) {
+  /// Ancho de cada segmento en una fila, o `null` si no caben.
+  List<double>? _widths(BuildContext context, double width) {
     final scaler = MediaQuery.textScalerOf(context);
-    final slot = (width - _inset * 2) / options.length - AppSpace.md;
-    return options.every((o) {
-      final painter = TextPainter(
-        text: TextSpan(text: o.label, style: AppTypography.label),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final icon = o.icon == null ? 0 : AppSize.iconSm + AppSpace.xs;
-      final fits = painter.width + icon <= slot;
-      painter.dispose();
-      return fits;
-    });
+    final room = width - _inset * 2;
+    final needed = [
+      for (final o in options)
+        () {
+          final painter = TextPainter(
+            text: TextSpan(text: o.label, style: AppTypography.label),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final icon = o.icon == null ? 0 : AppSize.iconSm + AppSpace.xs;
+          final w = painter.width + icon + AppSpace.md;
+          painter.dispose();
+          return w;
+        }(),
+    ];
+    final equal = room / options.length;
+    if (needed.every((w) => w <= equal)) {
+      return List.filled(options.length, equal);
+    }
+    final spare = room - needed.fold<double>(0, (s, w) => s + w);
+    if (spare < 0) return null;
+    return [for (final w in needed) w + spare / options.length];
   }
 
   void _pick(T value) {
@@ -306,7 +395,8 @@ class Segmented<T> extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final index = options.indexWhere((o) => o.value == selected);
-          final fits = _fits(context, box.maxWidth);
+          final widths = _widths(context, box.maxWidth);
+          final fits = widths != null;
           final n = options.length;
           return DecoratedBox(
             decoration: BoxDecoration(
@@ -317,28 +407,39 @@ class Segmented<T> extends StatelessWidget {
               padding: const EdgeInsets.all(_inset),
               child: Stack(
                 children: [
-                  if (index >= 0)
+                  if (index >= 0 && fits)
+                    AnimatedPositioned(
+                      duration: AppMotion.of(context, AppMotion.standard),
+                      curve: AppMotion.enter,
+                      top: 0,
+                      bottom: 0,
+                      left: widths.take(index).fold<double>(0, (s, w) => s + w),
+                      width: widths[index],
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: c.action,
+                          borderRadius: AppRadius.pill,
+                        ),
+                      ),
+                    ),
+                  if (index >= 0 && !fits)
                     Positioned.fill(
                       child: AnimatedAlign(
                         duration: AppMotion.of(context, AppMotion.standard),
                         curve: AppMotion.enter,
-                        alignment: fits
-                            ? Alignment(n == 1 ? 0 : index / (n - 1) * 2 - 1, 0)
-                            : Alignment(
-                                0,
-                                n == 1 ? 0 : index / (n - 1) * 2 - 1,
-                              ),
+                        alignment: Alignment(
+                          0,
+                          n == 1 ? 0 : index / (n - 1) * 2 - 1,
+                        ),
                         child: FractionallySizedBox(
-                          widthFactor: fits ? 1 / n : 1,
-                          heightFactor: fits ? 1 : 1 / n,
+                          widthFactor: 1,
+                          heightFactor: 1 / n,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: c.action,
-                              borderRadius: fits
-                                  ? AppRadius.pill
-                                  : BorderRadius.circular(
-                                      AppRadius.object - _inset,
-                                    ),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.object - _inset,
+                              ),
                             ),
                           ),
                         ),
@@ -347,8 +448,11 @@ class Segmented<T> extends StatelessWidget {
                   if (fits)
                     Row(
                       children: [
-                        for (final o in options)
-                          Expanded(child: _segment(context, o)),
+                        for (final (i, o) in options.indexed)
+                          SizedBox(
+                            width: widths[i],
+                            child: _segment(context, o),
+                          ),
                       ],
                     )
                   else

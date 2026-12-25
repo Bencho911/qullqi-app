@@ -67,7 +67,8 @@ class PaceMeter extends StatelessWidget {
   /// Cuánto va, donde 1 es el tope. Puede pasar de 1.
   final double value;
 
-  /// Por dónde va el plazo, de 0 a 1.
+  /// Por dónde va el plazo, de 0 a 1. Más de 1 si ya se pasó la fecha: el
+  /// sol queda después de la línea.
   final double today;
   final String semanticLabel;
   final MeterTone tone;
@@ -93,7 +94,7 @@ class PaceMeter extends StatelessWidget {
     height: height,
     onSky: onSky,
     limit: limitAt,
-    today: today.clamp(0.0, 1.0) * limitAt,
+    today: (today * limitAt).clamp(0.0, 1.0),
   );
 }
 

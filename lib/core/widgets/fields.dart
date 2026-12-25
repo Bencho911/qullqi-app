@@ -84,59 +84,65 @@ class AppField extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Etiqueta y campo son una sola cosa para el lector de pantalla.
-          MergeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  label,
-                  style: AppTypography.label.copyWith(
-                    color: error == null ? c.inkMuted : c.danger,
-                  ),
+          // Etiqueta y campo son una sola cosa para el lector de pantalla. El
+          // botón del campo (mostrar la contraseña) va aparte: si se uniera, no
+          // habría cómo tocarlo.
+          ExcludeSemantics(
+            child: Text(
+              label,
+              style: AppTypography.label.copyWith(
+                color: error == null ? c.inkMuted : c.danger,
+              ),
+            ),
+          ),
+          Semantics(
+            // "Celular, +57". El signo pesos ya lo dice la pregunta.
+            label: prefix == null || prefix == r'$' ? label : '$label, $prefix',
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              keyboardType: multiline ? TextInputType.multiline : keyboardType,
+              textInputAction: textInputAction,
+              textCapitalization: textCapitalization,
+              autofillHints: autofillHints,
+              inputFormatters: inputFormatters,
+              maxLength: maxLength,
+              buildCounter: _counter,
+              obscureText: obscureText,
+              autofocus: autofocus,
+              enabled: enabled,
+              minLines: 1,
+              maxLines: multiline ? 4 : 1,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              // Al enfocar, deja ver también la ayuda y el error.
+              scrollPadding: const EdgeInsets.all(AppSpace.xxl * 2),
+              style: style,
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: style.copyWith(
+                  color: c.inkMuted,
+                  fontWeight: FontWeight.w400,
                 ),
-                TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  keyboardType: multiline
-                      ? TextInputType.multiline
-                      : keyboardType,
-                  textInputAction: textInputAction,
-                  textCapitalization: textCapitalization,
-                  autofillHints: autofillHints,
-                  inputFormatters: inputFormatters,
-                  maxLength: maxLength,
-                  buildCounter: _counter,
-                  obscureText: obscureText,
-                  autofocus: autofocus,
-                  enabled: enabled,
-                  minLines: 1,
-                  maxLines: multiline ? 4 : 1,
-                  onChanged: onChanged,
-                  onSubmitted: onSubmitted,
-                  // Al enfocar, deja ver también la ayuda y el error.
-                  scrollPadding: const EdgeInsets.all(AppSpace.xxl * 2),
-                  style: style,
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: style.copyWith(
-                      color: c.inkMuted,
-                      fontWeight: FontWeight.w400,
-                    ),
-                    // El color de error sin repetir el mensaje.
-                    error: error == null ? null : const SizedBox.shrink(),
-                    prefixText: prefix == null ? null : '$prefix ',
-                    prefixStyle: style.copyWith(color: c.inkMuted),
-                    // El signo pesos se ve siempre, no solo al escribir.
-                    floatingLabelBehavior: FloatingLabelBehavior.always,
-                    suffixIcon: suffix,
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: AppSize.touch,
-                      minHeight: AppSize.touch,
-                    ),
-                  ),
+                // El color de error sin repetir el mensaje.
+                error: error == null ? null : const SizedBox.shrink(),
+                // Como ícono y no como `prefixText`: así el "$" se ve siempre,
+                // y no solo al enfocar, y no es una parada más del lector.
+                prefixIcon: prefix == null
+                    ? null
+                    : ExcludeSemantics(
+                        child: Text(
+                          prefix == r'$' ? prefix! : '$prefix ',
+                          style: style.copyWith(color: c.inkMuted),
+                        ),
+                      ),
+                prefixIconConstraints: const BoxConstraints(),
+                suffixIcon: suffix,
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: AppSize.touch,
+                  minHeight: AppSize.touch,
                 ),
-              ],
+              ),
             ),
           ),
           FieldMessage(help: help, error: error),
@@ -262,6 +268,7 @@ class MoneyField extends StatefulWidget {
     required this.onChanged,
     super.key,
     this.initial,
+    this.prefix = r'$',
     this.hint = '0',
     this.help,
     this.error,
@@ -277,7 +284,10 @@ class MoneyField extends StatefulWidget {
   /// Monto con el que empieza. Cambiarlo después no pisa lo que se escribe.
   final int? initial;
 
-  /// El monto en pesos; `null` si el campo está vacío.
+  /// Signo de la moneda; para una cuenta en dólares, "USD".
+  final String prefix;
+
+  /// El monto escrito; `null` si el campo está vacío.
   final ValueChanged<int?> onChanged;
   final String? hint;
   final String? help;
@@ -313,7 +323,7 @@ class _MoneyFieldState extends State<MoneyField> {
     hint: widget.hint,
     help: widget.help,
     error: widget.error,
-    prefix: r'$',
+    prefix: widget.prefix,
     keyboardType: TextInputType.number,
     textInputAction: widget.textInputAction,
     inputFormatters: const [CopInputFormatter()],

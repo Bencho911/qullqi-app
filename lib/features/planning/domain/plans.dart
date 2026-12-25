@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
-/// Porcentaje desde el que un presupuesto avisa ("vas cerca del límite").
+/// Porcentaje desde el que un presupuesto avisa ("vas cerca del tope").
 const double budgetWarnAt = 0.8;
 
 /// Presupuesto mensual de una categoría.
@@ -42,6 +42,7 @@ class BudgetProgress {
     required this.budget,
     required this.spent,
     required this.daysLeft,
+    required this.elapsed,
   });
 
   final Budget budget;
@@ -49,6 +50,9 @@ class BudgetProgress {
 
   /// Días que quedan del mes, contando hoy.
   final int daysLeft;
+
+  /// Qué parte del mes ya pasó (0 a 1): dónde va el sol en la barra.
+  final double elapsed;
 
   double get ratio => budget.limit == 0 ? 0 : spent / budget.limit;
   int get left => budget.limit - spent;
@@ -59,36 +63,172 @@ class BudgetProgress {
       ? BudgetStatus.warning
       : BudgetStatus.ok;
 
+  /// Pide atención: se pasó, o está cerca del tope y va más rápido que el
+  /// mes. Ir en el 90 % el último día es ir bien.
+  bool get offTrack =>
+      status == BudgetStatus.over ||
+      (status == BudgetStatus.warning && ratio > elapsed);
+
   /// Lo que puedes gastar por día para no pasarte.
   int get perDay => left <= 0 || daysLeft <= 0 ? 0 : left ~/ daysLeft;
 }
 
-/// Días que quedan del mes de [now], contando hoy.
-int daysLeftInMonth(DateTime now) {
-  final last = DateTime(now.year, now.month + 1, 0).day;
-  return last - now.day + 1;
+/// Primero los que van mal; dentro de cada grupo, el que más avanzó.
+int byUrgency(BudgetProgress a, BudgetProgress b) {
+  int rank(BudgetProgress p) => p.status == BudgetStatus.over
+      ? 0
+      : p.offTrack
+      ? 1
+      : 2;
+  final r = rank(a).compareTo(rank(b));
+  return r != 0 ? r : b.ratio.compareTo(a.ratio);
 }
 
+int _daysInMonth(DateTime d) => DateTime(d.year, d.month + 1, 0).day;
+
+/// Días que quedan del mes de [now], contando hoy.
+int daysLeftInMonth(DateTime now) => _daysInMonth(now) - now.day + 1;
+
+/// Qué parte del mes de [now] ya pasó, contando hoy (0 a 1).
+double monthElapsed(DateTime now) => now.day / _daysInMonth(now);
+
+bool _sameMonth(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month;
+
+/// Los gastos del mes que cuentan para un presupuesto: los de su categoría y
+/// su ámbito, del más reciente al más antiguo.
+List<Transaction> countedIn(Budget b, List<Transaction> txs, DateTime now) =>
+    txs
+        .where(
+          (t) =>
+              t.kind == TransactionKind.expense &&
+              t.categoryId == b.categoryId &&
+              t.ownership == b.ownership &&
+              _sameMonth(t.date, now),
+        )
+        .toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+
 /// Gasto del mes en la categoría del presupuesto (solo gastos, en su ámbito).
-int spentThisMonth(Budget b, List<Transaction> txs, DateTime now) => txs
-    .where(
-      (t) =>
-          t.kind == TransactionKind.expense &&
-          t.categoryId == b.categoryId &&
-          t.ownership == b.ownership &&
-          t.date.year == now.year &&
-          t.date.month == now.month,
-    )
-    .fold(0, (s, t) => s + t.amount);
+int spentThisMonth(Budget b, List<Transaction> txs, DateTime now) =>
+    countedIn(b, txs, now).fold(0, (s, t) => s + t.amount);
 
 BudgetProgress progressOf(Budget b, List<Transaction> txs, DateTime now) =>
     BudgetProgress(
       budget: b,
       spent: spentThisMonth(b, txs, now),
       daysLeft: daysLeftInMonth(now),
+      elapsed: monthElapsed(now),
     );
 
-/// Un aporte a una meta.
+// ---------------------------------------------------------------------------
+// Cuánto se suele gastar
+// ---------------------------------------------------------------------------
+
+/// Meses completos que se miran para saber cuánto se suele gastar.
+const int habitMonths = 3;
+
+/// Lo que se gasta en una categoría, para ponerle un tope con los pies en la
+/// tierra.
+@immutable
+class SpendingHabit {
+  const SpendingHabit({
+    required this.thisMonth,
+    required this.lastMonth,
+    this.typical,
+  });
+
+  factory SpendingHabit.of(
+    String categoryId,
+    Ownership ownership,
+    List<Transaction> txs,
+    DateTime now,
+  ) {
+    final spent = txs.where(
+      (t) => t.kind == TransactionKind.expense && t.ownership == ownership,
+    );
+    int inMonth(DateTime m) => spent
+        .where((t) => t.categoryId == categoryId && _sameMonth(t.date, m))
+        .fold(0, (s, t) => s + t.amount);
+
+    // Solo se promedian los meses de los que hay registro: si Inti conoce dos,
+    // dividir por tres diría que se gasta menos.
+    DateTime? first;
+    for (final t in spent) {
+      if (first == null || t.date.isBefore(first)) first = t.date;
+    }
+    final totals = [
+      for (var k = 1; k <= habitMonths; k++)
+        if (DateTime(now.year, now.month - k + 1) case final next
+            when first != null && first.isBefore(next))
+          inMonth(DateTime(now.year, now.month - k)),
+    ];
+    // Con un solo mes de gasto no hay costumbre: puede ser algo de una vez.
+    final regular = totals.where((v) => v > 0).length >= 2;
+    return SpendingHabit(
+      thisMonth: inMonth(now),
+      lastMonth: totals.isEmpty ? 0 : totals.first,
+      typical: regular
+          ? totals.fold<int>(0, (s, v) => s + v) ~/ totals.length
+          : null,
+    );
+  }
+
+  final int thisMonth;
+  final int lastMonth;
+
+  /// Promedio al mes, o `null` si no hay al menos dos meses con gasto.
+  final int? typical;
+
+  /// La mejor pista que hay de cuánto se gasta, o `null` si no hay ninguna.
+  int? get reference =>
+      typical ??
+      (lastMonth > 0
+          ? lastMonth
+          : thisMonth > 0
+          ? thisMonth
+          : null);
+
+  static const int _step = 10000;
+
+  /// Un tope redondo a partir de [reference].
+  int? get suggestedLimit =>
+      reference == null ? null : (reference! / _step).ceil() * _step;
+}
+
+/// Una categoría sin tope en la que se va plata.
+typedef BudgetIdea = ({
+  Category category,
+  Ownership ownership,
+  SpendingHabit habit,
+});
+
+/// Por dónde empezar a ponerle tope al gasto: las categorías sin presupuesto
+/// donde más se va.
+List<BudgetIdea> budgetIdeas({
+  required List<Transaction> txs,
+  required List<Budget> budgets,
+  required Scope scope,
+  required DateTime now,
+}) {
+  final ideas = <BudgetIdea>[
+    for (final o in Ownership.values)
+      if (o.visibleIn(scope))
+        for (final c in Categories.pickable)
+          if (!budgets.any((b) => b.categoryId == c.id && b.ownership == o))
+            if (SpendingHabit.of(c.id, o, txs, now) case final habit
+                when habit.reference != null)
+              (category: c, ownership: o, habit: habit),
+  ];
+  return ideas
+    ..sort((a, b) => b.habit.reference!.compareTo(a.habit.reference!));
+}
+
+// ---------------------------------------------------------------------------
+// Metas
+// ---------------------------------------------------------------------------
+
+/// Plata que se separó para una meta.
 @immutable
 class Contribution {
   const Contribution({required this.amount, required this.date});
@@ -133,7 +273,7 @@ class Goal {
   );
 }
 
-/// Promedio mensual de aportes de los últimos 3 meses (el "ritmo").
+/// Promedio mensual de lo separado en los últimos 3 meses (el "ritmo").
 int monthlyPace(Goal g, DateTime now) {
   final from = DateTime(now.year, now.month - 2);
   final recent = g.contributions
@@ -142,7 +282,7 @@ int monthlyPace(Goal g, DateTime now) {
   return recent ~/ 3;
 }
 
-/// Meses que faltan al ritmo actual. `null` si no hay ritmo (sin aportes).
+/// Meses que faltan al ritmo actual. `null` si no hay ritmo.
 int? monthsToGoal(Goal g, DateTime now) {
   if (g.done) return 0;
   final pace = monthlyPace(g, now);
@@ -150,7 +290,7 @@ int? monthsToGoal(Goal g, DateTime now) {
   return (g.missing / pace).ceil();
 }
 
-/// Lo que hay que aportar cada mes para llegar a la fecha. `null` sin fecha.
+/// Lo que hay que separar cada mes para llegar a la fecha. `null` sin fecha.
 int? monthlyNeeded(Goal g, DateTime now) {
   final d = g.deadline;
   if (d == null || g.done) return null;
@@ -159,63 +299,83 @@ int? monthlyNeeded(Goal g, DateTime now) {
   return (g.missing / months).ceil();
 }
 
-/// Resumen del mes para Reportes.
+/// Cómo va una meta frente a la fecha que se quería.
+enum GoalPace {
+  /// Ya se completó.
+  done,
+
+  /// No se ha separado nada en los últimos meses: no hay con qué calcular.
+  stalled,
+
+  /// Avanza y no tiene fecha.
+  open,
+
+  /// Llega antes o en el mes que se quería.
+  onTime,
+
+  /// A este ritmo llega después.
+  late,
+}
+
+/// Desde cuántos meses una fecha deja de ser una fecha: "agosto de 2076" no le
+/// sirve a nadie.
+const int distantMonths = 120;
+
+/// Qué pasa con una meta si se sigue separando igual.
 @immutable
-class MonthReport {
-  const MonthReport({
-    required this.income,
-    required this.expense,
-    required this.prevIncome,
-    required this.prevExpense,
-    required this.byCategory,
-    required this.topExpenses,
+class GoalOutlook {
+  const GoalOutlook({
+    required this.pace,
+    required this.monthly,
+    this.arrival,
+    this.needed,
+    this.distant = false,
+    this.expired = false,
   });
 
-  factory MonthReport.of(
-    List<Transaction> txs, {
-    required Scope scope,
-    required DateTime now,
-  }) {
-    final prev = DateTime(now.year, now.month - 1);
-    bool inMonth(Transaction t, DateTime m) =>
-        t.date.year == m.year && t.date.month == m.month;
-    final visible = txs.where((t) => t.ownership.visibleIn(scope)).toList();
-    int sum(Iterable<Transaction> l, TransactionKind k) =>
-        l.where((t) => t.kind == k).fold(0, (s, t) => s + t.amount);
-    final thisMonth = visible.where((t) => inMonth(t, now)).toList();
-    final lastMonth = visible.where((t) => inMonth(t, prev)).toList();
-    final expenses = thisMonth
-        .where((t) => t.kind == TransactionKind.expense)
-        .toList();
-    final byCat = <String, int>{};
-    for (final t in expenses) {
-      byCat[t.categoryId] = (byCat[t.categoryId] ?? 0) + t.amount;
-    }
-    final ranked = byCat.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return MonthReport(
-      income: sum(thisMonth, TransactionKind.income),
-      expense: sum(thisMonth, TransactionKind.expense),
-      prevIncome: sum(lastMonth, TransactionKind.income),
-      prevExpense: sum(lastMonth, TransactionKind.expense),
-      byCategory: [for (final e in ranked) (Categories.byId(e.key), e.value)],
-      topExpenses: ([
-        ...expenses,
-      ]..sort((a, b) => b.amount.compareTo(a.amount))).take(3).toList(),
+  factory GoalOutlook.of(Goal g, DateTime now) {
+    final months = monthsToGoal(g, now);
+    final arrival = months == null
+        ? null
+        : DateTime(now.year, now.month + months);
+    final d = g.deadline;
+    final pace = g.done
+        ? GoalPace.done
+        : arrival == null
+        ? GoalPace.stalled
+        : d == null
+        ? GoalPace.open
+        : arrival.isAfter(DateTime(d.year, d.month))
+        ? GoalPace.late
+        : GoalPace.onTime;
+    final expired =
+        !g.done && d != null && d.isBefore(DateTime(now.year, now.month));
+    return GoalOutlook(
+      pace: pace,
+      monthly: monthlyPace(g, now),
+      arrival: g.done ? null : arrival,
+      needed: expired ? null : monthlyNeeded(g, now),
+      distant:
+          pace != GoalPace.onTime && months != null && months > distantMonths,
+      expired: expired,
     );
   }
 
-  final int income;
-  final int expense;
-  final int prevIncome;
-  final int prevExpense;
+  final GoalPace pace;
 
-  /// Gasto por categoría, de mayor a menor.
-  final List<(Category, int)> byCategory;
-  final List<Transaction> topExpenses;
+  /// Lo que se separa al mes, en promedio.
+  final int monthly;
 
-  int get saved => income - expense;
+  /// El mes en que se llegaría.
+  final DateTime? arrival;
 
-  /// Cambio del gasto frente al mes pasado (positivo = gastaste más).
-  int get expenseChange => expense - prevExpense;
+  /// Lo que habría que separar al mes para llegar a la fecha. `null` sin fecha
+  /// o si ya pasó: ningún monto alcanza.
+  final int? needed;
+
+  /// A este ritmo faltan más de [distantMonths].
+  final bool distant;
+
+  /// El mes en que se quería ya pasó.
+  final bool expired;
 }

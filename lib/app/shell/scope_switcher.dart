@@ -22,10 +22,14 @@ class ScopeSwitcher extends StatelessWidget {
     required this.value,
     required this.onChanged,
     super.key,
+    this.compact = false,
   });
 
   final Scope value;
   final ValueChanged<Scope> onChanged;
+
+  /// Siempre en una sola cápsula, aunque las tres quepan.
+  final bool compact;
 
   static const EdgeInsets _pad = EdgeInsets.symmetric(horizontal: 14);
 
@@ -56,7 +60,7 @@ class ScopeSwitcher extends StatelessWidget {
     final c = context.colors;
     return LayoutBuilder(
       builder: (context, box) {
-        if (!_fits(context, box.maxWidth)) {
+        if (compact || !_fits(context, box.maxWidth)) {
           return Align(
             alignment: AlignmentDirectional.centerStart,
             child: ScopeChip(value: value, onChanged: onChanged),
