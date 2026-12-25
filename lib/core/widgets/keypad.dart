@@ -561,50 +561,55 @@ class KeypadPage extends StatelessWidget {
     return Scaffold(
       appBar: bar,
       bottomNavigationBar: cta,
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // En tabletas el contenido no se estira; el cielo sí.
-            final gutter = EdgeInsets.symmetric(
-              horizontal: math.max(0, (box.maxWidth - AppSize.contentMax) / 2),
-            );
+      body: TapToHideKeyboard(
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // En tabletas el contenido no se estira; el cielo sí.
+              final gutter = EdgeInsets.symmetric(
+                horizontal: math.max(
+                  0,
+                  (box.maxWidth - AppSize.contentMax) / 2,
+                ),
+              );
 
-            final skyHeight =
-                scaler.scale(22) +
-                math.min(scaler.scale(56), 84) +
-                AppSpace.lg +
-                (belowAmount == null ? 0 : AppSize.touch + AppSpace.md);
-            final room =
-                box.maxHeight - skyHeight - NumberPad.heightOf(context);
-            return PageBleed(
-              insets: gutter,
-              child: room >= _minFields
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(padding: gutter, child: sky),
-                        Expanded(
-                          child: ListView(
-                            padding: gutter.copyWith(top: AppSpace.xs),
-                            children: fields,
+              final skyHeight =
+                  scaler.scale(22) +
+                  math.min(scaler.scale(56), 84) +
+                  AppSpace.lg +
+                  (belowAmount == null ? 0 : AppSize.touch + AppSpace.md);
+              final room =
+                  box.maxHeight - skyHeight - NumberPad.heightOf(context);
+              return PageBleed(
+                insets: gutter,
+                child: room >= _minFields
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(padding: gutter, child: sky),
+                          Expanded(
+                            child: ListView(
+                              padding: gutter.copyWith(top: AppSpace.xs),
+                              children: fields,
+                            ),
                           ),
-                        ),
-                        Padding(padding: gutter, child: pad),
-                      ],
-                    )
-                  : ListView(
-                      padding: gutter,
-                      children: [
-                        sky,
-                        pad,
-                        const SizedBox(height: AppSpace.xs),
-                        ...fields,
-                      ],
-                    ),
-            );
-          },
+                          Padding(padding: gutter, child: pad),
+                        ],
+                      )
+                    : ListView(
+                        padding: gutter,
+                        children: [
+                          sky,
+                          pad,
+                          const SizedBox(height: AppSpace.xs),
+                          ...fields,
+                        ],
+                      ),
+              );
+            },
+          ),
         ),
       ),
     );

@@ -134,10 +134,13 @@ class LandscapePainter extends CustomPainter {
     final zero = y(s.zeroLevel);
     final left = -s.bleed.left;
     final right = size.width + s.bleed.right;
+    // Un píxel de más abajo: si la pantalla parte un píxel por la mitad, no se
+    // asoma el cielo entre esta tierra y lo que sigue.
+    final floor = size.height + 1;
 
     if (s.below != null && s.zeroLevel > 0) {
       canvas.drawRect(
-        Rect.fromLTRB(left, zero, right, size.height),
+        Rect.fromLTRB(left, zero, right, floor),
         _paint..color = s.below!,
       );
     }
@@ -171,7 +174,7 @@ class LandscapePainter extends CustomPainter {
 
     if (s.ground != null && s.groundLevel > 0) {
       canvas.drawRect(
-        Rect.fromLTRB(left, y(s.groundLevel), right, size.height),
+        Rect.fromLTRB(left, y(s.groundLevel), right, floor),
         _paint..color = s.ground!,
       );
     }
@@ -183,9 +186,18 @@ class LandscapePainter extends CustomPainter {
 
 /// Una franja de color que llega hasta los bordes de la pantalla.
 class BleedBox extends StatelessWidget {
-  const BleedBox({required this.color, required this.child, super.key});
+  const BleedBox({
+    required this.color,
+    required this.child,
+    super.key,
+    this.overlap = 0,
+  });
 
   final Color color;
+
+  /// Cuánto se mete bajo lo de arriba, para que no quede una rendija entre dos
+  /// franjas del mismo color.
+  final double overlap;
   final Widget child;
 
   @override
@@ -197,7 +209,7 @@ class BleedBox extends StatelessWidget {
         Positioned(
           left: -bleed.left,
           right: -bleed.right,
-          top: 0,
+          top: -overlap,
           bottom: 0,
           child: ColoredBox(color: color),
         ),

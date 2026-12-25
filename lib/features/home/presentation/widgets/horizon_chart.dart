@@ -356,6 +356,7 @@ class HorizonGround extends StatelessWidget {
     );
     return BleedBox(
       color: horizon.end > 0 ? c.ground : c.page,
+      overlap: horizon.end > 0 ? 1 : 0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

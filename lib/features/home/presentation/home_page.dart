@@ -218,7 +218,10 @@ class HomePage extends ConsumerWidget {
             ),
             if (saved > 0)
               Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
+                padding: const EdgeInsets.only(
+                  top: AppSpace.sm,
+                  bottom: AppSpace.md,
+                ),
                 child: InlineNotice(
                   icon: AppIcons.goal,
                   title: 'Separaste ${Cop.format(saved)} para tus metas',
