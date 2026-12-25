@@ -11,6 +11,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -18,7 +19,7 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
-import 'package:inti/features/business/presentation/business_pages.dart';
+import 'package:inti/features/business/presentation/widgets/business_summary.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/domain/horizon.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
@@ -138,7 +139,16 @@ class HomePage extends ConsumerWidget {
         ],
       ),
       if (d.scope == Scope.business)
-        BusinessSummaryCard(month: d.business, now: d.now),
+        BusinessSummaryCard(month: d.business, now: d.now)
+      // Quien ve todo junto también llega al negocio sin cambiar de vista.
+      else if (all && ref.watch(currentUserProvider).hasBusiness)
+        Section(
+          title: 'Tu negocio',
+          action: 'Ver todo',
+          actionLabel: 'Ver todo lo de tu negocio',
+          onAction: () => context.push(Routes.businessHub),
+          children: [OwedRow(d.business)],
+        ),
       MonthSection(
         forecast: d.forecast,
         summary: s,

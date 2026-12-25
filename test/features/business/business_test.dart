@@ -125,10 +125,10 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester, size: const Size(390, 2300));
-      expect(find.text('Tu negocio'), findsNothing);
+      expect(find.text('Herramientas'), findsNothing);
       await tester.tap(semanticsLabel('Negocio: 2.217.672 pesos'));
       await tester.pumpAndSettle();
-      expect(find.text('Tu negocio'), findsOneWidget);
+      expect(find.text('Herramientas'), findsOneWidget);
     });
   });
 

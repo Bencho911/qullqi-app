@@ -125,23 +125,7 @@ class BusinessFigures extends ConsumerWidget {
                 : 'Las de ${Dates.month(now)}',
             onTap: () => open(Routes.invoiceTemplates),
           ),
-        RowTile(
-          leading: const LeadingIcon(AppIcons.invoice),
-          title: showReceivable ? 'Te deben' : 'Facturas',
-          subtitle: m.openCount == 0
-              ? 'No tienes facturas sin pagar'
-              : [
-                  if (showReceivable)
-                    _count(m.openCount, 'factura', 'facturas')
-                  else
-                    '${m.openCount} sin pagar',
-                  if (m.overdueCount > 0)
-                    _count(m.overdueCount, 'vencida', 'vencidas'),
-                ].join(', '),
-          subtitleColor: m.overdueCount > 0 ? c.danger : null,
-          value: showReceivable ? RowAmount(m.receivable) : null,
-          onTap: () => open(Routes.invoices),
-        ),
+        OwedRow(m, showAmount: showReceivable),
         RowTile(
           leading: const LeadingIcon(AppIcons.bill),
           title: 'Debes a proveedores',
@@ -175,6 +159,38 @@ class BusinessFigures extends ConsumerWidget {
           onTap: () => open(Routes.iva),
         ),
       ],
+    );
+  }
+}
+
+/// Lo que te deben tus clientes. Lleva a las facturas.
+class OwedRow extends StatelessWidget {
+  const OwedRow(this.month, {super.key, this.showAmount = true});
+
+  final BusinessMonth month;
+
+  /// `false` donde la cifra ya está arriba.
+  final bool showAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = month;
+    return RowTile(
+      leading: const LeadingIcon(AppIcons.invoice),
+      title: showAmount ? 'Te deben' : 'Facturas',
+      subtitle: m.openCount == 0
+          ? 'No tienes facturas sin pagar'
+          : [
+              if (showAmount)
+                _count(m.openCount, 'factura', 'facturas')
+              else
+                '${m.openCount} sin pagar',
+              if (m.overdueCount > 0)
+                _count(m.overdueCount, 'vencida', 'vencidas'),
+            ].join(', '),
+      subtitleColor: m.overdueCount > 0 ? context.colors.danger : null,
+      value: showAmount ? RowAmount(m.receivable) : null,
+      onTap: () => unawaited(context.push(Routes.invoices)),
     );
   }
 }
