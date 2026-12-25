@@ -1,25 +1,49 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/format/dates.dart';
-import 'package:inti/core/legacy/legacy.dart';
-import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
-import 'package:inti/core/session/session.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
-import 'package:inti/features/anomalies/domain/anomalies.dart';
+import 'package:inti/features/anomalies/presentation/anomaly_notice.dart';
+import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/merchant_history.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart';
+import 'package:inti/features/transactions/domain/transfer_guess.dart';
+import 'package:inti/features/transactions/presentation/category_sheet.dart';
+import 'package:inti/features/transactions/presentation/category_style.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/from_to.dart';
+import 'package:inti/features/transactions/presentation/widgets/merchant_bars.dart';
+import 'package:inti/features/transactions/presentation/widgets/transfer_question.dart';
 
-/// Detalle de un movimiento: qué fue, de qué cuenta, y cómo clasificarlo.
+/// Las otras veces que pasó lo mismo. Se calcula al cambiar los datos, no en
+/// cada cuadro.
+final ProviderFamily<MerchantHistory?, String> _historyProvider = Provider
+    .autoDispose
+    .family<MerchantHistory?, String>((ref, id) {
+      final all = ref.watch(transactionsProvider).value ?? const [];
+      final t = all.where((t) => t.id == id).firstOrNull;
+      return t == null ? null : MerchantHistory.of(t, all);
+    });
+
+/// Un movimiento: qué fue, y lo que se puede corregir para que los resúmenes
+/// digan la verdad.
 class TransactionDetailPage extends ConsumerWidget {
   const TransactionDetailPage({required this.id, super.key});
 
@@ -28,353 +52,379 @@ class TransactionDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tx = ref.watch(transactionByIdProvider(id));
-    return Scaffold(
-      appBar: AppBar(title: const Text('Movimiento')),
-      body: switch (tx) {
-        AsyncData(value: final t?) => _Detail(t: t),
-        AsyncData() => MessageBody(
-          child: EmptyState(
-            icon: Icons.search_off_rounded,
-            title: 'Este movimiento ya no existe',
+    return switch (tx) {
+      AsyncValue(value: final t?) => _Detail(t: t),
+      AsyncValue(hasValue: true) => AppPage.sky(
+        title: 'Movimiento',
+        header: const SizedBox.shrink(),
+        children: [
+          StateView(
+            mood: StateMood.nothing,
+            title: 'Este movimiento ya no está',
             message:
-                'Puede que lo hayas borrado. Tus demás movimientos '
-                'siguen intactos.',
+                'Lo eliminaste o cambió en tu banco. Los demás siguen ahí.',
             actionLabel: 'Ver movimientos',
             onAction: () => context.go(Routes.transactions),
           ),
-        ),
-        AsyncError() => MessageBody(
-          child: EmptyState(
-            icon: Icons.cloud_off_rounded,
-            title: 'No pudimos cargar el movimiento',
-            message: 'Revisa tu conexión a internet e inténtalo de nuevo.',
-            actionLabel: 'Reintentar',
-            onAction: () => ref.invalidate(transactionsProvider),
+        ],
+      ),
+      _ => AppPage.sky(
+        title: 'Movimiento',
+        header: const SizedBox.shrink(),
+        children: [
+          AsyncView(
+            value: tx,
+            what: 'el movimiento',
+            onRetry: () => ref.invalidate(transactionsProvider),
+            builder: (_) => const SizedBox.shrink(),
           ),
-        ),
-        _ => const PageSkeleton(label: 'Cargando el movimiento'),
-      },
-    );
+        ],
+      ),
+    };
   }
 }
 
-class _Detail extends ConsumerWidget {
+class _Detail extends ConsumerStatefulWidget {
   const _Detail({required this.t});
 
   final Transaction t;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
-    final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
-    final account = ref
-        .watch(accountsProvider)
-        .value
-        ?.where((a) => a.id == t.accountId)
-        .firstOrNull;
-    final anomalies = (ref.watch(anomaliesProvider).value ?? const [])
-        .where((a) => a.transaction.id == t.id)
-        .toList();
-    final (tileBg, tileFg, amountColor) = switch (t.kind) {
-      TransactionKind.income => (
-        c.primaryContainer,
-        c.onPrimaryContainer,
-        c.income,
-      ),
-      TransactionKind.expense => (c.surfaceMuted, c.inkMuted, c.ink),
-      TransactionKind.transfer => (c.transferContainer, c.transfer, c.transfer),
-    };
-
-    Future<void> pickCategory() async {
-      final picked = await pickFromSheet<String>(
-        context,
-        title: 'Categoría',
-        selected: t.categoryId,
-        options: [
-          for (final cat in Categories.pickable)
-            PickOption(
-              value: cat.id,
-              title: cat.name,
-              leading: IconTile(icon: cat.icon),
-            ),
-        ],
-      );
-      if (picked == null || picked == t.categoryId || !context.mounted) return;
-      // Elegir una categoría convierte un traslado por revisar en gasto.
-      final updated = t.copyWith(
-        categoryId: picked,
-        needsReview: false,
-        kind: t.kind == TransactionKind.transfer
-            ? TransactionKind.expense
-            : t.kind,
-      );
-      await saveTransaction(
-        context,
-        ref,
-        updated,
-        done: 'Categoría: ${Categories.byId(picked).name}',
-        undo: t,
-      );
-    }
-
-    Future<void> delete() async {
-      final ok = await confirmDestructive(
-        context,
-        title: '¿Borrar este movimiento?',
-        message:
-            'Se quita de tu historial y de tus totales. No se puede '
-            'deshacer.',
-        confirmLabel: 'Borrar ${t.title}',
-      );
-      if (!ok || !context.mounted) return;
-      try {
-        // Borra y devuelve el saldo de la cuenta a como estaba.
-        await ref.read(ledgerProvider).remove(t);
-        if (context.mounted) {
-          showQToast(context, 'Borramos ${t.title}');
-          context.pop();
-        }
-      } on Object {
-        if (context.mounted) {
-          showQToast(context, 'No pudimos borrarlo. Inténtalo de nuevo.');
-        }
-      }
-    }
-
-    final signed = t.kind == TransactionKind.expense ? -t.amount : t.amount;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xxl,
-      ),
-      children: [
-        Row(
-          children: [
-            IconTile(
-              icon: t.category.icon,
-              size: LegacySize.avatarLg,
-              background: tileBg,
-              foreground: tileFg,
-            ),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(t.title, style: context.text.headlineSmall),
-                  ),
-                  Text(
-                    '${Dates.longDay(t.date)} · ${Dates.time(t.date)}',
-                    style: context.text.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpace.lg),
-        Semantics(
-          label: '${t.kind.label}: ${Cop.spoken(t.amount)}',
-          excludeSemantics: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(t.kind.label, style: context.text.bodySmall),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: MoneyText(
-                  t.kind == TransactionKind.transfer ? t.amount : signed,
-                  signed: t.kind == TransactionKind.income,
-                  style: AppTypography.display.copyWith(color: amountColor),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (t.needsReview) ...[
-          const SizedBox(height: AppSpace.md),
-          QBanner(
-            tone: BannerTone.info,
-            title: 'Parece un traslado entre tus cuentas',
-            message: 'Confírmalo para que no cuente como gasto.',
-            actionLabel: 'Revisar',
-            onAction: () => context.push(Routes.reviewTransfers),
-          ),
-        ],
-        for (final a in anomalies) ...[
-          const SizedBox(height: AppSpace.md),
-          QBanner(
-            tone: a.kind == AnomalyKind.bankFee
-                ? BannerTone.info
-                : BannerTone.warning,
-            title: switch (a.kind) {
-              AnomalyKind.duplicate => 'Posible cobro duplicado',
-              AnomalyKind.unusual => 'Más alto de lo normal',
-              AnomalyKind.bankFee => 'Cobro del banco',
-            },
-            message: switch (a.kind) {
-              AnomalyKind.duplicate =>
-                'Hay otro cobro igual en menos de 2 días. Si no lo '
-                    'reconoces, contacta a tu banco.',
-              AnomalyKind.unusual =>
-                'Lo habitual aquí es ${Cop.format(a.reference!)}. Si no '
-                    'lo reconoces, contacta a tu banco.',
-              AnomalyKind.bankFee =>
-                'Es una comisión o cuota de tu banco, no una compra.',
-            },
-          ),
-        ],
-        const SizedBox(height: AppSpace.lg),
-        QCard(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-          child: Column(
-            children: [
-              SettingsRow(
-                icon: t.category.icon,
-                title: 'Categoría',
-                subtitle: t.category.name,
-                onTap: pickCategory,
-              ),
-              if (t.kind != TransactionKind.transfer && !t.needsReview) ...[
-                const Divider(),
-                SettingsRow(
-                  icon: Icons.rule_rounded,
-                  title: 'Crear regla con este comercio',
-                  subtitle: 'Siempre «${t.title}» en ${t.category.name}',
-                  onTap: () => context.push(
-                    Routes.newRuleFor(
-                      keyword: t.title,
-                      categoryId: t.categoryId,
-                    ),
-                  ),
-                ),
-              ],
-              const Divider(),
-              SettingsRow(
-                icon: Icons.account_balance_wallet_outlined,
-                title: 'Cuenta',
-                subtitle: account == null
-                    ? 'Cuenta sin conexión'
-                    : account.isCard
-                    ? account.shortName
-                    : '${account.shortName} · ${account.detail}',
-              ),
-            ],
-          ),
-        ),
-        if (hasBusiness) ...[
-          const SizedBox(height: AppSpace.lg),
-          const SectionHeader('¿De quién es?'),
-          const SizedBox(height: AppSpace.xs),
-          SegmentedButton<Ownership>(
-            showSelectedIcon: false,
-            segments: [
-              for (final o in Ownership.values)
-                ButtonSegment(value: o, label: Text(o.label)),
-            ],
-            selected: {t.ownership},
-            onSelectionChanged: (s) => saveTransaction(
-              context,
-              ref,
-              t.copyWith(ownership: s.first),
-              done: s.first == Ownership.business
-                  ? 'Lo pasamos a Negocio'
-                  : 'Lo pasamos a Personal',
-              undo: t,
-            ),
-          ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            'Cambia en qué vista aparece y cómo cuenta en tus reportes.',
-            style: context.text.bodySmall,
-          ),
-        ],
-        const SizedBox(height: AppSpace.lg),
-        _NoteField(t: t),
-        const SizedBox(height: AppSpace.xl),
-        if (t.canDelete)
-          QButton.text(
-            label: 'Borrar movimiento',
-            icon: Icons.delete_outline_rounded,
-            color: c.danger,
-            onPressed: delete,
-          )
-        else
-          Text(
-            'Este movimiento viene de tu banco: puedes clasificarlo, pero no '
-            'borrarlo.',
-            style: context.text.bodySmall,
-          ),
-      ],
-    );
-  }
+  ConsumerState<_Detail> createState() => _DetailState();
 }
 
-class _NoteField extends ConsumerStatefulWidget {
-  const _NoteField({required this.t});
-
-  final Transaction t;
-
-  @override
-  ConsumerState<_NoteField> createState() => _NoteFieldState();
-}
-
-class _NoteFieldState extends ConsumerState<_NoteField> {
-  late final TextEditingController _c = TextEditingController(
+class _DetailState extends ConsumerState<_Detail> with BusyAction {
+  late final TextEditingController _note = TextEditingController(
     text: widget.t.note ?? '',
   );
-  bool _saving = false;
 
-  bool get _changed => _c.text.trim() != (widget.t.note ?? '');
+  /// Lo que se acaba de elegir, mientras se guarda: el selector responde al
+  /// toque, no al servidor.
+  Ownership? _ownership;
+
+  /// Qué se respondió sobre el traslado, mientras se guarda.
+  bool? _answer;
+
+  Transaction get _t => widget.t;
+
+  bool get _noteChanged => _note.text.trim() != (_t.note ?? '');
+
+  @override
+  void didUpdateWidget(_Detail old) {
+    super.didUpdateWidget(old);
+    // Al deshacer, la nota vuelve a la de antes.
+    final before = old.t.note ?? '';
+    if (before != (_t.note ?? '') && _note.text.trim() == before) {
+      _note.text = _t.note ?? '';
+    }
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    _note.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  Future<void> _changeCategory() async {
+    final t = _t;
+    final choice = await pickCategory(
+      context,
+      selected: t.categoryId,
+      merchant: t.hasMerchant ? t.title : null,
+    );
+    if (choice == null || !mounted) return;
+    if (!choice.always && choice.id == t.categoryId) return;
+    final repo = ref.read(transactionsRepositoryProvider);
+    final rules = ref.read(categoryRulesProvider.notifier);
+    final name = Categories.byId(choice.id).name;
+    final rule = CategoryRule(keyword: t.title, categoryId: choice.id);
+    // La que hubiera para este comercio, por si se deshace.
+    final replaced = ref
+        .read(categoryRulesProvider)
+        .where((r) => r.id == rule.id)
+        .firstOrNull;
+    await changeAndTell(
+      lastingContext(context),
+      () async {
+        await repo.update(t.copyWith(categoryId: choice.id));
+        if (choice.always) {
+          await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
+        }
+      },
+      done: choice.always ? 'Desde ahora, siempre en $name' : 'Quedó en $name',
+      undo: () async {
+        await repo.update(t);
+        if (!choice.always) return;
+        await (replaced == null
+            ? rules.remove(rule.id)
+            : rules.add(
+                keyword: replaced.keyword,
+                categoryId: replaced.categoryId,
+              ));
+      },
+    );
+  }
+
+  Future<void> _changeOwnership(Ownership o) async {
+    setState(() => _ownership = o);
     await saveTransaction(
       context,
       ref,
-      widget.t.copyWith(note: _c.text),
-      done: _c.text.trim().isEmpty ? 'Quitamos la nota' : 'Guardamos tu nota',
+      _t.copyWith(ownership: o),
+      done: 'Ahora cuenta en ${o.label}',
+      undo: _t,
     );
-    if (mounted) setState(() => _saving = false);
+    if (mounted) setState(() => _ownership = null);
+  }
+
+  Future<void> _resolve({required bool isTransfer}) async {
+    setState(() => _answer = isTransfer);
+    final counts = _t.kind == TransactionKind.income ? 'ingreso' : 'gasto';
+    await saveTransaction(
+      context,
+      ref,
+      resolveTransfer(_t, isTransfer: isTransfer),
+      done: isTransfer ? 'Ya no cuenta como $counts' : 'Cuenta como $counts',
+      undo: _t,
+    );
+    if (mounted) setState(() => _answer = null);
+  }
+
+  Future<void> _saveNote() async {
+    FocusScope.of(context).unfocus();
+    final note = _note.text.trim();
+    final ok = await runBusy(
+      () => ref
+          .read(transactionsRepositoryProvider)
+          .update(_t.copyWith(note: note)),
+      failed: 'No pudimos guardar la nota. Sigue escrita aquí.',
+    );
+    if (!ok || !mounted) return;
+    showToast(context, note.isEmpty ? 'Quitamos la nota' : 'Guardamos la nota');
+  }
+
+  void _delete() {
+    final t = _t;
+    final ledger = ref.read(ledgerProvider);
+    final lasting = lastingContext(context);
+    context.pop();
+    unawaited(
+      changeAndTell(
+        lasting,
+        () => ledger.remove(t),
+        done: 'Eliminamos ${t.title}',
+        undo: () => ledger.restore(t),
+        failed: 'No pudimos eliminar ${t.title}. Sigue en tus movimientos.',
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = _t;
+    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
+    final anomaly = (ref.watch(anomaliesProvider).value ?? const [])
+        .where((a) => a.transaction.id == t.id)
+        .firstOrNull;
+    final history = ref.watch(_historyProvider(t.id));
+    final transfer = t.kind == TransactionKind.transfer;
+    return DiscardGuard(
+      dirty: _noteChanged && !busy,
+      title: '¿Descartar la nota?',
+      confirmLabel: 'Descartar nota',
+      message: 'Lo que escribiste no se ha guardado.',
+      child: AppPage.sky(
+        title: _nameOf(t),
+        header: _Header(t: t, history: history),
+        footer: _noteChanged
+            ? ActionBar(
+                primary: AppButton(
+                  label: 'Guardar nota',
+                  loading: busy,
+                  loadingLabel: 'Guardando…',
+                  onPressed: _saveNote,
+                ),
+              )
+            : t.needsReview
+            ? TransferAnswer(
+                income: t.kind == TransactionKind.income,
+                saving: _answer,
+                locked: _answer != null,
+                onAnswer: ({required isTransfer}) =>
+                    unawaited(_resolve(isTransfer: isTransfer)),
+              )
+            : null,
+        children: [
+          if (history != null) MerchantGround(history: history),
+          if (anomaly != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.md),
+              child: AnomalyNotice(
+                anomaly: anomaly,
+                institution: account?.institution,
+              ),
+            ),
+          if (t.needsReview)
+            TransferQuestion(transaction: t, accounts: accounts)
+          else if (transfer)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpace.lg),
+              child: TransferRoute(transaction: t, accounts: accounts),
+            )
+          else ...[
+            const SizedBox(height: AppSpace.xs),
+            PickField(
+              label: 'Categoría',
+              value: t.category.name,
+              leading: CategoryIcon(t.category),
+              onTap: _changeCategory,
+            ),
+            const RowDivider(),
+            _AccountRow(
+              verb: t.kind == TransactionKind.income
+                  ? 'Llegó a'
+                  : 'Pagaste con',
+              account: account,
+            ),
+          ],
+          const SizedBox(height: AppSpace.md),
+          OwnershipField(
+            value: _ownership ?? t.ownership,
+            onChanged: (o) => unawaited(_changeOwnership(o)),
+          ),
+          const SizedBox(height: AppSpace.lg),
+          AppField(
+            label: 'Nota',
+            controller: _note,
+            hint: 'Ej. almuerzo con un cliente',
+            multiline: true,
+            maxLength: 140,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: AppSpace.lg),
+          if (!t.needsReview)
+            RowGroup(
+              children: [
+                if (transfer)
+                  RowTile(
+                    leading: const LeadingIcon(AppIcons.expense),
+                    title: 'No fue un traslado',
+                    subtitle: 'Vuelve a contar como gasto',
+                    showChevron: false,
+                    onTap: () => _resolve(isTransfer: false),
+                  )
+                else ...[
+                  RowTile(
+                    leading: const LeadingIcon(AppIcons.transfer),
+                    title: 'Fue un traslado entre tus cuentas',
+                    subtitle: t.kind == TransactionKind.income
+                        ? 'Deja de contar como ingreso'
+                        : 'Deja de contar como gasto',
+                    showChevron: false,
+                    onTap: () => _resolve(isTransfer: true),
+                  ),
+                  if (t.hasMerchant)
+                    RowTile(
+                      leading: const LeadingIcon(AppIcons.rules),
+                      title: 'Crear una regla con este comercio',
+                      subtitle: 'También cambia lo que ya tienes de ahí',
+                      onTap: () => context.push(
+                        Routes.newRuleFor(
+                          keyword: t.title,
+                          categoryId: t.categoryId,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          const SizedBox(height: AppSpace.md),
+          if (t.canDelete)
+            Center(
+              child: AppButton.text(
+                label: 'Eliminar movimiento',
+                icon: AppIcons.delete,
+                color: context.colors.danger,
+                onPressed: _delete,
+              ),
+            )
+          else
+            const TrustNote(
+              'Lo trajo tu banco: puedes clasificarlo, pero no eliminarlo.',
+              icon: AppIcons.bank,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// El comercio o, en un traslado, qué es: las dos cuentas ya van abajo.
+String _nameOf(Transaction t) => t.needsReview
+    ? 'Posible traslado'
+    : t.kind == TransactionKind.transfer
+    ? 'Traslado'
+    : t.title;
+
+/// Dónde, cuánto y cuándo. Debajo, si no es la primera vez, las demás.
+class _Header extends StatelessWidget {
+  const _Header({required this.t, required this.history});
+
+  final Transaction t;
+  final MerchantHistory? history;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = history;
+    final income = t.kind == TransactionKind.income;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: _c,
-          minLines: 1,
-          maxLines: 4,
-          maxLength: 140,
-          textCapitalization: TextCapitalization.sentences,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            labelText: 'Nota',
-            hintText: 'Ej. Almuerzo con el cliente',
+        Semantics(
+          label: t.kind.label,
+          child: Figure(
+            label: _nameOf(t),
+            value: t.kind == TransactionKind.expense ? -t.amount : t.amount,
+            signed: income,
+            caption: whenLabel(t.date),
           ),
         ),
-        if (_changed)
-          QButton.secondary(
-            label: 'Guardar nota',
-            loading: _saving,
-            loadingLabel: 'Guardando',
-            onPressed: _save,
-          ),
+        if (h == null)
+          const SizedBox(height: AppSpace.lg)
+        else ...[
+          const SizedBox(height: AppSpace.xs),
+          MerchantBars(history: h),
+        ],
       ],
+    );
+  }
+}
+
+/// La cuenta de donde salió (o a donde llegó). Tocarla la abre.
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({required this.verb, required this.account});
+
+  /// "Pagaste con", "Llegó a".
+  final String verb;
+  final Account? account;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = account;
+    if (a == null) {
+      return RowTile(
+        leading: const LeadingIcon(AppIcons.wallet),
+        title: '$verb una cuenta que ya no está en Inti',
+      );
+    }
+    return RowTile(
+      leading: AccountBadge(a),
+      title: keepEnding('$verb ${a.shortName}'),
+      subtitle: a.secondaryLine,
+      semanticLabel: sayEnding('$verb ${a.shortName}. ${a.secondaryLine}'),
+      onTap: () => context.push(Routes.account(a.id)),
     );
   }
 }

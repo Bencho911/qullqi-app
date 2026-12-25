@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
@@ -13,10 +15,16 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// de pagos de Open Finance del banco de origen; la app solo depende de
 /// esta interfaz.
 abstract interface class MoneyMover {
+  /// Manda la orden. Con el mismo [requestId] el banco la ejecuta una sola
+  /// vez, aunque se mande de nuevo.
+  ///
+  /// Lanza [MoveNotSent] si no alcanzó a salir. Cualquier otro error es que se
+  /// perdió la respuesta: no se sabe si la plata se movió.
   Future<MoveResult> move({
     required Account from,
     required Account to,
     required int amount,
+    String? requestId,
   });
 }
 
@@ -33,7 +41,8 @@ final moneyMoverProvider = Provider<MoneyMover>(
 /// Simulación con las reglas del producto:
 /// - Nequi y Daviplata confirman al instante.
 /// - Los bancos tradicionales quedan "en proceso" (llega hoy).
-/// - Montos terminados en 13 se rechazan (para probar el estado de error).
+/// - Montos terminados en 13 se rechazan, en 14 pierden la respuesta después
+///   de mover y en 15 no alcanzan a salir (para probar cada resultado).
 class MockMoneyMover implements MoneyMover {
   MockMoneyMover({
     required this.accounts,
@@ -51,13 +60,19 @@ class MockMoneyMover implements MoneyMover {
 
   static const _instant = {'nequi', 'daviplata'};
 
+  /// Lo ya ejecutado, por `requestId`: repetir la orden devuelve lo mismo.
+  final Map<String, MoveResult> _executed = {};
+
   @override
   Future<MoveResult> move({
     required Account from,
     required Account to,
     required int amount,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency * 2);
+    if (_executed[requestId] case final done?) return done;
+    if (amount % 100 == 15) throw const MoveNotSent();
     final when = now();
     final reference = 'QL${when.millisecondsSinceEpoch % 100000000}';
 
@@ -90,10 +105,13 @@ class MockMoneyMover implements MoneyMover {
       ),
     );
 
-    return MoveResult(
+    final result = MoveResult(
       status: _instant.contains(from.id) ? MoveStatus.done : MoveStatus.pending,
       reference: reference,
       when: when,
     );
+    if (requestId != null) _executed[requestId] = result;
+    if (amount % 100 == 14) throw TimeoutException('Sin respuesta del banco');
+    return result;
   }
 }

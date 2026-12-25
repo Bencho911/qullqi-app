@@ -135,27 +135,30 @@ class StatementImporter {
   /// Reglas de categoría de la persona: mandan sobre la categoría supuesta.
   final List<CategoryRule> rules;
 
-  Future<int> import(Account account, List<StatementLine> lines) async {
-    for (final l in lines) {
-      final transfer = looksLikeTransfer(l);
-      await transactions.add(
-        Transaction(
-          id: ledger.newId('x'),
-          title: l.description,
-          amount: l.amount.abs(),
-          kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
-          accountId: account.id,
-          categoryId:
-              ruleFor(l.description, rules)?.categoryId ?? guessCategory(l),
-          ownership: account.ownership,
-          date: l.date,
-          needsReview: transfer,
-          source: TransactionSource.imported,
-        ),
-      );
-    }
+  /// Los guarda todos de una vez. [onProgress] dice cuántos van.
+  Future<int> import(
+    Account account,
+    List<StatementLine> lines, {
+    void Function(int done)? onProgress,
+  }) async {
+    await transactions.addAll([
+      for (final l in lines) _toTransaction(account, l),
+    ], onProgress: onProgress);
     return lines.length;
   }
+
+  Transaction _toTransaction(Account account, StatementLine l) => Transaction(
+    id: ledger.newId('x'),
+    title: l.description,
+    amount: l.amount.abs(),
+    kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
+    accountId: account.id,
+    categoryId: ruleFor(l.description, rules)?.categoryId ?? guessCategory(l),
+    ownership: account.ownership,
+    date: l.date,
+    needsReview: looksLikeTransfer(l),
+    source: TransactionSource.imported,
+  );
 }
 
 final statementImporterProvider = Provider<StatementImporter>(

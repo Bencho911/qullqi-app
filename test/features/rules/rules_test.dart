@@ -431,12 +431,12 @@ void main() {
 
     testWidgets('el detalle avisa cuando el cobro es raro', (tester) async {
       await openRoute(tester, Routes.transaction('t20'));
-      expect(find.text('Posible cobro duplicado'), findsOneWidget);
+      expect(find.text('Puede estar cobrado dos veces'), findsOneWidget);
     });
 
     testWidgets('un cobro normal no muestra aviso', (tester) async {
       await openRoute(tester, Routes.transaction('t4'));
-      expect(find.text('Posible cobro duplicado'), findsNothing);
+      expect(find.text('Puede estar cobrado dos veces'), findsNothing);
       expect(find.text('Más alto de lo normal'), findsNothing);
     });
   });

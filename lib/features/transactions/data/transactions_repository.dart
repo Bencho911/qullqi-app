@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,6 +21,13 @@ abstract interface class TransactionsRepository {
 
   /// Agrega un movimiento nuevo (manual o de un traslado).
   Future<void> add(Transaction transaction);
+
+  /// Agrega muchos de una vez (un extracto). Entran todos o ninguno, así
+  /// reintentar no los repite. [onProgress] dice cuántos van.
+  Future<void> addAll(
+    List<Transaction> transactions, {
+    void Function(int done)? onProgress,
+  });
 }
 
 final transactionsRepositoryProvider = Provider<TransactionsRepository>((ref) {
@@ -77,6 +85,25 @@ class MockTransactionsRepository implements TransactionsRepository {
   Future<void> add(Transaction transaction) async {
     await Future<void>.delayed(latency ~/ 2);
     _items = [transaction, ..._items]..sort((a, b) => b.date.compareTo(a.date));
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  /// Cuántos viajan en cada envío al servidor.
+  static const int _batch = 50;
+
+  @override
+  Future<void> addAll(
+    List<Transaction> transactions, {
+    void Function(int done)? onProgress,
+  }) async {
+    for (var sent = 0; sent < transactions.length; sent += _batch) {
+      await Future<void>.delayed(latency ~/ 2);
+      onProgress?.call(math.min(sent + _batch, transactions.length));
+    }
+    // Un solo cambio al final: la app se recalcula una vez, no una por
+    // renglón.
+    _items = [...transactions, ..._items]
+      ..sort((a, b) => b.date.compareTo(a.date));
     _changes.add(List.unmodifiable(_items));
   }
 

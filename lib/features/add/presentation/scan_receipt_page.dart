@@ -1,44 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/data/latency.dart';
-import 'package:inti/core/legacy/legacy.dart';
-import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/features/add/presentation/add_transaction_page.dart';
+import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/add/data/receipt_reader.dart';
+import 'package:inti/features/add/presentation/widgets/receipt_sketch.dart';
+import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
-/// Lee una factura y abre "Registrar gasto" con lo leído para revisarlo.
-///
-/// La lectura es una interfaz: hoy devuelve una factura de ejemplo; la
-/// versión con cámara (`image_picker` + reconocimiento de texto) la
-/// reemplaza sin tocar esta pantalla.
-abstract interface class ReceiptReader {
-  Future<AddPrefill> read();
-}
+enum _Stage { ready, reading, denied, unreadable, failed }
 
-final receiptReaderProvider = Provider<ReceiptReader>(
-  (ref) => _SampleReceiptReader(ref.watch(mockLatencyProvider)),
-);
-
-class _SampleReceiptReader implements ReceiptReader {
-  _SampleReceiptReader(this.latency);
-
-  final Duration latency;
-
-  @override
-  Future<AddPrefill> read() async {
-    await Future<void>.delayed(latency * 2);
-    return const AddPrefill(
-      amount: 85400,
-      title: 'Éxito Calle 80',
-      categoryId: 'mercado',
-      note: 'NIT 890.900.608-9',
-    );
-  }
-}
-
+/// Escanear una factura. Primero dice qué va a leer y para qué quiere la
+/// cámara; lo leído se revisa y se corrige en "Registrar gasto" antes de
+/// guardarlo.
 class ScanReceiptPage extends ConsumerStatefulWidget {
   const ScanReceiptPage({super.key});
 
@@ -47,137 +24,144 @@ class ScanReceiptPage extends ConsumerStatefulWidget {
 }
 
 class _ScanReceiptPageState extends ConsumerState<ScanReceiptPage> {
-  bool _reading = false;
+  _Stage _stage = _Stage.ready;
 
-  Future<void> _capture() async {
-    setState(() => _reading = true);
+  Future<void> _scan() async {
+    if (_stage == _Stage.reading) return;
+    setState(() => _stage = _Stage.reading);
     try {
-      final prefill = await ref.read(receiptReaderProvider).read();
+      final read = await ref.read(receiptReaderProvider).read();
       if (!mounted) return;
-      showQToast(context, 'Revisa lo que leímos antes de guardar');
-      context.pushReplacement(Routes.addExpense, extra: prefill);
+      if (read == null) {
+        setState(() => _stage = _Stage.ready);
+        return;
+      }
+      Haptics.commit();
+      context.pushReplacement(Routes.addExpense, extra: read);
+    } on ReceiptException catch (e) {
+      _stop(switch (e.problem) {
+        ReceiptProblem.cameraDenied => _Stage.denied,
+        ReceiptProblem.unreadable => _Stage.unreadable,
+      });
     } on Object {
-      if (!mounted) return;
-      setState(() => _reading = false);
-      showQToast(
-        context,
-        'No pudimos leer la factura. Prueba con más luz o regístrala a mano.',
-      );
+      _stop(_Stage.failed);
     }
   }
 
+  void _stop(_Stage stage) {
+    if (!mounted) return;
+    Haptics.failure();
+    setState(() => _stage = stage);
+  }
+
+  void _byHand() => context.pushReplacement(Routes.addExpense);
+
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Scaffold(
-      appBar: AppBar(
-        leading: const CloseButton(),
-        title: const Text('Escanear factura'),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.xs,
-            AppSpace.gutter,
-            AppSpace.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Pon la factura dentro del marco. Leemos el valor, el '
-                'comercio y el NIT por ti.',
-                style: AppTypography.body.copyWith(color: c.inkMuted),
-              ),
-              const SizedBox(height: AppSpace.md),
-              Expanded(
-                child: Semantics(
-                  label: 'Visor de la cámara',
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: c.hero,
-                      borderRadius: LegacyRadius.cardAll,
-                    ),
-                    padding: const EdgeInsets.all(AppSpace.xl),
-                    child: CustomPaint(
-                      painter: _FramePainter(c.heroAccent),
-                      child: Center(
-                        child: _reading
-                            ? Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircularProgressIndicator(
-                                    color: c.heroAccent,
-                                  ),
-                                  const SizedBox(height: AppSpace.md),
-                                  Text(
-                                    'Leyendo la factura…',
-                                    style: AppTypography.body.copyWith(
-                                      color: c.onHero,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Icon(
-                                Icons.receipt_long_rounded,
-                                size: LegacySize.avatarLg,
-                                color: c.onHeroMuted,
-                              ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpace.md),
-              // El progreso se ve en el visor; el botón solo se desactiva.
-              QButton(
-                label: 'Tomar foto',
-                icon: Icons.photo_camera_outlined,
-                onPressed: _reading ? null : _capture,
-              ),
-              const SizedBox(height: AppSpace.xs),
-              QButton.secondary(
-                label: 'Registrar a mano',
-                onPressed: _reading
-                    ? null
-                    : () => context.pushReplacement(Routes.addExpense),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) =>
+      StepSwitcher(step: _stage, child: _step());
+
+  Widget _step() => switch (_stage) {
+    _Stage.ready => AppPage(
+      title: 'Escanear factura',
+      subtitle:
+          'Leemos el comercio, el NIT y el valor. Tú los revisas antes de '
+          'guardar.',
+      modal: true,
+      footer: ActionBar(
+        primary: AppButton(
+          label: 'Abrir la cámara',
+          icon: AppIcons.camera,
+          onPressed: _scan,
+        ),
+        secondary: AppButton.text(
+          label: 'Registrar a mano',
+          expand: true,
+          onPressed: _byHand,
         ),
       ),
-    );
-  }
+      children: const [
+        ReceiptSketch(),
+        SizedBox(height: AppSpace.lg),
+        TrustNote(
+          'Usamos la cámara solo para leer la factura. La foto no se guarda.',
+          icon: AppIcons.camera,
+        ),
+      ],
+    ),
+    _Stage.reading => const AppPage(
+      title: 'Escanear factura',
+      showTitle: false,
+      modal: true,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: AppSpace.xxl * 2),
+          child: BusyView(
+            title: 'Leyendo la factura',
+            message: 'Toma unos segundos.',
+          ),
+        ),
+      ],
+    ),
+    _Stage.denied => _Problem(
+      mood: StateMood.nothing,
+      title: 'Inti no puede usar la cámara',
+      message:
+          'Para escanear, permítela en los ajustes del teléfono, en los '
+          'permisos de Inti. Si prefieres, anota la factura a mano.',
+      primary: AppButton(label: 'Registrar a mano', onPressed: _byHand),
+      secondary: AppButton.text(
+        label: 'Ya la permití',
+        expand: true,
+        onPressed: _scan,
+      ),
+    ),
+    _Stage.unreadable || _Stage.failed => _Problem(
+      mood: StateMood.error,
+      title: 'No pudimos leer la factura',
+      message: _stage == _Stage.failed
+          ? 'Algo falló de nuestro lado. Prueba otra vez o anótala a mano.'
+          : 'Ponla estirada y completa dentro del marco, con buena luz.',
+      primary: AppButton(
+        label: 'Tomar otra foto',
+        icon: AppIcons.camera,
+        onPressed: _scan,
+      ),
+      secondary: AppButton.text(
+        label: 'Registrar a mano',
+        expand: true,
+        onPressed: _byHand,
+      ),
+    ),
+  };
 }
 
-/// Esquinas del marco donde va la factura.
-class _FramePainter extends CustomPainter {
-  _FramePainter(this.color);
+/// No se pudo, y qué hacer ahora.
+class _Problem extends StatelessWidget {
+  const _Problem({
+    required this.mood,
+    required this.title,
+    required this.message,
+    required this.primary,
+    required this.secondary,
+  });
 
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const len = 28.0;
-    final p = Paint()
-      ..color = color
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    final r = Offset.zero & size;
-    for (final (corner, dx, dy) in [
-      (r.topLeft, 1.0, 1.0),
-      (r.topRight, -1.0, 1.0),
-      (r.bottomLeft, 1.0, -1.0),
-      (r.bottomRight, -1.0, -1.0),
-    ]) {
-      canvas
-        ..drawLine(corner, corner + Offset(len * dx, 0), p)
-        ..drawLine(corner, corner + Offset(0, len * dy), p);
-    }
-  }
+  final StateMood mood;
+  final String title;
+  final String message;
+  final Widget primary;
+  final Widget secondary;
 
   @override
-  bool shouldRepaint(_FramePainter old) => old.color != color;
+  Widget build(BuildContext context) => AppPage.sky(
+    title: 'Escanear factura',
+    modal: true,
+    header: const SizedBox.shrink(),
+    footer: ActionBar(primary: primary, secondary: secondary),
+    children: [
+      Semantics(
+        liveRegion: true,
+        child: StateView(mood: mood, title: title, message: message),
+      ),
+    ],
+  );
 }

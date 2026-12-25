@@ -16,6 +16,7 @@ import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 /// Extracto de Nequi como lo exporta el banco: unas líneas de datos antes
@@ -43,33 +44,89 @@ class FakePicker implements StatementPicker {
   Future<StatementFile?> pick() async => next;
 }
 
+/// Abre la importación con un archivo ya elegido y, si se da, la cuenta.
 Future<ProviderContainer> openImport(
   WidgetTester tester,
   StatementFile? picked, {
+  String? account,
   ThemeMode mode = ThemeMode.light,
-  Size size = const Size(390, 1400),
+  Size size = phone,
   double textScale = 1,
+  TransactionsRepository? transactions,
 }) async {
   final container = await pumpApp(
     tester,
     mode: mode,
     size: size,
     textScale: textScale,
-    overrides: [statementPickerProvider.overrideWithValue(FakePicker(picked))],
+    overrides: [
+      statementPickerProvider.overrideWithValue(FakePicker(picked)),
+      if (transactions != null)
+        transactionsRepositoryProvider.overrideWithValue(transactions),
+    ],
   );
-  await tester.tap(find.byTooltip('Registrar o mover plata'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Importar extracto'));
+  unawaited(
+    container
+        .read(routerProvider)
+        .push<void>(
+          account == null
+              ? Routes.importStatement
+              : Routes.importStatementTo(account),
+        ),
+  );
   await tester.pumpAndSettle();
   return container;
 }
 
-Future<void> chooseNequi(WidgetTester tester) async {
-  await tester.tap(find.text('Elige una cuenta'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Nequi').last);
-  await tester.pumpAndSettle();
+/// Movimientos que la prueba hace fallar o esperar.
+class FakeTransactions extends MockTransactionsRepository {
+  FakeTransactions({this.loadFailures = 0, this.saveFailures = 0})
+    : super(now: () => testNow, latency: Duration.zero);
+
+  int loadFailures;
+  int saveFailures;
+
+  /// Mientras no se complete, guardar espera.
+  Completer<void>? gate;
+
+  @override
+  Stream<List<Transaction>> watch() {
+    if (loadFailures > 0) {
+      loadFailures--;
+      return Stream.error(Exception('sin respuesta'));
+    }
+    return super.watch();
+  }
+
+  @override
+  Future<void> addAll(
+    List<Transaction> transactions, {
+    void Function(int done)? onProgress,
+  }) async {
+    if (saveFailures > 0) {
+      saveFailures--;
+      throw Exception('sin respuesta');
+    }
+    if (gate != null) {
+      onProgress?.call(1);
+      await gate!.future;
+    }
+    await super.addAll(transactions, onProgress: onProgress);
+  }
 }
+
+/// Un extracto largo, como el de un año.
+final String fourHundred = [
+  'Fecha;Descripción;Valor',
+  for (var i = 0; i < 400; i++)
+    '${'${i % 28 + 1}'.padLeft(2, '0')}/0${i % 9 + 1}/2026;Compra $i;-${1000 + i}',
+].join('\n');
+
+int importedIn(ProviderContainer c) => c
+    .read(transactionsProvider)
+    .requireValue
+    .where((t) => t.source == TransactionSource.imported)
+    .length;
 
 Account nequiOf(ProviderContainer c) =>
     c.read(accountsProvider).requireValue.firstWhere((a) => a.id == 'nequi');
@@ -214,35 +271,147 @@ void main() {
     testWidgets('elige la cuenta, revisa y trae solo lo nuevo', (tester) async {
       await openImport(tester, file('nequi_octubre.csv', nequiCsv));
       // Sin cuenta no sigue.
-      await tester.tap(find.text('Elegir archivo'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Elegir archivo');
       expect(
         find.text('Elige a qué cuenta pertenece el extracto.'),
         findsOneWidget,
       );
-      await chooseNequi(tester);
-      await tester.tap(find.text('Elegir archivo'));
-      await tester.pumpAndSettle();
+      await tapText(tester, '¿De qué cuenta es?');
+      await tapText(tester, 'Nequi');
+      await tapText(tester, 'Elegir archivo');
+      expect(find.text('Encontramos 4 movimientos'), findsWidgets);
       expect(
-        find.text('Encontramos 4 movimientos para Nequi.'),
+        find.textContaining('Uno ya estaba en Inti y viene sin marcar'),
         findsOneWidget,
       );
-      expect(find.text('Ya está en Inti'), findsOneWidget);
-      expect(find.text('Importar 3 movimientos'), findsOneWidget);
+      expect(find.text('Importar 3'), findsOneWidget);
       // Quitar uno.
-      await tester.tap(find.text('Uber Trip'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Importar 2 movimientos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Importamos 2 movimientos'), findsOneWidget);
-      expect(find.textContaining('Uno parece un traslado'), findsOneWidget);
-      await tester.tap(find.text('Ver movimientos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Abono Nomina'), findsOneWidget);
+      await tapText(tester, 'Uber Trip');
+      await tapText(tester, 'Importar 2');
+      // Cuántos entraron y cuántos no, y por qué.
+      expect(find.text('Entraron 2 movimientos'), findsOneWidget);
+      expect(find.text('Saltamos, ya estaban'), findsOneWidget);
+      expect(find.text('Saltamos, los quitaste'), findsOneWidget);
+      expect(find.text('Uno parece un traslado'), findsOneWidget);
+      await tapText(tester, 'Ver movimientos');
+      // Quedan a la vista solo los de esa cuenta.
+      expect(find.text('Filtros 1'), findsOneWidget);
+      await scrollIntoView(tester, find.text('Abono Nomina'));
       expect(find.text('Uber Trip'), findsNothing);
     });
 
-    testWidgets('lo importado no cambia el saldo y se puede borrar', (
+    testWidgets('un repetido dice con cuál, y se puede traer si es otro', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openImport(tester, file('nequi.csv', nequiCsv), account: 'nequi');
+      await tapText(tester, 'Elegir archivo');
+      expect(find.text('Ya lo tienes: Éxito Chapinero'), findsOneWidget);
+      final row = find.bySemanticsLabel(RegExp('^Compra en Exito Chapinero'));
+      expect(tester.getSemantics(row), isSemantics(isChecked: false));
+      await tapText(tester, 'Compra en Exito Chapinero');
+      expect(tester.getSemantics(row), isSemantics(isChecked: true));
+      expect(find.text('Importar 4'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('si no se sabe qué ya está, no deja importar', (tester) async {
+      final repo = FakeTransactions(loadFailures: 2);
+      await openImport(
+        tester,
+        file('nequi.csv', nequiCsv),
+        account: 'nequi',
+        transactions: repo,
+      );
+      await tapText(tester, 'Elegir archivo');
+      expect(
+        find.text('No pudimos ver qué movimientos ya tienes'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Importar 4'), findsNothing);
+      // Reintenta con el mismo archivo, y ahora sí sabe cuál está repetido.
+      await tapText(tester, 'Intentar de nuevo');
+      expect(find.text('Importar 3'), findsOneWidget);
+    });
+
+    testWidgets('400 renglones: solo los que se ven, y marcar uno no toca '
+        'los demás', (tester) async {
+      await openImport(
+        tester,
+        file('nequi.csv', fourHundred),
+        account: 'nequi',
+      );
+      await tapText(tester, 'Elegir archivo');
+      // El botón está a la vista sin bajar 400 renglones.
+      expect(find.text('Importar 400'), findsOneWidget);
+      expect(find.byType(Checkbox).evaluate().length, lessThan(30));
+      var rows = 0;
+      debugOnRebuildDirtyWidget = (e, _) {
+        if (e.widget is Checkbox) rows++;
+      };
+      try {
+        await tester.tap(find.byType(Checkbox).first, warnIfMissed: false);
+        await tester.pumpAndSettle();
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      expect(find.text('Importar 399'), findsOneWidget);
+      expect(rows, 1);
+    });
+
+    testWidgets('quitar todos y volver a marcar los nuevos', (tester) async {
+      await openImport(tester, file('nequi.csv', nequiCsv), account: 'nequi');
+      await tapText(tester, 'Elegir archivo');
+      await tapText(tester, 'Quitar todos');
+      expect(find.text('0 por traer'), findsOneWidget);
+      await tapText(tester, 'Importar');
+      expect(
+        find.text('Marca al menos un movimiento para importar.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Marcar los nuevos');
+      expect(find.text('Importar 3'), findsOneWidget);
+    });
+
+    testWidgets('dice cómo va y no deja salir a medias', (tester) async {
+      final repo = FakeTransactions()..gate = Completer<void>();
+      final container = await openImport(
+        tester,
+        file('nequi.csv', nequiCsv),
+        account: 'nequi',
+        transactions: repo,
+      );
+      await tapText(tester, 'Elegir archivo');
+      await tester.tap(find.text('Importar 3'));
+      await tester.pump();
+      expect(find.text('Importando 1 de 3…'), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pump();
+      expect(find.text('Importando 1 de 3…'), findsOneWidget);
+      repo.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Entraron 3 movimientos'), findsOneWidget);
+      expect(importedIn(container), 3);
+    });
+
+    testWidgets('si falla no queda ninguno, y repetir no los duplica', (
+      tester,
+    ) async {
+      final container = await openImport(
+        tester,
+        file('nequi.csv', nequiCsv),
+        account: 'nequi',
+        transactions: FakeTransactions(saveFailures: 1),
+      );
+      await tapText(tester, 'Elegir archivo');
+      await tapText(tester, 'Importar 3');
+      expect(find.textContaining('No quedó ninguno'), findsOneWidget);
+      expect(importedIn(container), 0);
+      await tapText(tester, 'Importar 3');
+      expect(importedIn(container), 3);
+    });
+
+    testWidgets('lo importado no cambia el saldo y se puede eliminar', (
       tester,
     ) async {
       final container = await pumpApp(tester);
@@ -265,38 +434,61 @@ void main() {
       expect(imported.canDelete, isTrue);
       expect(imported.categoryId, 'otros');
       expect(nequiOf(container).balance, before.balance);
+
+      unawaited(
+        container
+            .read(routerProvider)
+            .push<void>(Routes.transaction(imported.id)),
+      );
+      await tester.pumpAndSettle();
+      // Un extracto solo trae el día: no se inventa la hora.
+      expect(find.text('Jueves, 3 de septiembre'), findsOneWidget);
+      await tapText(tester, 'Eliminar movimiento');
+      expect(find.text('Eliminamos Ferretería'), findsOneWidget);
+      expect(importedIn(container), 0);
+      await tapText(tester, 'Deshacer');
+      expect(importedIn(container), 1);
+      expect(nequiOf(container).balance, before.balance);
     });
 
     testWidgets('un formato que no leemos se explica', (tester) async {
-      await openImport(tester, file('recibo.jpg', 'x'));
-      await chooseNequi(tester);
-      await tester.tap(find.text('Elegir archivo'));
-      await tester.pumpAndSettle();
+      await openImport(tester, file('recibo.jpg', 'x'), account: 'nequi');
+      await tapText(tester, 'Elegir archivo');
       expect(
         find.text('Ese archivo no es un extracto que podamos leer'),
         findsOneWidget,
       );
+      // Y antes de fallar, ya decía cuál sirve.
+      expect(find.text('Qué archivo sirve'), findsOneWidget);
     });
 
-    testWidgets('desde una cuenta manual llega con la cuenta elegida', (
-      tester,
-    ) async {
-      final container = await pumpApp(tester, size: const Size(390, 1400));
+    testWidgets('desde una cuenta llega con la cuenta elegida', (tester) async {
+      final container = await pumpApp(tester);
       final adding = container
           .read(accountsRepositoryProvider)
           .addManual(
-            name: 'Efectivo',
-            kind: AccountKind.cash,
+            name: 'Cooperativa',
+            kind: AccountKind.savings,
             balance: 200000,
             ownership: Ownership.personal,
           );
       await tester.pumpAndSettle();
-      final cash = await adding;
-      unawaited(container.read(routerProvider).push(Routes.account(cash.id)));
+      final account = await adding;
+      unawaited(
+        container
+            .read(routerProvider)
+            .push<void>(Routes.importStatementTo(account.id)),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Importar extracto'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Efectivo ·'), findsOneWidget);
+      expect(find.text('Cooperativa'), findsOneWidget);
+      expect(find.text('Elige una cuenta'), findsNothing);
+    });
+
+    testWidgets('al cerrar en la revisión pregunta', (tester) async {
+      await openImport(tester, file('nequi.csv', nequiCsv), account: 'nequi');
+      await tapText(tester, 'Elegir archivo');
+      await closeTask(tester);
+      expect(find.text('¿Dejar la importación?'), findsOneWidget);
     });
   });
 
@@ -304,15 +496,18 @@ void main() {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets('importar (${mode.name})', (tester) async {
         final handle = tester.ensureSemantics();
-        await openImport(tester, file('nequi.csv', nequiCsv), mode: mode);
-        await chooseNequi(tester);
+        await openImport(
+          tester,
+          file('nequi.csv', nequiCsv),
+          account: 'nequi',
+          mode: mode,
+        );
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/import_choose_${mode.name}.png'),
         );
         await expectAccessible(tester);
-        await tester.tap(find.text('Elegir archivo'));
-        await tester.pumpAndSettle();
+        await tapText(tester, 'Elegir archivo');
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/import_review_${mode.name}.png'),
@@ -322,16 +517,28 @@ void main() {
       });
     }
 
+    testWidgets('al terminar', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openImport(tester, file('nequi.csv', nequiCsv), account: 'nequi');
+      await tapText(tester, 'Elegir archivo');
+      await tapText(tester, 'Importar 3');
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/import_done.png'),
+      );
+      await expectAccessible(tester);
+      handle.dispose();
+    });
+
     testWidgets('importar con texto al 200 %', (tester) async {
       await openImport(
         tester,
         file('nequi.csv', nequiCsv),
+        account: 'nequi',
         textScale: 2,
-        size: const Size(390, 3000),
+        size: const Size(390, 1600),
       );
-      await chooseNequi(tester);
-      await tester.tap(find.text('Elegir archivo'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Elegir archivo');
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),

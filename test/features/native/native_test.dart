@@ -300,7 +300,7 @@ void main() {
             .push<void>('/atajo/${AppShortcuts.addExpense}'),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Registrar gasto'), findsWidgets);
+      expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
     });
 
     testWidgets('lo que dejó Siri se abre al arrancar y se borra', (

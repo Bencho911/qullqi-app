@@ -131,6 +131,13 @@ class Transaction {
 
   bool get canDelete => source != TransactionSource.synced;
 
+  /// Dice dónde fue. Lo anotado a mano sin comercio lleva el nombre de una
+  /// categoría, o solo "Gasto".
+  bool get hasMerchant =>
+      source != TransactionSource.manual ||
+      !(title.startsWith(kind.label) ||
+          Categories.all.any((c) => c.name == title));
+
   /// `note: ''` borra la nota.
   Transaction copyWith({
     TransactionKind? kind,

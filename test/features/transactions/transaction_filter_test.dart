@@ -48,10 +48,12 @@ void main() {
       expect(r, isNotEmpty);
     });
 
-    test('este mes no incluye septiembre; mes pasado sí', () {
+    test('este mes no incluye septiembre; al ir a septiembre sí', () {
       final thisMonth = run(const TransactionFilter());
       expect(thisMonth.any((t) => t.title == 'Arriendo septiembre'), isFalse);
-      final last = run(const TransactionFilter(range: DateRange.lastMonth));
+      final last = run(
+        const TransactionFilter().toMonth(DateTime(2026, 9, 14), now),
+      );
       expect(
         last.map((t) => t.title),
         unorderedEquals([
@@ -64,10 +66,29 @@ void main() {
       );
     });
 
-    test('mes pasado funciona en enero (diciembre del año anterior)', () {
+    test('el mes anterior a enero es diciembre del otro año', () {
       final jan = DateTime(2027, 1, 10);
-      expect(DateRange.lastMonth.contains(DateTime(2026, 12, 5), jan), isTrue);
-      expect(DateRange.lastMonth.contains(DateTime(2027, 1, 5), jan), isFalse);
+      final december = const TransactionFilter().toMonth(
+        monthStart(jan, -1),
+        jan,
+      );
+      expect(december.covers(DateTime(2026, 12, 5), jan), isTrue);
+      expect(december.covers(DateTime(2027, 1, 5), jan), isFalse);
+    });
+
+    test('el mes actual sigue siendo el actual cuando cambia', () {
+      final back = const TransactionFilter()
+          .toMonth(DateTime(2026, 9), now)
+          .toMonth(now, now);
+      expect(back.month, isNull);
+      // Con Inti abierta desde octubre, el 3 de noviembre se ve noviembre.
+      expect(back.covers(DateTime(2026, 11, 3), DateTime(2026, 11, 3)), isTrue);
+    });
+
+    test('los últimos 30 días cruzan de un mes a otro', () {
+      final r = run(const TransactionFilter(range: DateRange.last30));
+      expect(r.any((t) => t.title == 'Arriendo septiembre'), isTrue);
+      expect(r.any((t) => t.date.isBefore(DateTime(2026, 9, 24))), isFalse);
     });
 
     test('por cuenta y categoría a la vez', () {
@@ -97,14 +118,26 @@ void main() {
       );
       expect(const TransactionFilter(query: 'x').isDefault, isFalse);
     });
+
+    test('quitar los filtros no cambia de mes', () {
+      final f = TransactionFilter(
+        month: DateTime(2026, 9),
+        query: 'exito',
+        kind: TransactionKind.expense,
+        categoryIds: const {'mercado'},
+      ).cleared;
+      expect(f.isPartial, isFalse);
+      expect(f.monthOn(now), DateTime(2026, 9));
+    });
   });
 
-  test('los totales no cuentan traslados', () {
+  test('los totales apartan los traslados', () {
     final t = FlowTotals.of(run(const TransactionFilter()));
     final transfers = run(
       const TransactionFilter(kind: TransactionKind.transfer),
     );
     expect(transfers, isNotEmpty);
+    expect(t.moved, 420000);
     // Ingresos de octubre: 2.500.000 + 150.000 + 1.850.000 + 1.071.000.
     expect(t.income, 5571000);
     expect(
