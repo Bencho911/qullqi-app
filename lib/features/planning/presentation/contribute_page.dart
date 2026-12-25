@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/money/money.dart';
+import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/planning/presentation/goal_detail_page.dart';
+import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
+
+/// Separar plata para una meta. No mueve nada: solo lo anota.
+class ContributePage extends ConsumerStatefulWidget {
+  const ContributePage({required this.goalId, super.key});
+
+  final String goalId;
+
+  @override
+  ConsumerState<ContributePage> createState() => _ContributePageState();
+}
+
+class _ContributePageState extends ConsumerState<ContributePage>
+    with BusyAction<ContributePage> {
+  String _digits = '';
+  bool _tried = false;
+
+  /// La meta antes y después, si esto la completó.
+  (Goal, Goal)? _completed;
+
+  /// La meta como estaba al guardar: mientras la pantalla se va, "te faltan"
+  /// no cambia bajo lo que se acaba de escribir.
+  Goal? _sent;
+
+  int get _amount => AmountInput.value(_digits);
+
+  Future<void> _save(Goal g) async {
+    setState(() => _tried = true);
+    final amount = _amount;
+    if (amount <= 0) {
+      revealErrors(context);
+      return;
+    }
+    final now = ref.read(clockProvider)();
+    _sent = g;
+    final ok = await runBusy(
+      () => ref.read(plansRepositoryProvider).contribute(g.id, amount),
+      failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
+    );
+    if (!ok) _sent = null;
+    if (!ok || !mounted) return;
+    final after = g.withContribution(Contribution(amount: amount, date: now));
+    if (after.done && !g.done) {
+      setState(() => _completed = (g, after));
+      return;
+    }
+    showToast(context, 'Separaste ${Cop.format(amount)} para ${g.name}');
+    Navigator.of(context).pop();
+  }
+
+  void _use(int amount) {
+    Haptics.select();
+    setState(() => _digits = '$amount');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_completed case (final before, final after)) {
+      return GoalCelebration(before: before, after: after);
+    }
+    final goals = ref.watch(goalsProvider);
+    final goal =
+        _sent ?? goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
+    if (goal == null) {
+      return AppPage(
+        title: 'Separar plata',
+        modal: true,
+        showTitle: false,
+        children: [
+          switch (goals) {
+            AsyncValue(hasValue: true) => const GoalGone(),
+            AsyncError() => LoadError(
+              what: 'esta meta',
+              onRetry: () => ref.invalidate(goalsProvider),
+            ),
+            _ => Semantics(
+              label: 'Cargando la meta',
+              liveRegion: true,
+              child: const SkeletonRows(count: 2),
+            ),
+          },
+        ],
+      );
+    }
+
+    final needed = monthlyNeeded(goal, ref.watch(nowProvider));
+    // Es una referencia: si aún no carga, se puede separar igual.
+    final available = ref
+        .watch(homeDataProvider)
+        .value
+        ?.byOwnership[goal.ownership];
+    final tooMuch = available != null && available > 0 && _amount > available;
+    return DiscardGuard(
+      dirty: !busy && _amount > 0,
+      title: '¿Salir sin separar?',
+      message: 'No anotamos nada para ${goal.name}.',
+      confirmLabel: 'Salir sin separar',
+      child: KeypadPage(
+        title: 'Separar plata',
+        amount: AmountDisplay(
+          label: '¿Cuánto separas para ${goal.name}?',
+          digits: _digits,
+          error: _tried && _amount <= 0
+              ? 'Escribe cuánto vas a separar.'
+              : null,
+          warning: tooMuch
+              ? 'Es más de lo que tienes disponible para gastar: '
+                    '${Cop.format(available)}.'
+              : null,
+          note: _amount > 0 && _amount >= goal.missing
+              ? 'Con esto completas tu meta.'
+              : 'Te faltan ${Cop.format(goal.missing)} para completarla.',
+        ),
+        fields: [
+          if (!goal.done)
+            Padding(
+              padding: AppSpace.side,
+              child: Wrap(
+                spacing: AppSpace.xs,
+                children: [
+                  if (needed != null && needed < goal.missing)
+                    AppChip(
+                      label: 'Lo de este mes: ${Cop.format(needed)}',
+                      onTap: () => _use(needed),
+                    ),
+                  AppChip(
+                    label: 'Todo lo que falta',
+                    semanticLabel:
+                        'Todo lo que falta: ${Cop.spoken(goal.missing)}',
+                    onTap: () => _use(goal.missing),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: AppSpace.sm),
+          const TrustNote(
+            'La plata no se mueve: sigue en tu cuenta y en tu disponible para '
+            'gastar. Inti solo anota cuánto es para esta meta.',
+            icon: AppIcons.wallet,
+          ),
+          const SizedBox(height: AppSpace.sm),
+        ],
+        keypad: AmountKeypad(
+          digits: _digits,
+          onChanged: (d) => setState(() => _digits = d),
+        ),
+        action: AppButton(
+          label: _amount > 0
+              ? 'Separar ${Cop.format(_amount)}'
+              : 'Separar plata',
+          loading: busy,
+          loadingLabel: 'Anotando…',
+          onPressed: () => _save(goal),
+        ),
+      ),
+    );
+  }
+}
