@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
@@ -29,6 +30,7 @@ final List<ProviderBase<Object?>> noticeSources = [
   budgetsProvider,
   invoicesProvider,
   investmentsProvider,
+  billsProvider,
 ];
 
 /// Avisos vigentes, ya filtrados por lo que la persona eligió recibir.
@@ -39,47 +41,48 @@ final noticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
   final budgets = ref.watch(budgetsProvider);
   final invoices = ref.watch(invoicesProvider);
   final investments = ref.watch(investmentsProvider);
+  final bills = ref.watch(billsProvider);
   final taxDocument = ref.watch(taxDocumentProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
 
-  for (final v in [
-    accounts,
-    commitments,
-    transactions,
-    budgets,
-    invoices,
-    investments,
-  ]) {
-    if (v.hasError) return AsyncError(v.error!, v.stackTrace!);
-    if (!v.hasValue) return const AsyncLoading();
-  }
-  final txs = transactions.requireValue;
-  final business = BusinessMonth.of(invoices.requireValue, txs, now);
-  return AsyncData(
-    buildNotices(
-      now: now,
-      accounts: accounts.requireValue,
-      commitments: withBillCommitments(
-        withIvaCommitment(commitments.requireValue, business),
-        ref.watch(billsProvider).value ?? const <Bill>[],
-      ),
-      reconcile: ref.watch(reconcileSuggestionsProvider).value ?? const [],
-      transactions: txs,
-      budgets: budgets.requireValue,
-      invoices: invoices.requireValue,
-      investments: investments.requireValue,
-      recurring: detectRecurring(txs, now),
-      anomalies: detectAnomalies(txs, now),
-      obligations: taxDocument == null
-          ? const []
-          : buildTaxCalendar(
-              document: taxDocument,
-              now: now,
-              hasBusiness: ref.watch(currentUserProvider).hasBusiness,
-            ),
-      hasBusiness: ref.watch(currentUserProvider).hasBusiness,
-      enabled: ref.watch(noticePrefsProvider),
-    ),
+  return combineAsync(
+    [
+      accounts,
+      commitments,
+      transactions,
+      budgets,
+      invoices,
+      investments,
+      bills,
+    ],
+    () {
+      final txs = transactions.requireValue;
+      final business = BusinessMonth.of(invoices.requireValue, txs, now);
+      return buildNotices(
+        now: now,
+        accounts: accounts.requireValue,
+        commitments: withBillCommitments(
+          withIvaCommitment(commitments.requireValue, business),
+          bills.requireValue,
+        ),
+        reconcile: ref.watch(reconcileSuggestionsProvider).value ?? const [],
+        transactions: txs,
+        budgets: budgets.requireValue,
+        invoices: invoices.requireValue,
+        investments: investments.requireValue,
+        recurring: detectRecurring(txs, now),
+        anomalies: detectAnomalies(txs, now),
+        obligations: taxDocument == null
+            ? const []
+            : buildTaxCalendar(
+                document: taxDocument,
+                now: now,
+                hasBusiness: ref.watch(currentUserProvider).hasBusiness,
+              ),
+        hasBusiness: ref.watch(currentUserProvider).hasBusiness,
+        enabled: ref.watch(noticePrefsProvider),
+      );
+    },
   );
 });
 
@@ -106,7 +109,15 @@ class SeenNoticesNotifier extends Notifier<Set<String>> {
   }
 }
 
-/// Avisos que aún no se han visto: el número de la campana.
+/// Lo que hay que resolver en toda la plata: el número de la campana. Baja
+/// cuando se resuelve, no por haberlo mirado.
+final pendingNoticesCountProvider = Provider<int>(
+  (ref) => (ref.watch(noticesProvider).value ?? const <Notice>[])
+      .where((n) => n.actionable)
+      .length,
+);
+
+/// Novedades que aún no se han visto.
 final unreadNotificationsProvider = Provider<int>((ref) {
   final notices = ref.watch(noticesProvider).value ?? const <Notice>[];
   final seen = ref.watch(seenNoticesProvider);

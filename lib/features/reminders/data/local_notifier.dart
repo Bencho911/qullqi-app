@@ -69,8 +69,15 @@ final localNotifierProvider = Provider<LocalNotifier>(
 final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
   final prefs = ref.watch(pushPrefsProvider);
   if (!prefs.enabled) return const [];
-  if (ref.watch(sessionProvider).status != SessionStatus.unlocked) {
-    return const [];
+  // Sin sesión no queda nada programado. Bloqueada, todo sigue como estaba:
+  // justo cuando no se mira la app es cuando los avisos hacen falta.
+  switch (ref.watch(sessionProvider.select((s) => s.status))) {
+    case SessionStatus.signedOut:
+      return const [];
+    case SessionStatus.locked:
+      return null;
+    case SessionStatus.unlocked:
+      break;
   }
   final accounts = ref.watch(accountsProvider).value;
   final commitments = ref.watch(commitmentsProvider).value;
@@ -82,10 +89,11 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
       invoices == null) {
     return null;
   }
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
   final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
   final investments = ref.watch(investmentsProvider).value ?? const [];
-  final bills = ref.watch(billsProvider).value ?? const <Bill>[];
+  final bills = ref.watch(billsProvider).value;
+  if (bills == null) return null;
   final document = ref.watch(taxDocumentProvider);
   final business = BusinessMonth.of(invoices, transactions, now);
   final fixed = withBillCommitments(

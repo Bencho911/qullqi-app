@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart' show immutable;
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:flutter/widgets.dart' show IconData;
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/business/domain/business.dart';
@@ -22,10 +23,13 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 enum NoticeKind {
   payments(
     'Pagos próximos',
-    'Te avisamos 3 días antes de cada pago y tarjeta.',
+    '3 días antes de que venza un pago o una tarjeta, y el mismo día.',
   ),
   budgets('Presupuestos', 'Cuando llegas al 80 % de un tope o te pasas.'),
-  invoices('Cobros del negocio', 'Cuando una factura se vence sin pagar.'),
+  invoices(
+    'Facturas de clientes',
+    'Un día antes de que venza una factura, y cuando se vence sin pagar.',
+  ),
   bigMovements(
     'Movimientos grandes',
     r'Cada vez que entra o sale más de $1.000.000.',
@@ -39,11 +43,11 @@ enum NoticeKind {
     'Una semana antes de que venza un CDT.',
   ),
   recurring(
-    'Pagos recurrentes',
-    'Cuando una suscripción sube de precio o se cobra en 3 días.',
+    'Cobros que se repiten',
+    'Cuando una suscripción sube de precio o está por cobrarse.',
   ),
   anomalies(
-    'Cobros raros',
+    'Cobros para revisar',
     'Un cobro duplicado, más alto de lo normal o una comisión del banco.',
   ),
   obligations(
@@ -51,7 +55,7 @@ enum NoticeKind {
     'Una semana antes de cada fecha de tu calendario.',
   ),
   reconcile(
-    'Cobros por conciliar',
+    'Pagos por confirmar',
     'Cuando un depósito parece pagar una factura abierta.',
   );
 
@@ -59,6 +63,13 @@ enum NoticeKind {
 
   final String title;
   final String description;
+
+  /// Si también llega como notificación del teléfono. Los demás solo salen en
+  /// la campana (ver `buildReminders`).
+  bool get reachesPhone => switch (this) {
+    payments || invoices || investments || recurring || obligations => true,
+    budgets || bigMovements || transfers || anomalies || reconcile => false,
+  };
 }
 
 /// Días antes del vencimiento en que avisamos un pago.
@@ -96,6 +107,8 @@ class Notice {
     required this.icon,
     required this.tone,
     required this.route,
+    this.ownership,
+    this.actionLabel,
   });
 
   /// Estable mientras la causa sea la misma, para recordar si ya se vio.
@@ -110,7 +123,22 @@ class Notice {
 
   /// A dónde lleva tocarlo.
   final String route;
+
+  /// De qué parte de la plata habla; `null` si es de las dos.
+  final Ownership? ownership;
+
+  /// Qué hay que hacer ("Reconectar"). `null` si solo informa.
+  final String? actionLabel;
+
+  /// Pide resolver algo: cuenta en la campana y sale en el Inicio.
+  bool get actionable => actionLabel != null;
+
+  bool visibleIn(Scope scope) => ownership?.visibleIn(scope) ?? true;
 }
+
+/// "Tarjeta Visa" → "tarjeta Visa", para usarlo dentro de una frase.
+String lowerFirst(String s) =>
+    s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1)}';
 
 String _ymd(DateTime d) => '${d.year}-${d.month}-${d.day}';
 
@@ -140,11 +168,13 @@ List<Notice> buildNotices({
           kind: null,
           title: 'Reconecta ${a.shortName}',
           body:
-              'Venció el permiso con el banco y no vemos sus movimientos '
-              'nuevos.',
-          icon: Icons.link_off_rounded,
+              'Venció el permiso: el saldo es del '
+              '${Dates.dayMonth(a.lastSync)}.',
+          icon: AppIcons.disconnect,
           tone: NoticeTone.danger,
           route: Routes.reconnect(a.id),
+          ownership: a.ownership,
+          actionLabel: 'Reconectar',
         ),
     for (final i in investments)
       if (i.needsReconnect && visible(i.ownership))
@@ -153,9 +183,11 @@ List<Notice> buildNotices({
           kind: null,
           title: 'Reconecta ${i.place}',
           body: 'Venció el permiso y no vemos el valor de hoy de ${i.name}.',
-          icon: Icons.link_off_rounded,
+          icon: AppIcons.disconnect,
           tone: NoticeTone.danger,
           route: Routes.investment(i.id),
+          ownership: i.ownership,
+          actionLabel: 'Reconectar',
         ),
     if (enabled.contains(NoticeKind.investments))
       for (final i in investments)
@@ -169,10 +201,12 @@ List<Notice> buildNotices({
             title: 'Se acerca el vencimiento de ${i.name}',
             body:
                 '${Dates.dueLabel(i.maturity!, now)}. Decide si lo renuevas '
-                'o lo retiras en tu entidad.',
-            icon: Icons.hourglass_bottom_rounded,
+                'o lo retiras en ${i.place}.',
+            icon: AppIcons.pending,
             tone: NoticeTone.warning,
             route: Routes.investment(i.id),
+            ownership: i.ownership,
+            actionLabel: 'Decidir',
           ),
     if (enabled.contains(NoticeKind.recurring))
       for (final r in recurring)
@@ -186,9 +220,10 @@ List<Notice> buildNotices({
               body:
                   'Pasó de ${Cop.format(r.previousAmount!)} a '
                   '${Cop.format(r.amount)} al mes.',
-              icon: Icons.trending_up_rounded,
-              tone: NoticeTone.warning,
+              icon: AppIcons.investments,
+              tone: NoticeTone.info,
               route: Routes.recurring,
+              ownership: r.ownership,
             ),
           if (daysBetween(now, r.nextDate) >= 0 &&
               daysBetween(now, r.nextDate) <= recurringNoticeDays)
@@ -203,9 +238,10 @@ List<Notice> buildNotices({
                     final n => 'en $n días',
                   }}',
               body: '${Cop.format(r.amount)}, como cada mes.',
-              icon: Icons.autorenew_rounded,
+              icon: AppIcons.recurring,
               tone: NoticeTone.info,
               route: Routes.recurring,
+              ownership: r.ownership,
             ),
         ],
     if (enabled.contains(NoticeKind.anomalies))
@@ -233,14 +269,16 @@ List<Notice> buildNotices({
                     'cuota de tu banco.',
             },
             icon: switch (a.kind) {
-              AnomalyKind.duplicate => Icons.content_copy_rounded,
-              AnomalyKind.unusual => Icons.priority_high_rounded,
-              AnomalyKind.bankFee => Icons.account_balance_rounded,
+              AnomalyKind.duplicate => AppIcons.copy,
+              AnomalyKind.unusual => AppIcons.warning,
+              AnomalyKind.bankFee => AppIcons.bank,
             },
             tone: a.kind == AnomalyKind.bankFee
                 ? NoticeTone.info
                 : NoticeTone.warning,
             route: Routes.transaction(a.transaction.id),
+            ownership: a.transaction.ownership,
+            actionLabel: a.kind == AnomalyKind.duplicate ? 'Revisar' : null,
           ),
     if (enabled.contains(NoticeKind.obligations))
       for (final o in obligations)
@@ -251,9 +289,10 @@ List<Notice> buildNotices({
             kind: NoticeKind.obligations,
             title: '${o.title}: ${Dates.dueLabel(o.due, now).toLowerCase()}',
             body: '${o.detail}. Fecha de referencia: confírmala en la DIAN.',
-            icon: Icons.event_note_outlined,
+            icon: AppIcons.taxes,
             tone: NoticeTone.warning,
             route: Routes.taxes,
+            actionLabel: 'Ver fechas',
           ),
     if (enabled.contains(NoticeKind.reconcile) && hasBusiness)
       for (final s in reconcile)
@@ -264,23 +303,29 @@ List<Notice> buildNotices({
           body:
               '${s.deposit.title} por ${Cop.format(s.deposit.amount)} puede '
               'ser el pago de ${s.invoice.number}.',
-          icon: Icons.compare_arrows_rounded,
-          tone: NoticeTone.info,
+          icon: AppIcons.reconcile,
+          tone: NoticeTone.warning,
           route: Routes.reconcile,
+          ownership: Ownership.business,
+          actionLabel: 'Confirmar',
         ),
     if (enabled.contains(NoticeKind.invoices) && hasBusiness)
       for (final i in invoices)
-        if (i.statusAt(now) == InvoiceStatus.overdue)
+        // Si ya hay un depósito que parece pagarla, basta con confirmarlo.
+        if (i.statusAt(now) == InvoiceStatus.overdue &&
+            !reconcile.any((s) => s.invoice.id == i.id))
           Notice(
             id: 'invoice:${i.id}',
             kind: NoticeKind.invoices,
-            title: 'Cobro vencido: ${i.client}',
+            title: 'Factura vencida: ${i.client}',
             body:
                 '${i.number} por ${Cop.format(i.total)}. '
                 '${Dates.dueLabel(i.due, now)}.',
-            icon: Icons.receipt_long_outlined,
+            icon: AppIcons.invoice,
             tone: NoticeTone.danger,
             route: Routes.invoice(i.id),
+            ownership: Ownership.business,
+            actionLabel: 'Cobrar',
           ),
     if (enabled.contains(NoticeKind.payments))
       for (final p in upcomingPayments(
@@ -294,19 +339,21 @@ List<Notice> buildNotices({
             id: 'payment:${p.id}:${_ymd(p.due)}',
             kind: NoticeKind.payments,
             title: switch (p.kind) {
-              PaymentKind.card => 'Paga tu ${p.title}',
+              PaymentKind.card => 'Paga tu ${lowerFirst(p.title)}',
               PaymentKind.bill || PaymentKind.tax => p.title,
             },
             body: '${Dates.dueLabel(p.due, now)}: ${Cop.format(p.amount)}.',
-            icon: Icons.event_rounded,
+            icon: AppIcons.calendar,
             tone: daysBetween(now, p.due) < 0
                 ? NoticeTone.danger
                 : NoticeTone.warning,
             route: switch (p.kind) {
               PaymentKind.card => Routes.account(p.accountId!),
               PaymentKind.tax => Routes.iva,
-              PaymentKind.bill => Routes.home,
+              PaymentKind.bill => Routes.payments,
             },
+            ownership: p.ownership,
+            actionLabel: p.kind == PaymentKind.card ? 'Pagar' : 'Ver pago',
           ),
     if (enabled.contains(NoticeKind.budgets))
       for (final b in budgets)
@@ -324,10 +371,12 @@ List<Notice> buildNotices({
                   ? 'Vas ${Cop.format(-p.left)} por encima del tope del mes.'
                   : 'Te quedan ${Cop.format(p.left)} para el resto del mes.',
               icon: b.category.icon,
+              // Informa: ya pasó y no hay nada que "resolver".
               tone: p.status == BudgetStatus.over
-                  ? NoticeTone.danger
-                  : NoticeTone.warning,
+                  ? NoticeTone.warning
+                  : NoticeTone.info,
               route: Routes.budget(b.id),
+              ownership: b.ownership,
             ),
     if (enabled.contains(NoticeKind.transfers))
       if (transactions
@@ -341,9 +390,14 @@ List<Notice> buildNotices({
               ? 'Un movimiento parece un traslado'
               : '${review.length} movimientos parecen traslados',
           body: 'Revísalos para que no cuenten como gasto ni como ingreso.',
-          icon: Icons.compare_arrows_rounded,
-          tone: NoticeTone.info,
+          icon: AppIcons.transfer,
+          tone: NoticeTone.warning,
           route: Routes.reviewTransfers,
+          ownership: switch (review.map((t) => t.ownership).toSet().toList()) {
+            [final only] => only,
+            _ => null,
+          },
+          actionLabel: 'Revisar',
         ),
     if (enabled.contains(NoticeKind.bigMovements))
       for (final t in transactions)
@@ -359,15 +413,18 @@ List<Notice> buildNotices({
                 : 'Salieron ${Cop.format(t.amount)}',
             body: '${t.title}. ${Dates.relativeDay(t.date, now)}.',
             icon: t.kind == TransactionKind.income
-                ? Icons.south_west_rounded
-                : Icons.north_east_rounded,
+                ? AppIcons.income
+                : AppIcons.expense,
             tone: NoticeTone.info,
             route: Routes.transaction(t.id),
+            ownership: t.ownership,
           ),
   ];
-  // Lo urgente primero; dentro de cada tono se respeta el orden de arriba.
+  // Primero lo que hay que resolver; luego por urgencia y, dentro de cada
+  // tono, el orden de arriba.
   final order = {for (final (i, n) in notices.indexed) n.id: i};
   return notices..sort((a, b) {
+    if (a.actionable != b.actionable) return a.actionable ? -1 : 1;
     final byTone = b.tone.index.compareTo(a.tone.index);
     return byTone != 0 ? byTone : order[a.id]!.compareTo(order[b.id]!);
   });

@@ -126,10 +126,16 @@ List<Reminder> buildReminders({
     for (final p in payments) {
       if (p.ownership == Ownership.business && !hasBusiness) continue;
       final due = dateOnly(p.due);
-      final title = p.kind == PaymentKind.card ? 'Paga tu ${p.title}' : p.title;
-      final route = p.kind == PaymentKind.card && p.accountId != null
-          ? Routes.account(p.accountId!)
-          : Routes.home;
+      final title = p.kind == PaymentKind.card
+          ? 'Paga tu ${lowerFirst(p.title)}'
+          : p.title;
+      final route = switch (p.kind) {
+        PaymentKind.card when p.accountId != null => Routes.account(
+          p.accountId!,
+        ),
+        PaymentKind.tax => Routes.iva,
+        _ => Routes.payments,
+      };
       final body = p.minimum == null
           ? Cop.format(p.amount)
           : '${Cop.format(p.amount)} · mínimo ${Cop.format(p.minimum!)}';
@@ -164,7 +170,7 @@ List<Reminder> buildReminders({
         key: 'factura:${i.id}',
         kind: NoticeKind.invoices,
         when: _at(due.subtract(const Duration(days: 1)), reminderHour),
-        title: 'Mañana vence el cobro de ${i.client}',
+        title: 'Mañana vence la factura de ${i.client}',
         subtitle: i.number,
         body: Cop.format(i.total),
         route: Routes.invoice(i.id),
@@ -185,7 +191,7 @@ List<Reminder> buildReminders({
         ),
         title: 'Se acerca el vencimiento de ${i.name}',
         subtitle: 'Vence el ${Dates.dayMonth(m)}',
-        body: 'Decide si lo renuevas o lo retiras en tu entidad.',
+        body: 'Decide si lo renuevas o lo retiras en ${i.place}.',
         route: Routes.investment(i.id),
       );
     }
