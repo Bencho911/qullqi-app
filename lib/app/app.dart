@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/lock_gate.dart';
 import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/shortcuts.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/motion_scope.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -28,6 +31,9 @@ class _IntiAppState extends ConsumerState<IntiApp> {
   late final AppLifecycleListener _lifecycle;
   DateTime? _hiddenAt;
 
+  /// Refresca la fecha de hoy al pasar la medianoche con la app abierta.
+  Timer? _midnight;
+
   /// Firma de lo último programado, para no reprogramar lo mismo.
   String? _lastPlan;
 
@@ -38,7 +44,10 @@ class _IntiAppState extends ConsumerState<IntiApp> {
     // se bloquea (protege la plata si alguien toma el teléfono).
     _lifecycle = AppLifecycleListener(
       onHide: () => _hiddenAt = DateTime.now(),
-      onResume: () => unawaited(_openPendingShortcut()),
+      onResume: () {
+        _refreshToday();
+        unawaited(_openPendingShortcut());
+      },
       onShow: () {
         final hidden = _hiddenAt;
         _hiddenAt = null;
@@ -68,21 +77,40 @@ class _IntiAppState extends ConsumerState<IntiApp> {
         unawaited(ref.read(localNotifierProvider).replaceAll(plan));
       }, fireImmediately: true);
 
+    _scheduleMidnight();
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootNative());
+  }
+
+  void _refreshToday() {
+    ref.read(nowProvider.notifier).refresh();
+    _scheduleMidnight();
+  }
+
+  void _scheduleMidnight() {
+    final now = DateTime.now();
+    _midnight?.cancel();
+    _midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1, 0, 0, 1).difference(now),
+      _refreshToday,
+    );
+  }
+
+  /// Abre algo pedido desde fuera de la app. Sin sesión no hay a dónde ir; si
+  /// está bloqueada, la pantalla queda lista debajo del bloqueo.
+  void _open(String? route) {
+    if (route == null || !mounted) return;
+    if (ref.read(sessionProvider).status == SessionStatus.signedOut) return;
+    openFromOutside(ref.read(routerProvider), route);
   }
 
   /// Prepara lo que depende del teléfono: notificaciones, atajos del ícono
   /// y atajos pendientes de Siri.
   Future<void> _bootNative() async {
-    final router = ref.read(routerProvider);
     try {
+      await ref.read(localNotifierProvider).init(onOpen: _open);
       await ref
-          .read(localNotifierProvider)
-          .init(onOpen: (route) => openFromOutside(router, route));
-      await ref.read(quickActionsProvider).init((id) {
-        final route = AppShortcuts.routeFor(id);
-        if (route != null) openFromOutside(router, route);
-      });
+          .read(quickActionsProvider)
+          .init((id) => _open(AppShortcuts.routeFor(id)));
     } on Object {
       // Sin soporte en esta plataforma: la app funciona igual.
     }
@@ -100,14 +128,12 @@ class _IntiAppState extends ConsumerState<IntiApp> {
     final id = prefs.getString(pendingShortcutKey);
     if (id == null) return;
     await prefs.remove(pendingShortcutKey);
-    final route = AppShortcuts.routeFor(id);
-    if (route != null && mounted) {
-      openFromOutside(ref.read(routerProvider), route);
-    }
+    _open(AppShortcuts.routeFor(id));
   }
 
   @override
   void dispose() {
+    _midnight?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -124,6 +150,7 @@ class _IntiAppState extends ConsumerState<IntiApp> {
       supportedLocales: const [Locale('es', 'CO')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(routerProvider),
+      builder: (context, child) => MotionScope(child: LockGate(child: child!)),
     );
   }
 }

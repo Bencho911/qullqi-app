@@ -37,7 +37,8 @@ abstract final class AppShortcuts {
     moveMoney => Routes.moveMoney,
     scanReceipt => Routes.scanReceipt,
     importStatement => Routes.importStatement,
-    available || payments => Routes.home,
+    available => Routes.home,
+    payments => Routes.payments,
     notices => Routes.notifications,
     _ => null,
   };
@@ -46,22 +47,17 @@ abstract final class AppShortcuts {
   static String linkFor(String id) => 'inti:///atajo/$id';
 }
 
-/// Pestañas: se abren con `go`; lo demás se apila sobre el Inicio para que
-/// al cerrar vuelva a algo.
-const Set<String> _tabs = {
-  Routes.home,
-  Routes.transactions,
-  Routes.planning,
-  Routes.accounts,
-};
-
-/// Abre [route] de forma segura desde fuera de la pantalla actual (una
-/// notificación, un atajo, un widget).
+/// Abre [route] desde fuera de la pantalla actual (una notificación, un atajo,
+/// un widget).
+///
+/// Las pestañas se abren; lo demás se apila encima, sin borrar lo que la
+/// persona tenía a medias: al cerrarlo vuelve a donde estaba.
 void openFromOutside(GoRouter router, String route) {
-  if (_tabs.contains(route)) {
+  if (Routes.isTab(route)) {
     router.go(route);
     return;
   }
-  router.go(Routes.home);
+  // Ya es la que se está viendo.
+  if (router.state.uri.toString() == route) return;
   unawaited(router.push<void>(route));
 }

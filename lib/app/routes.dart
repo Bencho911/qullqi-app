@@ -6,6 +6,17 @@ abstract final class Routes {
   static const planning = '/planes';
   static const accounts = '/cuentas';
 
+  static const Set<String> tabs = {home, transactions, planning, accounts};
+
+  /// Si [route] es una pestaña (aunque traiga parámetros): se abre con `go`;
+  /// lo demás se apila encima.
+  static bool isTab(String route) => tabs.contains(Uri.parse(route).path);
+
+  /// Los pagos que vienen, en Planes.
+  static const payments = '$planning?seccion=pagos';
+  static const budgets = '$planning?seccion=presupuestos';
+  static const goals = '$planning?seccion=metas';
+
   // Acceso (sin sesión).
   static const welcome = '/bienvenida';
   static const signUp = '/registro';
@@ -14,7 +25,6 @@ abstract final class Routes {
   static const createPin = '/registro/pin';
   static const signIn = '/ingresar';
   static const resetPassword = '/recuperar';
-  static const lock = '/desbloquear';
 
   /// Rutas que se ven sin sesión.
   static const Set<String> public = {
@@ -149,6 +159,10 @@ abstract final class Routes {
   /// Detalle de una cuenta o tarjeta (encima de las pestañas).
   static const accountPattern = '/cuenta/:id';
   static String account(String id) => '/cuenta/$id';
+
+  /// Los movimientos de una sola cuenta, sin tocar los filtros de la pestaña.
+  static const accountTransactionsPattern = '/cuenta/:id/movimientos';
+  static String accountTransactions(String id) => '/cuenta/$id/movimientos';
 
   /// Reconectar una cuenta cuyo permiso venció.
   static String reconnect(String accountId) =>

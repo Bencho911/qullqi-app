@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_colors.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/theme/theme_mode.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
-/// Galería del sistema de diseño (Hito 0). Herramienta interna: muestra cada
-/// componente con datos de ejemplo en claro y oscuro.
+/// Galería del sistema de diseño: cada componente con datos de ejemplo, en el
+/// tema que esté puesto. Herramienta interna (solo en desarrollo); las reglas
+/// están en `docs/SISTEMA_DE_DISENO.md`.
 class GalleryPage extends ConsumerStatefulWidget {
   const GalleryPage({super.key});
 
@@ -18,350 +22,303 @@ class GalleryPage extends ConsumerStatefulWidget {
 }
 
 class _GalleryPageState extends ConsumerState<GalleryPage> {
-  Scope _scope = Scope.all;
-  String _digits = '85400';
+  String _kind = 'todos';
+  int _segment = 0;
+  Set<String> _friends = {'ana'};
   bool _switch = true;
-  bool _loading = false;
-  String _account = 'bancolombia';
-  int _chip = 0;
-
-  int get _available => switch (_scope) {
-    Scope.all => 3240000,
-    Scope.personal => 1910000,
-    Scope.business => 1330000,
-  };
+  bool _busy = false;
+  String _digits = '85400';
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final mode = ref.watch(themeModeProvider);
-    final dark =
-        mode == ThemeMode.dark ||
-        (mode == ThemeMode.system &&
-            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const IntiLockup(),
-        actions: [
-          IconButton(
-            tooltip: dark ? 'Usar tema claro' : 'Usar tema oscuro',
-            icon: Icon(
-              dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-            ),
-            onPressed: () => ref
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AppPage.sky(
+      title: 'Sistema de diseño',
+      actions: [
+        CircleButton(
+          icon: dark ? AppIcons.light : AppIcons.dark,
+          tooltip: dark ? 'Usar tema de día' : 'Usar tema de noche',
+          onTap: () => unawaited(
+            ref
                 .read(themeModeProvider.notifier)
                 .select(dark ? ThemeMode.light : ThemeMode.dark),
           ),
-          const SizedBox(width: AppSpace.xs),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.gutter,
-          AppSpace.xs,
-          AppSpace.gutter,
-          AppSpace.xxl,
         ),
+      ],
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Sistema de diseño', style: context.text.headlineSmall),
-          const SizedBox(height: AppSpace.xxs),
-          Text(
-            'Calma verde · componentes de Inti',
-            style: AppTypography.body.copyWith(color: c.inkMuted),
-          ),
-          const _Gap(),
-          const SectionHeader('Vista'),
-          const SizedBox(height: AppSpace.xs),
-          ScopeSwitcher(
-            value: _scope,
-            onChanged: (s) => setState(() => _scope = s),
-          ),
-          const SizedBox(height: AppSpace.md),
-          HeroBalance(
+          Figure(
             label: 'Disponible para gastar',
-            value: _available,
-            caption: 'Ya descontamos lo que pagas en los próximos 30 días',
-            onInfo: () => showQSheet<void>(
-              context,
-              title: 'Cómo calculamos tu disponible',
-              builder: (context) => Text(
-                'Es lo que tienes en tus cuentas menos lo que ya debes pagar '
-                'pronto: tarjetas, arriendo e impuestos.',
-                style: AppTypography.body.copyWith(
-                  color: context.colors.inkMuted,
-                ),
-              ),
-            ),
-            shares: _scope == Scope.all
-                ? [
-                    BalanceShare('Personal', 1910000, c.heroAccent),
-                    const BalanceShare('Negocio', 1330000, Color(0xFF86C3DE)),
-                  ]
-                : const [],
-          ),
-          const _Gap(),
-          const SectionHeader('Botones'),
-          const SizedBox(height: AppSpace.xs),
-          QButton(
-            label: 'Mover plata',
-            icon: Icons.swap_horiz_rounded,
-            loading: _loading,
-            loadingLabel: 'Moviendo tu plata',
-            onPressed: () async {
-              setState(() => _loading = true);
-              await Future<void>.delayed(const Duration(milliseconds: 1400));
-              if (!context.mounted) return;
-              setState(() => _loading = false);
-              showQToast(context, r'Listo: moviste $300.000 a Nequi');
-            },
-          ),
-          const SizedBox(height: AppSpace.xs),
-          QButton.secondary(label: 'Registrar gasto', onPressed: () {}),
-          const SizedBox(height: AppSpace.xs),
-          const QButton(label: 'Guardar (deshabilitado)', onPressed: null),
-          const SizedBox(height: AppSpace.xs),
-          Row(
-            children: [
-              QButton.text(label: 'Ver todo', onPressed: () {}),
-              const Spacer(),
-              QButton.text(
-                label: 'Eliminar',
-                icon: Icons.delete_outline_rounded,
-                onPressed: () => confirmDestructive(
-                  context,
-                  title: '¿Eliminar este movimiento?',
-                  message:
-                      'Se quita de tu historial y el saldo de Nequi vuelve a '
-                      'como estaba. No se puede deshacer.',
-                  confirmLabel: 'Eliminar Éxito Chapinero',
-                ),
-              ),
-            ],
-          ),
-          const _Gap(),
-          const SectionHeader('Campos'),
-          const SizedBox(height: AppSpace.xs),
-          const TextField(
-            decoration: InputDecoration(
-              labelText: 'Comercio o persona',
-              hintText: 'Ej. Éxito Calle 80',
-            ),
-          ),
-          const SizedBox(height: AppSpace.sm),
-          const TextField(
-            decoration: InputDecoration(
-              labelText: 'Correo electrónico',
-              errorText: 'Revisa el correo: falta algo como @correo.com.',
-            ),
-          ),
-          const _Gap(),
-          const SectionHeader('Filtros, interruptor y etiquetas'),
-          const SizedBox(height: AppSpace.xs),
-          Wrap(
-            spacing: AppSpace.xs,
-            runSpacing: AppSpace.xs,
-            children: [
-              for (final (i, l) in [
-                'Todos',
-                'Gastos',
-                'Ingresos',
-                'Traslados',
-              ].indexed)
-                ChoiceChip(
-                  label: Text(l),
-                  selected: _chip == i,
-                  onSelected: (_) => setState(() => _chip = i),
-                ),
-            ],
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Avisarme antes de cada pago'),
-            subtitle: const Text('Te escribimos 3 días antes'),
-            value: _switch,
-            onChanged: (v) => setState(() => _switch = v),
-          ),
-          const Wrap(
-            spacing: AppSpace.xs,
-            runSpacing: AppSpace.xs,
-            children: [
-              StatusPill('Personal'),
-              StatusPill('Negocio', tone: PillTone.business),
-              StatusPill('Por revisar', tone: PillTone.transfer),
-              StatusPill('Vence en 3 días', tone: PillTone.warning),
-              StatusPill('Vencida', tone: PillTone.danger),
-              StatusPill(
-                'Al día',
-                tone: PillTone.primary,
-                icon: Icons.check_rounded,
-              ),
-            ],
-          ),
-          const _Gap(),
-          SectionHeader(
-            'Cuentas',
-            action: 'Ver todas',
-            onAction: () {},
-            actionSemantics: 'Ver todas tus cuentas',
-          ),
-          const SizedBox(height: AppSpace.xs),
-          AccountTile(
-            initials: 'BC',
-            name: 'Bancolombia',
-            detail: 'Ahorros •• 4521',
-            balance: 1200000,
-            syncLabel: 'Actualizada hace 5 min',
-            ownership: _scope == Scope.all
-                ? const StatusPill('Personal')
-                : null,
-            onTap: () {},
-          ),
-          const SizedBox(height: AppSpace.xs),
-          AccountTile(
-            initials: 'DV',
-            name: 'Davivienda',
-            detail: 'Corriente •• 7710',
-            balance: 2300000,
-            sync: SyncState.reconnect,
-            syncLabel: 'Reconecta para ver el saldo de hoy',
-            ownership: _scope == Scope.all
-                ? const StatusPill('Negocio', tone: PillTone.business)
-                : null,
-            onTap: () {},
-          ),
-          const _Gap(),
-          const SectionHeader('Movimientos'),
-          TransactionRow(
-            icon: Icons.shopping_basket_rounded,
-            title: 'Éxito Chapinero',
-            subtitle: 'Mercado · Nequi · 14:32',
-            amount: 85400,
-            kind: FlowKind.expense,
-            onTap: () {},
-          ),
-          TransactionRow(
-            icon: Icons.payments_rounded,
-            title: 'Anticipo proyecto UX',
-            subtitle: 'Honorarios · Davivienda · 11:15',
-            amount: 2500000,
-            kind: FlowKind.income,
-            pill: const StatusPill('Negocio', tone: PillTone.business),
-            onTap: () {},
-          ),
-          TransactionRow(
-            icon: Icons.swap_horiz_rounded,
-            title: 'Bancolombia → Nequi',
-            subtitle: 'Traslado entre tus cuentas · 09:14',
-            amount: 300000,
-            kind: FlowKind.transfer,
-            pill: const StatusPill('Por revisar', tone: PillTone.transfer),
-            onTap: () {},
-          ),
-          const _Gap(),
-          const SectionHeader('Progreso'),
-          const SizedBox(height: AppSpace.sm),
-          const QProgressBar(value: 0.54, semanticLabel: 'Transporte'),
-          const SizedBox(height: AppSpace.sm),
-          const QProgressBar(
-            value: 0.82,
-            tone: ProgressTone.warning,
-            semanticLabel: 'Mercado',
-          ),
-          const SizedBox(height: AppSpace.sm),
-          const QProgressBar(
-            value: 1.1,
-            tone: ProgressTone.danger,
-            semanticLabel: 'Salidas',
-          ),
-          const SizedBox(height: AppSpace.md),
-          Row(
-            children: [
-              QProgressRing(
-                value: 0.62,
-                semanticLabel: 'Fondo de emergencia',
-                child: Text(
-                  '62 %',
-                  style: AppTypography.label.copyWith(color: c.ink),
-                ),
-              ),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            value: 3208672,
+            caption: r'Después de pagar $9.041.328 de aquí al 23 de noviembre.',
+            onInfo: () => unawaited(
+              showAppSheet<void>(
+                context,
+                title: 'Una hoja',
+                builder: (context) => FactList(
                   children: [
-                    Text('Fondo de emergencia', style: context.text.titleSmall),
-                    MoneyText(
-                      3720000,
-                      style: AppTypography.body.copyWith(color: c.inkMuted),
-                    ),
+                    FactRow.money('En tus cuentas', 12250000),
+                    FactRow.money('Disponible', 3208672, emphasis: true),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-          const _Gap(),
-          const SectionHeader('Monto'),
-          const SizedBox(height: AppSpace.sm),
-          AmountDisplay(digits: _digits, label: '¿Cuánto fue?'),
-          const SizedBox(height: AppSpace.sm),
-          AmountKeypad(
-            digits: _digits,
-            onChanged: (d) => setState(() => _digits = d),
-          ),
-          const _Gap(),
-          const SectionHeader('Hojas'),
-          const SizedBox(height: AppSpace.xs),
-          QButton.secondary(
-            label: 'Elegir cuenta',
-            icon: Icons.account_balance_wallet_outlined,
-            onPressed: () async {
-              final picked = await pickFromSheet<String>(
-                context,
-                title: 'Desde qué cuenta',
-                selected: _account,
-                options: const [
-                  PickOption(
-                    value: 'bancolombia',
-                    title: 'Bancolombia',
-                    subtitle: 'Ahorros •• 4521',
-                    trailing: r'$1.200.000',
-                    leading: InitialsAvatar('BC'),
-                  ),
-                  PickOption(
-                    value: 'nequi',
-                    title: 'Nequi',
-                    subtitle: 'Billetera •• 8901',
-                    trailing: r'$850.000',
-                    leading: InitialsAvatar('NQ'),
-                  ),
-                ],
-              );
-              if (picked != null) setState(() => _account = picked);
-            },
-          ),
-          const _Gap(),
-          const SectionHeader('Estados'),
-          const EmptyState(
-            icon: Icons.receipt_long_rounded,
-            title: 'Aún no hay movimientos',
-            message:
-                'Conecta un banco o registra tu primer gasto y lo verás aquí.',
-            actionLabel: 'Conectar un banco',
-            secondaryLabel: 'Registrar un gasto',
-          ),
-          const SkeletonBlock(height: 64, radius: AppRadius.card),
-          const SizedBox(height: AppSpace.xs),
-          const SkeletonBlock(width: 180),
+          const SizedBox(height: AppSpace.lg),
+          const Landscape(),
         ],
       ),
+      children: [
+        Section(
+          title: 'Botones',
+          children: [
+            Padding(
+              padding: AppSpace.side,
+              child: Column(
+                spacing: AppSpace.sm,
+                children: [
+                  AppButton(
+                    label: 'Guardar gasto',
+                    loading: _busy,
+                    loadingLabel: 'Guardando…',
+                    onPressed: () async {
+                      setState(() => _busy = true);
+                      await Future<void>.delayed(const Duration(seconds: 1));
+                      if (!context.mounted) return;
+                      setState(() => _busy = false);
+                      showToast(
+                        context,
+                        'Gasto guardado',
+                        actionLabel: 'Deshacer',
+                        onAction: () {},
+                      );
+                    },
+                  ),
+                  AppButton.secondary(
+                    label: 'Conectar un banco',
+                    icon: AppIcons.connect,
+                    onPressed: () {},
+                  ),
+                  const AppButton(label: 'Deshabilitado', onPressed: null),
+                  AppButton.danger(label: 'Eliminar meta', onPressed: () {}),
+                  AppButton.text(label: 'Ahora no', onPressed: () {}),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Elegir',
+          children: [
+            ChoiceChips<String>(
+              options: const [
+                Choice('todos', 'Todos'),
+                Choice('gastos', 'Gastos', icon: AppIcons.expense),
+                Choice('ingresos', 'Ingresos', icon: AppIcons.income),
+              ],
+              selected: _kind,
+              onSelected: (v) => setState(() => _kind = v),
+            ),
+            const SizedBox(height: AppSpace.sm),
+            Padding(
+              padding: AppSpace.side,
+              child: Segmented<int>(
+                options: const [
+                  Choice(0, 'Pagos'),
+                  Choice(1, 'Presupuestos'),
+                  Choice(2, 'Metas'),
+                ],
+                selected: _segment,
+                onSelected: (v) => setState(() => _segment = v),
+              ),
+            ),
+            const SizedBox(height: AppSpace.sm),
+            MultiChips<String>(
+              options: const [
+                Choice('ana', 'Ana'),
+                Choice('beto', 'Beto'),
+                Choice('caro', 'Caro'),
+              ],
+              selected: _friends,
+              onChanged: (v) => setState(() => _friends = v),
+            ),
+            SwitchTile(
+              title: 'Avisarme antes de cada pago',
+              subtitle: '3 días antes y el mismo día',
+              value: _switch,
+              onChanged: (v) => setState(() => _switch = v),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Filas y etiquetas',
+          count: 3,
+          action: 'Ver todo',
+          onAction: () {},
+          children: [
+            RowGroup(
+              children: [
+                RowTile(
+                  leading: LeadingIcon(
+                    AppIcons.groceries,
+                    tint: c.hue(Hue.green),
+                  ),
+                  title: 'Éxito Chapinero',
+                  subtitle: 'Nequi, hoy 14:32',
+                  value: const MoneyText(-85400),
+                  onTap: () {},
+                ),
+                RowTile(
+                  leading: LeadingIcon(AppIcons.fees, tint: c.hue(Hue.green)),
+                  title: 'Anticipo proyecto UX',
+                  subtitle: 'Davivienda, ayer 11:15',
+                  tags: const [Tag('Negocio', tone: TagTone.business)],
+                  value: MoneyText(2500000, signed: true, color: c.income),
+                  onTap: () {},
+                ),
+                RowTile(
+                  leading: LeadingIcon(
+                    AppIcons.disconnect,
+                    tint: Tint(c.dangerInk, c.dangerSoft),
+                  ),
+                  title: 'Reconecta Davivienda',
+                  subtitle: 'Venció el permiso: el saldo es del 17 de octubre.',
+                  onTap: () {},
+                ),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Wrap(
+                spacing: AppSpace.xs,
+                runSpacing: AppSpace.xs,
+                children: [
+                  Tag('Por revisar', tone: TagTone.transfer),
+                  Tag('Vence en 3 días', tone: TagTone.warning),
+                  Tag('Vencida', tone: TagTone.danger),
+                  Tag('Pagada', tone: TagTone.success),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Avisos',
+          children: [
+            InlineNotice(
+              tone: MessageTone.warning,
+              title: 'A este ritmo te quedas corto',
+              message: r'Te faltarían $2.021.050 antes de que termine octubre.',
+              actionLabel: 'Ver presupuestos',
+              onAction: () {},
+            ),
+          ],
+        ),
+        const Section(
+          title: 'Barras',
+          children: [
+            Padding(
+              padding: AppSpace.side,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: AppSpace.md,
+                children: [
+                  PaceMeter(
+                    value: 0.85,
+                    today: 0.77,
+                    tone: MeterTone.warning,
+                    semanticLabel: 'Vas en el 85 % de Mercado',
+                  ),
+                  PaceMeter(
+                    value: 1.2,
+                    today: 0.77,
+                    limitAt: 0.83,
+                    tone: MeterTone.danger,
+                    semanticLabel: 'Te pasaste en Suscripciones',
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: AppSpace.xs),
+            TodayLegend('Hoy: va el 77 % del mes'),
+          ],
+        ),
+        const Section(
+          title: 'Campos',
+          children: [
+            AppField(label: '¿Dónde fue?', hint: 'Éxito Calle 80'),
+            SizedBox(height: AppSpace.md),
+            AppField(label: 'Correo', error: 'Le falta algo como @correo.com.'),
+            SizedBox(height: AppSpace.md),
+            SearchField(hint: 'Buscar en tus movimientos', onChanged: _ignore),
+          ],
+        ),
+        Section(
+          title: 'Montos',
+          children: [
+            ColoredBox(
+              color: c.sky,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpace.md),
+                child: AmountDisplay(
+                  label: '¿Cuánto gastaste?',
+                  digits: _digits,
+                  note: r'En Nequi tienes $540.000.',
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpace.sm),
+            BanknoteBar(
+              onAdd: (v) => setState(
+                () => _digits = '${(int.tryParse(_digits) ?? 0) + v}',
+              ),
+            ),
+            AmountKeypad(
+              digits: _digits,
+              onChanged: (d) => setState(() => _digits = d),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Estados',
+          children: [
+            StateView(
+              title: 'Empieza con una cuenta',
+              message: 'Conecta tu banco y verás cuánto puedes gastar.',
+              actionLabel: 'Conectar un banco',
+              onAction: () {},
+            ),
+            const SizedBox(height: AppSpace.lg),
+            const SkeletonRows(count: 2),
+          ],
+        ),
+        Section(
+          title: 'Letra',
+          children: [
+            Padding(
+              padding: AppSpace.side,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpace.xs,
+                children: [
+                  for (final (name, style) in [
+                    ('Título', AppTypography.title),
+                    ('Encabezado', AppTypography.heading),
+                    ('Destacado', AppTypography.strong),
+                    ('Cuerpo', AppTypography.body),
+                    ('Apoyo', AppTypography.small),
+                  ])
+                    Text(name, style: style.copyWith(color: c.ink)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
 
-class _Gap extends StatelessWidget {
-  const _Gap();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox(height: AppSpace.xl);
-}
+void _ignore(String _) {}

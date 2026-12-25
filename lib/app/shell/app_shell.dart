@@ -1,38 +1,58 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/shell/add_sheet.dart';
 import 'package:inti/app/shell/bottom_bar.dart';
+import 'package:inti/core/net/connection.dart';
+import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 
 const _destinations = [
   BarDestination(
     label: 'Inicio',
-    icon: Icons.home_outlined,
-    selectedIcon: Icons.home_rounded,
+    icon: AppIcons.home,
+    selectedIcon: AppIcons.homeActive,
   ),
   BarDestination(
     label: 'Movimientos',
-    icon: Icons.receipt_long_outlined,
-    selectedIcon: Icons.receipt_long_rounded,
+    icon: AppIcons.transactions,
+    selectedIcon: AppIcons.transactionsActive,
   ),
   BarDestination(
     label: 'Planes',
-    icon: Icons.pie_chart_outline_rounded,
-    selectedIcon: Icons.pie_chart_rounded,
+    icon: AppIcons.planning,
+    selectedIcon: AppIcons.planningActive,
   ),
   BarDestination(
     label: 'Cuentas',
-    icon: Icons.account_balance_wallet_outlined,
-    selectedIcon: Icons.account_balance_wallet_rounded,
+    icon: AppIcons.accounts,
+    selectedIcon: AppIcons.accountsActive,
   ),
 ];
 
+/// Cuenta las veces que se tocó la pestaña que ya estaba abierta: la página
+/// lo escucha para volver al inicio de su lista.
+final tabReselectedProvider = NotifierProvider<TabReselectedNotifier, int>(
+  TabReselectedNotifier.new,
+);
+
+class TabReselectedNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void ping() => state++;
+}
+
 /// Marco de las pestañas: contenido + barra inferior.
 ///
-/// - Tocar la pestaña activa vuelve a su pantalla inicial.
+/// - Cada pestaña conserva su lista y su historial, y se ve al instante: se
+///   cambia decenas de veces al día, cualquier fundido sería demora.
+/// - Tocar la pestaña activa sube al inicio de la lista.
 /// - En Android, "atrás" desde otra pestaña vuelve a Inicio antes de salir.
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({
     required this.navigationShell,
     required this.children,
@@ -42,84 +62,93 @@ class AppShell extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
   final List<Widget> children;
 
-  void _select(int index) {
-    navigationShell.goBranch(
-      index,
-      initialLocation: index == navigationShell.currentIndex,
-    );
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final index = navigationShell.currentIndex;
+
+    void select(int i) {
+      if (i == index) ref.read(tabReselectedProvider.notifier).ping();
+      navigationShell.goBranch(i, initialLocation: i == index);
+    }
+
     return PopScope(
       canPop: index == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _select(0);
+        if (!didPop) select(0);
       },
       child: Scaffold(
-        body: _FadeIndexedStack(index: index, children: children),
+        // En iOS la barra flota y el contenido pasa por debajo.
+        extendBody: context.isApple,
+        body: Column(
+          children: [
+            Expanded(
+              child: IndexedStack(
+                index: index,
+                sizing: StackFit.expand,
+                children: [
+                  for (final (i, child) in children.indexed)
+                    // Las pestañas ocultas no reciben foco ni gastan batería.
+                    ExcludeFocus(
+                      excluding: i != index,
+                      child: TickerMode(enabled: i == index, child: child),
+                    ),
+                ],
+              ),
+            ),
+            if (!ref.watch(onlineProvider)) const _OfflineNote(),
+          ],
+        ),
         bottomNavigationBar: AppBottomBar(
           destinations: _destinations,
           selectedIndex: index,
-          onSelect: _select,
-          onAdd: () => showAddSheet(context),
+          onSelect: select,
+          onAdd: () => showAddSheet(context, ref),
         ),
       ),
     );
   }
 }
 
-/// Mantiene vivas las pestañas (conservan scroll e historial) y funde la que
-/// entra en 200 ms. Sin animación si se reduce el movimiento.
-class _FadeIndexedStack extends StatefulWidget {
-  const _FadeIndexedStack({required this.index, required this.children});
-
-  final int index;
-  final List<Widget> children;
-
-  @override
-  State<_FadeIndexedStack> createState() => _FadeIndexedStackState();
-}
-
-class _FadeIndexedStackState extends State<_FadeIndexedStack>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: AppMotion.standard,
-    value: 1,
-  );
-
-  @override
-  void didUpdateWidget(_FadeIndexedStack old) {
-    super.didUpdateWidget(old);
-    if (old.index != widget.index) {
-      if (AppMotion.reduced(context)) {
-        _c.value = 1;
-      } else {
-        _c.forward(from: 0);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
+/// Franja discreta sobre la barra mientras no hay internet. No tapa nada: lo
+/// guardado sigue a la vista.
+class _OfflineNote extends StatelessWidget {
+  const _OfflineNote();
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _c, curve: AppMotion.standardCurve),
-      child: IndexedStack(
-        index: widget.index,
-        sizing: StackFit.expand,
-        children: [
-          for (final (i, child) in widget.children.indexed)
-            // Las pestañas ocultas no reciben foco ni se leen.
-            ExcludeFocus(excluding: i != widget.index, child: child),
-        ],
+    final c = context.colors;
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: ColoredBox(
+        color: c.ink,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.gutter,
+            AppSpace.xs,
+            AppSpace.gutter,
+            AppSpace.xs +
+                (context.isApple ? MediaQuery.paddingOf(context).bottom : 0),
+          ),
+          child: Row(
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  AppIcons.offline,
+                  size: AppSize.iconSm,
+                  color: c.page,
+                ),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Expanded(
+                child: Text(
+                  'Sin internet. Ves lo último que guardamos.',
+                  style: AppTypography.label.copyWith(color: c.page),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
