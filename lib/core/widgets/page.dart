@@ -245,6 +245,17 @@ class _AppPageState extends State<AppPage> {
 
     return Scaffold(
       backgroundColor: page,
+      // En su propio lugar y no dentro del contenido: así los avisos breves
+      // salen encima del botón. Si algo no se guardó, el aviso no puede tapar
+      // justo el botón con que se reintenta.
+      bottomNavigationBar: w.footer == null
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: w.footer,
+            ),
       body: Column(
         children: [
           Expanded(
@@ -276,7 +287,6 @@ class _AppPageState extends State<AppPage> {
               ],
             ),
           ),
-          ?w.footer,
         ],
       ),
     );
