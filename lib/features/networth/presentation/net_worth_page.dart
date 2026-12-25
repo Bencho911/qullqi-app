@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/legacy/legacy.dart';
-import 'package:inti/core/money/money.dart';
+import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
+import 'package:inti/features/accounts/presentation/widgets/accounts_sections.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
-import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/networth/data/net_worth_provider.dart';
+import 'package:inti/features/networth/domain/net_worth.dart';
 import 'package:inti/features/networth/domain/net_worth_history.dart';
-import 'package:inti/features/networth/presentation/widgets/net_worth_chart.dart';
+import 'package:inti/features/networth/presentation/widgets/net_worth_header.dart';
 
-/// "+$1.234.000 (+5,8 %)" con signo y porcentaje.
-String changePhrase(List<NetWorthPoint> points) {
-  final change = changeOf(points);
-  return '${Cop.format(change, signed: true)} '
-      '(${signedPercent(changeRatio(points))})';
-}
-
-/// Patrimonio: cuánto vales hoy, cómo has crecido y de qué está hecho.
+/// Patrimonio: cuánto vale lo tuyo, cómo ha cambiado y de qué está hecho.
 class NetWorthPage extends ConsumerStatefulWidget {
   const NetWorthPage({super.key});
 
@@ -36,127 +31,191 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
 
   @override
   Widget build(BuildContext context) {
-    final history = ref.watch(netWorthHistoryProvider);
+    final worth = ref.watch(netWorthProvider);
+    final history = ref.watch(netWorthHistoryProvider).value;
     final scope = ref.watch(scopeProvider);
-    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
-    final investments =
-        ref.watch(investmentsProvider).value ?? const <Investment>[];
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Patrimonio')),
-      body: switch (history) {
-        AsyncData(:final value) => Builder(
-          builder: (context) {
-            final all = value.forScope(scope);
-            final points = lastDays(all, _range.days);
-            final change = changeOf(points);
-            final mine = accounts.where((a) => a.ownership.visibleIn(scope));
-            final liquid = mine
-                .where((a) => !a.isCard)
-                .fold<int>(0, (s, a) => s + a.balance);
-            final debt = mine.fold<int>(0, (s, a) => s + a.debt);
-            final invested = investments
-                .where((i) => i.ownership.visibleIn(scope))
-                .fold<int>(0, (s, i) => s + i.value);
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.gutter,
-                AppSpace.xs,
-                AppSpace.gutter,
-                AppSpace.xxl,
-              ),
-              children: [
-                HeroBalance(
-                  label: 'Tu patrimonio vale',
-                  value: all.last.value,
-                  caption:
-                      'En ${_range.label.toLowerCase()}: '
-                      '${changePhrase(points)}',
-                ),
-                const SizedBox(height: AppSpace.lg),
-                Wrap(
-                  spacing: AppSpace.xs,
-                  runSpacing: AppSpace.xs,
-                  children: [
-                    for (final r in HistoryRange.values)
-                      ChoiceChip(
-                        label: Text(r.label),
-                        selected: _range == r,
-                        onSelected: (_) => setState(() => _range = r),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpace.md),
-                QCard(child: NetWorthChart(points: points)),
-                const SizedBox(height: AppSpace.xs),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    change >= 0
-                        ? 'Subió ${Cop.format(change)} en '
-                              '${_range.label.toLowerCase()}.'
-                        : 'Bajó ${Cop.format(-change)} en '
-                              '${_range.label.toLowerCase()}.',
-                    style: context.text.bodySmall,
-                  ),
-                ),
-                const SizedBox(height: AppSpace.xl),
-                const SectionHeader('De qué está hecho'),
-                const SizedBox(height: AppSpace.xs),
-                QCard(
-                  child: Column(
-                    children: [
-                      DetailLine('En tus cuentas', Cop.format(liquid)),
-                      DetailLine('En inversiones', Cop.format(invested)),
-                      DetailLine('Lo que debes en tarjetas', Cop.format(-debt)),
-                      const Divider(),
-                      DetailLine(
-                        'Tu patrimonio',
-                        Cop.format(liquid + invested - debt),
-                        emphasis: true,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpace.lg),
-                if (invested > 0)
-                  OptionRow(
-                    icon: Icons.trending_up_rounded,
-                    title: 'Tus inversiones',
-                    subtitle: 'Mira cuánto han crecido',
-                    onTap: () => context.push(Routes.investments),
-                  ),
-                if (debt > 0) ...[
-                  const SizedBox(height: AppSpace.xs),
-                  OptionRow(
-                    icon: Icons.credit_card_rounded,
-                    title: 'Plan para pagar tus tarjetas',
-                    subtitle: 'Cuánto tardas y cuánto te ahorras en intereses',
-                    emphasized: true,
-                    onTap: () => context.push(Routes.debtPlan),
-                  ),
-                ],
-                const SizedBox(height: AppSpace.md),
-                const TrustNote(
-                  'Es la suma de tus cuentas y tus inversiones menos lo que '
-                  'debes en tarjetas. Los días anteriores se arman con los '
-                  'saldos que guardamos.',
-                ),
-              ],
-            );
-          },
-        ),
-        AsyncError() => MessageBody(
-          child: EmptyState(
-            icon: Icons.cloud_off_rounded,
-            title: 'No pudimos cargar tu patrimonio',
-            message: 'Revisa tu conexión a internet e inténtalo de nuevo.',
-            actionLabel: 'Reintentar',
-            onAction: () => ref.invalidate(accountsProvider),
+    return AppPage.sky(
+      title: 'Patrimonio',
+      actions: const [ScopeAction()],
+      onRefresh: worth.hasValue ? () => refreshAccounts(context, ref) : null,
+      header: switch (worth) {
+        AsyncData(:final value) when value.incomplete || history == null =>
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpace.lg),
+            child: Figure(
+              key: ValueKey(scope),
+              label: 'Patrimonio incompleto',
+              value: value.total,
+              caption: 'Falta sumar tus inversiones: no las pudimos cargar.',
+            ),
           ),
+        AsyncData() => NetWorthHeader(
+          key: ValueKey(scope),
+          points: stepsOf(
+            lastDays(history!.forScope(scope), _range.days),
+            _range.steps,
+          ),
+          range: _range,
+          estimated: history.estimated,
         ),
-        _ => const PageSkeleton(label: 'Cargando tu patrimonio'),
+        AsyncError() => const SizedBox.shrink(),
+        _ => const _HeaderSkeleton(),
+      },
+      children: switch (worth) {
+        AsyncData(:final value) => [
+          if (!value.incomplete && history != null) ...[
+            const SizedBox(height: AppSpace.sm),
+            ChoiceChips<HistoryRange>(
+              label: 'Desde cuándo',
+              options: [
+                for (final r in HistoryRange.values) Choice(r, r.label),
+              ],
+              selected: _range,
+              onSelected: (r) => setState(() => _range = r),
+            ),
+            if (history.estimated)
+              const Padding(
+                padding: EdgeInsets.only(top: AppSpace.sm),
+                child: TrustNote(
+                  'Los días anteriores son un estimado: Inti todavía no '
+                  'guarda tu historia y la calcula con tus saldos de hoy.',
+                  icon: AppIcons.info,
+                ),
+              ),
+          ],
+          _Have(worth: value),
+          _Owe(debt: value.debt),
+        ],
+        AsyncError() => [
+          LoadError(
+            what: 'tu patrimonio',
+            onRetry: () => retryAll(ref, netWorthSources),
+          ),
+        ],
+        _ => [
+          Semantics(
+            label: 'Cargando tu patrimonio',
+            liveRegion: true,
+            child: const Padding(
+              padding: EdgeInsets.only(top: AppSpace.xl),
+              child: SkeletonRows(count: 3),
+            ),
+          ),
+        ],
       },
     );
   }
+}
+
+/// Lo que suma. Cada fila lleva a donde está esa plata.
+class _Have extends ConsumerWidget {
+  const _Have({required this.worth});
+
+  final NetWorth worth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scope = ref.watch(scopeProvider);
+    final invested = worth.invested;
+    return Section(
+      title: 'Lo que tienes',
+      trailing: GroupTotal(worth.have, key: ValueKey(('tienes', scope))),
+      children: [
+        RowGroup(
+          children: [
+            RowTile(
+              leading: const LeadingIcon(AppIcons.wallet),
+              title: 'En tus cuentas',
+              value: MoneyText(
+                worth.inAccounts,
+                key: ValueKey(('cuentas', scope)),
+              ),
+              onTap: () => context.go(Routes.accounts),
+            ),
+            if (invested != null)
+              RowTile(
+                leading: const LeadingIcon(AppIcons.investments),
+                title: 'En inversiones',
+                value: MoneyText(
+                  invested,
+                  key: ValueKey(('inversiones', scope)),
+                ),
+                onTap: () => context.push(Routes.investments),
+              ),
+          ],
+        ),
+        if (invested == null)
+          InlineNotice(
+            icon: AppIcons.offline,
+            title: 'No pudimos cargar tus inversiones',
+            message: 'Por eso tu patrimonio está incompleto.',
+            actionLabel: 'Reintentar',
+            onAction: () => ref.invalidate(investmentsProvider),
+          ),
+      ],
+    );
+  }
+}
+
+/// Lo que resta.
+class _Owe extends ConsumerWidget {
+  const _Owe({required this.debt});
+
+  final int debt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (debt == 0) {
+      return const Section(
+        title: 'Lo que debes',
+        children: [SectionNote('No debes nada en tarjetas.')],
+      );
+    }
+    return Section(
+      title: 'Lo que debes',
+      children: [
+        RowTile(
+          leading: const LeadingIcon(AppIcons.card),
+          title: 'En tarjetas',
+          subtitle: 'Mira cómo terminar antes',
+          value: MoneyText(
+            debt,
+            key: ValueKey(('debes', ref.watch(scopeProvider))),
+          ),
+          onTap: () => context.push(Routes.debtPlan),
+        ),
+      ],
+    );
+  }
+}
+
+/// Mientras carga: mismas medidas, sin cifras.
+class _HeaderSkeleton extends StatelessWidget {
+  const _HeaderSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: AppSpace.side,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(height: AppSpace.xs),
+            Skeleton(width: 96, height: 18, onSky: true),
+            SizedBox(height: AppSpace.sm),
+            Skeleton(width: 280, height: 44, onSky: true),
+            SizedBox(height: AppSpace.md),
+            Skeleton(width: 260, onSky: true),
+            SizedBox(height: AppSpace.xxl + AppSpace.xs),
+          ],
+        ),
+      ),
+      ColoredBox(
+        color: context.colors.skySoft,
+        child: const SizedBox(width: double.infinity, height: 160),
+      ),
+    ],
+  );
 }
