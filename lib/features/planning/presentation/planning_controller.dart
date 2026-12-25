@@ -62,7 +62,7 @@ final planningViewProvider = Provider<AsyncValue<PlanningView>>((ref) {
   final goals = ref.watch(goalsProvider);
   final txs = ref.watch(transactionsProvider);
   final scope = ref.watch(scopeProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
   for (final v in [budgets, goals, txs]) {
     if (v.hasError) return AsyncError(v.error!, v.stackTrace!);
   }

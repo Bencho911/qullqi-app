@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -66,7 +66,7 @@ class _AccountantPageState extends ConsumerState<AccountantPage> {
     final invoices = ref.watch(invoicesProvider).value ?? const [];
     final bills = ref.watch(billsProvider).value ?? const [];
     final txs = ref.watch(transactionsProvider).value ?? const [];
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final export = buildAccountantExport(
       invoices: invoices,
       bills: bills,

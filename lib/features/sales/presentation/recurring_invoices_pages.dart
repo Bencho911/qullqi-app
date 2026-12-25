@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -22,7 +22,7 @@ class RecurringInvoicesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final templates = ref.watch(invoiceTemplatesProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Facturas recurrentes')),
       body: switch (templates) {
@@ -217,10 +217,7 @@ class _TemplateTile extends StatelessWidget {
           titleLines: 2,
           details: [
             Text(t.concept, style: context.text.bodySmall),
-            Text(
-              when,
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
-            ),
+            Text(when, style: LegacyType.caption.copyWith(color: c.inkSubtle)),
             if (!t.active) ...[
               const SizedBox(height: AppSpace.xxs),
               const StatusPill('Pausada', tone: PillTone.warning),

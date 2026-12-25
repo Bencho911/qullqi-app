@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -125,7 +125,7 @@ class InvoicesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final invoices = ref.watch(invoicesProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Facturas por cobrar')),
       body: switch (invoices) {
@@ -185,7 +185,6 @@ class InvoicesPage extends ConsumerWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: MoneyText(
                   open.fold(0, (s, i) => s + i.total),
-                  currency: true,
                   style: AppTypography.display.copyWith(
                     color: context.colors.ink,
                   ),
@@ -299,7 +298,7 @@ class _InvoiceDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final status = i.statusAt(now);
     final reconcileHint =
         (ref.watch(reconcileSuggestionsProvider).value ??
@@ -415,7 +414,6 @@ class _InvoiceDetail extends ConsumerWidget {
             alignment: AlignmentDirectional.centerStart,
             child: MoneyText(
               i.total,
-              currency: true,
               style: AppTypography.display.copyWith(color: c.ink),
             ),
           ),
@@ -637,7 +635,7 @@ class IvaPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final invoices = ref.watch(invoicesProvider);
     final txs = ref.watch(transactionsProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('IVA estimado')),
       body: switch ((invoices, txs)) {
@@ -692,7 +690,6 @@ class IvaPage extends ConsumerWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: MoneyText(
                   iva.toPay,
-                  currency: true,
                   style: AppTypography.display.copyWith(color: c.ink),
                 ),
               ),

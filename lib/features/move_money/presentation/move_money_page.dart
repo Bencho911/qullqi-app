@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -292,11 +292,7 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
       ),
       children: [
         Text('Vas a mover', style: context.text.bodySmall),
-        MoneyText(
-          _amount,
-          currency: true,
-          style: AppTypography.display.copyWith(color: c.ink),
-        ),
+        MoneyText(_amount, style: AppTypography.display.copyWith(color: c.ink)),
         const SizedBox(height: AppSpace.lg),
         QCard(
           child: Column(
@@ -421,7 +417,7 @@ class _ResultView extends StatelessWidget {
                 Text('Comprobante', style: context.text.bodySmall),
                 SelectableText(
                   result.reference,
-                  style: AppTypography.subtitle.copyWith(
+                  style: LegacyType.subtitle.copyWith(
                     color: c.ink,
                     fontFeatures: AppTypography.tabular,
                   ),

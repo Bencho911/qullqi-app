@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -23,7 +23,9 @@ import 'package:inti/features/transactions/presentation/transaction_tile.dart';
 
 /// Planes: presupuestos del mes, metas de ahorro y reportes.
 class PlanningPage extends ConsumerWidget {
-  const PlanningPage({super.key});
+  const PlanningPage({super.key, this.section});
+
+  final String? section;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,6 +34,7 @@ class PlanningPage extends ConsumerWidget {
 
     return TabPage(
       title: 'Planes',
+      header: const SizedBox.shrink(),
       slivers: [
         GutterSliver(
           child: Padding(
@@ -96,11 +99,20 @@ class PlanningPage extends ConsumerWidget {
                 liveRegion: true,
                 child: const Column(
                   children: [
-                    SkeletonBlock(height: _heroHeight, radius: AppRadius.card),
+                    SkeletonBlock(
+                      height: _heroHeight,
+                      radius: LegacyRadius.card,
+                    ),
                     SizedBox(height: AppSpace.lg),
-                    SkeletonBlock(height: _cardHeight, radius: AppRadius.card),
+                    SkeletonBlock(
+                      height: _cardHeight,
+                      radius: LegacyRadius.card,
+                    ),
                     SizedBox(height: AppSpace.xs),
-                    SkeletonBlock(height: _cardHeight, radius: AppRadius.card),
+                    SkeletonBlock(
+                      height: _cardHeight,
+                      radius: LegacyRadius.card,
+                    ),
                   ],
                 ),
               ),

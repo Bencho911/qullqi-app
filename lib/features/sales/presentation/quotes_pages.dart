@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -37,7 +37,7 @@ class QuotesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quotes = ref.watch(quotesProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Cotizaciones')),
       body: switch (quotes) {
@@ -200,7 +200,7 @@ class _QuoteDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final status = q.statusAt(now);
     final repo = ref.read(quotesRepositoryProvider);
 
@@ -267,7 +267,6 @@ class _QuoteDetail extends ConsumerWidget {
             alignment: AlignmentDirectional.centerStart,
             child: MoneyText(
               q.total,
-              currency: true,
               style: AppTypography.display.copyWith(color: c.ink),
             ),
           ),

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
-
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -69,7 +68,7 @@ final transactionsViewProvider = Provider<AsyncValue<TransactionsView>>((ref) {
   final accounts = ref.watch(accountsProvider);
   final scope = ref.watch(scopeProvider);
   final filter = ref.watch(transactionFilterProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
 
   for (final v in [txs, accounts]) {
     if (v.hasError) return AsyncError(v.error!, v.stackTrace!);

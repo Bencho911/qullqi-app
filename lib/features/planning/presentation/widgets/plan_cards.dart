@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 
 ProgressTone toneOf(BudgetStatus s) => switch (s) {
@@ -87,7 +87,7 @@ class BudgetCard extends StatelessWidget {
             Text(
               budgetLine(p),
               style: p.status == BudgetStatus.ok
-                  ? AppTypography.caption.copyWith(color: lineColor)
+                  ? LegacyType.caption.copyWith(color: lineColor)
                   : AppTypography.label.copyWith(color: lineColor),
             ),
           ],
@@ -164,7 +164,7 @@ class GoalCard extends StatelessWidget {
                   const SizedBox(height: AppSpace.xxs),
                   Text(
                     goalLine(g, now),
-                    style: AppTypography.caption.copyWith(color: c.inkSubtle),
+                    style: LegacyType.caption.copyWith(color: c.inkSubtle),
                   ),
                 ],
               ),

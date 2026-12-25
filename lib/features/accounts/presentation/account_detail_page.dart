@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -71,7 +71,7 @@ class _Detail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final recent = (ref.watch(transactionsProvider).value ?? const [])
         .where((t) => t.accountId == a.id)
@@ -158,7 +158,7 @@ class _Detail extends ConsumerWidget {
       children: [
         Row(
           children: [
-            InitialsAvatar(a.initials, size: AppSize.avatarLg),
+            InitialsAvatar(a.initials, size: LegacySize.avatarLg),
             const SizedBox(width: AppSpace.md),
             Expanded(
               child: Column(
@@ -198,7 +198,6 @@ class _Detail extends ConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: MoneyText(
                   a.isCard ? a.debt : a.balance,
-                  currency: true,
                   style: AppTypography.display.copyWith(color: c.ink),
                 ),
               ),

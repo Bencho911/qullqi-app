@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -99,7 +99,7 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final goal = widget.goalId == null
         ? null
         : ref

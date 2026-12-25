@@ -1,11 +1,11 @@
-
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/security/identity.dart';
-import 'package:inti/core/security/pin_widgets.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';

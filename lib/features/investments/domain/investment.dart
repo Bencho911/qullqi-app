@@ -197,7 +197,7 @@ String signedPercent(double ratio) {
   final pct = ratio * 100;
   final text = Cop.percent(pct.abs(), decimals: 1);
   if (text.startsWith('0,0')) return text;
-  return pct < 0 ? '-$text' : '+$text';
+  return pct < 0 ? '−$text' : '+$text';
 }
 
 // ---------------------------------------------------------------------------

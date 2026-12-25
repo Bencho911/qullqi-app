@@ -223,7 +223,7 @@ final reconcileSuggestionsProvider =
       final invoices = ref.watch(invoicesProvider);
       final txs = ref.watch(transactionsProvider);
       final dismissed = ref.watch(dismissedReconcileProvider);
-      final now = ref.watch(clockProvider)();
+      final now = ref.watch(nowProvider);
       if (invoices.hasError) {
         return AsyncError(invoices.error!, invoices.stackTrace!);
       }

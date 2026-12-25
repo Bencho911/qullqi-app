@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 

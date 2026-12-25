@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -65,7 +65,7 @@ class AccountsPage extends ConsumerWidget {
     // Las inversiones suman al patrimonio; si aún cargan, no frenan la lista.
     final investments = ref.watch(investmentsProvider).value ?? const [];
     final scope = ref.watch(scopeProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
 
     Future<void> refresh() async {
       await ref.read(accountsRepositoryProvider).sync();
@@ -74,6 +74,7 @@ class AccountsPage extends ConsumerWidget {
 
     return TabPage(
       title: 'Cuentas',
+      header: const SizedBox.shrink(),
       onRefresh: accounts.hasValue ? refresh : null,
       slivers: switch (accounts) {
         AsyncData(:final value) => _content(
@@ -101,13 +102,13 @@ class AccountsPage extends ConsumerWidget {
               liveRegion: true,
               child: const Column(
                 children: [
-                  SkeletonBlock(height: _heroHeight, radius: AppRadius.card),
+                  SkeletonBlock(height: _heroHeight, radius: LegacyRadius.card),
                   SizedBox(height: AppSpace.lg),
-                  SkeletonBlock(height: AppSize.rowAmount),
+                  SkeletonBlock(height: LegacySize.rowAmount),
                   SizedBox(height: AppSpace.xs),
-                  SkeletonBlock(height: AppSize.rowAmount),
+                  SkeletonBlock(height: LegacySize.rowAmount),
                   SizedBox(height: AppSpace.xs),
-                  SkeletonBlock(height: AppSize.rowAmount),
+                  SkeletonBlock(height: LegacySize.rowAmount),
                 ],
               ),
             ),
@@ -326,7 +327,7 @@ class _HeroFact extends StatelessWidget {
         children: [
           Text(
             '$label ',
-            style: AppTypography.caption.copyWith(color: c.onHeroMuted),
+            style: LegacyType.caption.copyWith(color: c.onHeroMuted),
           ),
           MoneyText(
             value,

@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -38,7 +38,7 @@ class RecurringPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final recurring = ref.watch(recurringProvider);
     final scope = ref.watch(scopeProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Pagos recurrentes')),
       body: switch (recurring) {
@@ -206,7 +206,7 @@ class _RecurringTile extends StatelessWidget {
           details: [
             Text(
               'Cada mes · ${nextChargeLabel(r, now).toLowerCase()}',
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
+              style: LegacyType.caption.copyWith(color: c.inkSubtle),
             ),
             if (r.priceUp) ...[
               const SizedBox(height: AppSpace.xxs),
@@ -223,7 +223,7 @@ class _RecurringTile extends StatelessWidget {
           trailing: MoneyText(
             r.amount,
             animate: false,
-            style: AppTypography.subtitle.copyWith(
+            style: LegacyType.subtitle.copyWith(
               color: c.ink,
               fontWeight: FontWeight.w700,
             ),

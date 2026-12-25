@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -34,6 +34,7 @@ class TransactionsPage extends ConsumerWidget {
 
     return TabPage(
       title: 'Movimientos',
+      header: const SizedBox.shrink(),
       onRefresh: view.hasValue ? refresh : null,
       slivers: switch (view) {
         AsyncData(:final value) when value.isEmpty => [
@@ -190,7 +191,7 @@ class TransactionsPage extends ConsumerWidget {
             child: Text(
               v.shown == 1 ? '1 movimiento' : '${v.shown} movimientos',
               textAlign: TextAlign.center,
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
+              style: LegacyType.caption.copyWith(color: c.inkSubtle),
             ),
           ),
         ),
@@ -283,7 +284,7 @@ class _PeriodSummary extends StatelessWidget {
                 child: MoneyText(
                   value,
                   signed: signed,
-                  style: AppTypography.subtitle.copyWith(
+                  style: LegacyType.subtitle.copyWith(
                     color: color,
                     fontWeight: FontWeight.w700,
                   ),
@@ -352,12 +353,15 @@ class _ListSkeleton extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SkeletonBlock(height: AppSize.control),
+          const SkeletonBlock(height: LegacySize.control),
           const SizedBox(height: AppSpace.md),
-          const SkeletonBlock(height: _summaryHeight, radius: AppRadius.card),
+          const SkeletonBlock(
+            height: _summaryHeight,
+            radius: LegacyRadius.card,
+          ),
           const SizedBox(height: AppSpace.lg),
           for (var i = 0; i < 5; i++) ...[
-            const SkeletonBlock(height: AppSize.rowAmount),
+            const SkeletonBlock(height: LegacySize.rowAmount),
             const SizedBox(height: AppSpace.xs),
           ],
         ],

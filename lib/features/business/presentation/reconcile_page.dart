@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -110,7 +110,7 @@ class _SuggestionCardState extends ConsumerState<_SuggestionCard> {
   @override
   Widget build(BuildContext context) {
     final s = widget.suggestion;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return QCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

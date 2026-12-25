@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
@@ -12,7 +12,6 @@ import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/theme/theme_mode.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
@@ -129,7 +128,7 @@ class ProfilePage extends ConsumerWidget {
                 children: [
                   InitialsAvatar(
                     user.initials,
-                    size: AppSize.avatarLg,
+                    size: LegacySize.avatarLg,
                     background: c.primaryContainer,
                     foreground: c.onPrimaryContainer,
                   ),
@@ -306,7 +305,7 @@ class ProfilePage extends ConsumerWidget {
           Text(
             'Inti $appVersion · Hecho en Colombia',
             textAlign: TextAlign.center,
-            style: AppTypography.caption.copyWith(color: c.inkSubtle),
+            style: LegacyType.caption.copyWith(color: c.inkSubtle),
           ),
           if (kDebugMode) ...[
             const SizedBox(height: AppSpace.xl),

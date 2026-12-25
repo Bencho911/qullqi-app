@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -39,7 +39,7 @@ class MyDataPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final accounts = ref.watch(accountsProvider).value ?? const [];
     final txs = ref.watch(transactionsProvider).value ?? const [];
     final export = buildDataExport(

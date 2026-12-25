@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
@@ -155,7 +155,7 @@ class _Detail extends ConsumerWidget {
           children: [
             IconTile(
               icon: t.category.icon,
-              size: AppSize.avatarLg,
+              size: LegacySize.avatarLg,
               background: tileBg,
               foreground: tileFg,
             ),
@@ -191,7 +191,6 @@ class _Detail extends ConsumerWidget {
                 child: MoneyText(
                   t.kind == TransactionKind.transfer ? t.amount : signed,
                   signed: t.kind == TransactionKind.income,
-                  currency: true,
                   style: AppTypography.display.copyWith(color: amountColor),
                 ),
               ),

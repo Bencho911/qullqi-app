@@ -7,6 +7,6 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 /// Cobros que se repiten cada mes, detectados en tus movimientos.
 final recurringProvider = Provider<AsyncValue<List<RecurringCharge>>>((ref) {
   final txs = ref.watch(transactionsProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
   return txs.whenData((list) => detectRecurring(list, now));
 });

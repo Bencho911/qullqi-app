@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -86,11 +86,11 @@ class _WelcomePageState extends State<WelcomePage> {
                             height: _artSize,
                             decoration: BoxDecoration(
                               color: c.primaryContainer,
-                              borderRadius: AppRadius.cardAll,
+                              borderRadius: LegacyRadius.cardAll,
                             ),
                             child: Icon(
                               s.icon,
-                              size: AppSize.avatarLg,
+                              size: LegacySize.avatarLg,
                               color: c.onPrimaryContainer,
                             ),
                           ),

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -230,7 +230,7 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage> {
           Text(
             'Encontramos ${_candidates.length} movimientos para '
             '${account.shortName}.',
-            style: AppTypography.subtitle.copyWith(color: c.ink),
+            style: LegacyType.subtitle.copyWith(color: c.ink),
           ),
           const SizedBox(height: AppSpace.xxs),
           Text(
@@ -353,7 +353,7 @@ class _LineRow extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onChanged == null ? null : () => onChanged!(!selected),
-        borderRadius: AppRadius.controlAll,
+        borderRadius: LegacyRadius.controlAll,
         child: AmountRowLayout(
           leading: Checkbox(
             value: selected,
@@ -362,10 +362,7 @@ class _LineRow extends StatelessWidget {
           title: l.description,
           titleLines: 2,
           details: [
-            Text(
-              date,
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
-            ),
+            Text(date, style: LegacyType.caption.copyWith(color: c.inkSubtle)),
             if (candidate.duplicate)
               const Padding(
                 padding: EdgeInsets.only(top: AppSpace.xxs),

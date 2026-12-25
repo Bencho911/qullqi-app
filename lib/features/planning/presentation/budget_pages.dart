@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
@@ -116,7 +116,7 @@ class _Detail extends ConsumerWidget {
       children: [
         Row(
           children: [
-            IconTile(icon: cat.icon, size: AppSize.avatarLg),
+            IconTile(icon: cat.icon, size: LegacySize.avatarLg),
             const SizedBox(width: AppSpace.md),
             Expanded(
               child: Semantics(
@@ -141,7 +141,6 @@ class _Detail extends ConsumerWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: MoneyText(
                   p.spent,
-                  currency: true,
                   style: AppTypography.display.copyWith(color: c.ink),
                 ),
               ),

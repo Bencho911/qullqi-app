@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/legacy/legacy.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
@@ -69,7 +69,7 @@ class _GoalDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final needed = monthlyNeeded(g, now);
     final pace = monthlyPace(g, now);
 
@@ -117,7 +117,7 @@ class _GoalDetail extends ConsumerWidget {
               semanticLabel: g.name,
               child: Text(
                 Cop.percent(g.ratio * 100),
-                style: AppTypography.subtitle.copyWith(color: c.ink),
+                style: LegacyType.subtitle.copyWith(color: c.ink),
               ),
             ),
             const SizedBox(width: AppSpace.lg),
@@ -266,7 +266,7 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage> {
   @override
   Widget build(BuildContext context) {
     final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     final perMonth = _months == null || _amount == 0
         ? null
         : (_amount / _months!).ceil();
@@ -426,7 +426,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
   Widget build(BuildContext context) {
     final goals = ref.watch(goalsProvider);
     final goal = goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
-    final now = ref.watch(clockProvider)();
+    final now = ref.watch(nowProvider);
     return DiscardGuard(
       dirty: !_saving && _amount > 0,
       title: '¿Descartar este aporte?',

@@ -9,7 +9,7 @@ import 'package:inti/features/networth/domain/net_worth_history.dart';
 /// Historial de patrimonio por ámbito.
 final netWorthHistoryProvider = Provider<AsyncValue<NetWorthHistory>>((ref) {
   final accounts = ref.watch(accountsProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
   if (accounts.hasError) {
     return AsyncError(accounts.error!, accounts.stackTrace!);
   }
