@@ -14,7 +14,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/accounts_page.dart';
-import 'package:inti/features/move_money/presentation/move_money_page.dart';
+import 'package:inti/features/move_money/domain/move_preset.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';

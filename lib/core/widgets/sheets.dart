@@ -210,12 +210,14 @@ class PickOption<T> {
 }
 
 /// Hoja con una lista de opciones de selección única. Devuelve la elegida, o
-/// `null` si se cerró sin elegir.
+/// `null` si se cerró sin elegir. [footer] agrega algo que no es una opción al
+/// final ("Agregar una cuenta").
 Future<T?> pickFromSheet<T>(
   BuildContext context, {
   required String title,
   required List<PickOption<T>> options,
   T? selected,
+  Widget? footer,
 }) {
   return showAppSheet<T>(
     context,
@@ -250,6 +252,7 @@ Future<T?> pickFromSheet<T>(
                 Navigator.of(context).pop(o.value);
               },
             ),
+          ?footer,
         ],
       );
     },

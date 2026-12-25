@@ -15,18 +15,10 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/move_money/data/money_mover.dart';
+import 'package:inti/features/move_money/domain/move_preset.dart';
 import 'package:inti/features/move_money/domain/move.dart';
 
 enum _Step { form, review, sending, result }
-
-/// Cuentas ya elegidas al abrir (p. ej. "Pagar tarjeta" desde su detalle).
-@immutable
-class MovePreset {
-  const MovePreset({this.fromId, this.toId});
-
-  final String? fromId;
-  final String? toId;
-}
 
 /// Mover plata entre tus cuentas en cuatro pasos claros:
 /// elegir (desde, hacia, cuánto) → revisar → confirmar que eres tú →

@@ -31,6 +31,7 @@ import 'package:inti/features/investments/presentation/connect_investment_page.d
 import 'package:inti/features/investments/presentation/investment_pages.dart';
 import 'package:inti/features/investments/presentation/investments_page.dart';
 import 'package:inti/features/investments/presentation/simulator_page.dart';
+import 'package:inti/features/move_money/domain/move_preset.dart';
 import 'package:inti/features/move_money/presentation/move_money_page.dart';
 import 'package:inti/features/networth/presentation/net_worth_page.dart';
 import 'package:inti/features/notifications/presentation/notifications_page.dart';

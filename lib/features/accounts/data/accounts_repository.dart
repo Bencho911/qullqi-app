@@ -25,7 +25,12 @@ abstract interface class AccountsRepository {
 
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
-  Future<Account> connect(Institution institution, {required bool payments});
+  /// [ownership] dice si la plata es personal o del negocio.
+  Future<Account> connect(
+    Institution institution, {
+    required bool payments,
+    Ownership ownership = Ownership.personal,
+  });
 
   /// Renueva el permiso de una cuenta cuyo acceso venció.
   Future<void> reconnect(String accountId);
@@ -121,6 +126,7 @@ class MockAccountsRepository implements AccountsRepository {
   Future<Account> connect(
     Institution institution, {
     required bool payments,
+    Ownership ownership = Ownership.personal,
   }) async {
     await Future<void>.delayed(latency * 3);
     if (!institution.available) {
@@ -140,7 +146,7 @@ class MockAccountsRepository implements AccountsRepository {
       badge: institution.badge,
       kind: institution.kind,
       last4: (1000 + institution.name.length * 731 % 9000).toString(),
-      ownership: Ownership.personal,
+      ownership: ownership,
       balance: 640000 + institution.name.length * 15000,
       status: ConnectionStatus.connected,
       lastSync: now(),
