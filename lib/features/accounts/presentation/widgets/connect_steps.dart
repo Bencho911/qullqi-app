@@ -105,18 +105,16 @@ class ConsentField extends StatelessWidget {
         value: value,
         onChanged: onChanged,
         error: error,
-        // El cuadro de la casilla queda alineado con lo demás.
-        padding: const EdgeInsets.only(
-          left: AppSpace.xxs,
-          right: AppSpace.gutter,
-        ),
         label:
             'Autorizo a Inti a consultar mi información financiera en '
             '$source, según las leyes 1266 de 2008 y 1581 de 2012.',
       ),
       Padding(
-        // El texto queda alineado con el de la casilla.
-        padding: const EdgeInsets.only(left: AppSize.touch - AppSpace.xxs),
+        // El texto queda alineado con el de la casilla: el margen, más la
+        // casilla (que trae 15 de aire), menos el aire propio del botón.
+        padding: const EdgeInsets.only(
+          left: AppSpace.gutter + AppSize.touch - 15 - AppSpace.sm,
+        ),
         child: AppButton.text(
           label: 'Ver qué guardamos',
           onPressed: () => context.push(Routes.myData),
