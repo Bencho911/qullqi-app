@@ -53,4 +53,10 @@ class CategoryRulesNotifier extends Notifier<List<CategoryRule>> {
     state = state.where((r) => r.id != id).toList();
     await _save();
   }
+
+  /// Deja las reglas como estaban antes de un cambio (para "Deshacer").
+  Future<void> restore(List<CategoryRule> rules) async {
+    state = rules;
+    await _save();
+  }
 }

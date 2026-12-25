@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
@@ -14,9 +15,28 @@ import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 const _tall = Size(390, 1700);
+
+/// Movimientos fijos, una falla o una carga que no termina.
+class _FakeTransactions implements TransactionsRepository {
+  _FakeTransactions(this.items, {this.loading = false});
+
+  List<Transaction>? items;
+  final bool loading;
+
+  @override
+  Stream<List<Transaction>> watch() => loading
+      ? Stream.fromFuture(Completer<List<Transaction>>().future)
+      : items == null
+      ? Stream.error(Exception('falla'))
+      : Stream.value(items!);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Future<void> openRoute(
   WidgetTester tester,
@@ -24,6 +44,7 @@ Future<void> openRoute(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   final container = await pumpApp(
     tester,
@@ -31,6 +52,7 @@ Future<void> openRoute(
     textScale: textScale,
     size: _tall,
     prefs: prefs,
+    overrides: overrides,
   );
   unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
@@ -250,55 +272,107 @@ void main() {
   });
 
   group('Pantallas', () {
-    testWidgets('lo que se repite cada mes y lo que subió', (tester) async {
+    testWidgets('cuánto suman, cuáles subieron y cuándo llega cada uno', (
+      tester,
+    ) async {
       await openRoute(tester, Routes.recurring);
-      expect(find.text('Pagas cada mes'), findsOneWidget);
-      expect(semanticsLabel('55.800 pesos'), findsWidgets);
-      expect(find.text('2 cobros que se repiten'), findsOneWidget);
-      expect(find.text('Un cobro subió de precio'), findsOneWidget);
-      expect(find.text('Netflix'), findsOneWidget);
-      expect(find.text('Spotify'), findsOneWidget);
+      expect(find.text('Te cobran cada mes'), findsOneWidget);
+      expect(semanticsLabel('55.800 pesos'), findsOneWidget);
+      expect(find.text('Subieron de precio  1'), findsOneWidget);
       expect(find.text(r'Subió $4.000'), findsOneWidget);
-      expect(find.text('Cada mes · se cobra el 28 de octubre'), findsOneWidget);
+      expect(find.text('Se cobra el 28 de octubre'), findsOneWidget);
+      // El que subió va primero, aunque se cobre después.
+      expect(
+        tester.getTopLeft(find.text('Netflix')).dy,
+        lessThan(tester.getTopLeft(find.text('Spotify')).dy),
+      );
+      // Todavía no se restan del disponible, y se dice.
+      expect(find.textContaining('Todavía no los restamos'), findsOneWidget);
     });
 
     testWidgets('tocar un cobro muestra su historial', (tester) async {
+      final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.recurring);
-      await tester.tap(find.text('Netflix'));
-      await tester.pumpAndSettle();
-      expect(find.text('Ver el último movimiento'), findsOneWidget);
+      await tapText(tester, 'Netflix');
       expect(find.text(r'$34.900'), findsNWidgets(2));
-      await tester.tap(find.text('Ver el último movimiento'));
-      await tester.pumpAndSettle();
+      expect(find.textContaining('date de baja en Netflix'), findsOneWidget);
+      await tapText(tester, 'Ver el último movimiento');
       expect(find.text('Netflix'), findsWidgets);
+      expect(find.text('Te cobran cada mes'), findsNothing);
+      handle.dispose();
     });
 
-    testWidgets('el Inicio muestra cómo va el mes', (tester) async {
+    testWidgets('el Inicio dice cómo va el mes, con su plazo', (tester) async {
       await pumpApp(tester, size: _tall);
-      expect(find.text('Cómo va tu mes'), findsOneWidget);
-      expect(find.text('Puedes gastar por día'), findsOneWidget);
-      expect(find.text('A fin de mes tendrías'), findsOneWidget);
+      expect(find.text('Cómo va octubre'), findsOneWidget);
+      expect(find.text('Por día hasta el 31 de octubre'), findsOneWidget);
+      expect(find.text('Quedaría en tus cuentas el 31'), findsOneWidget);
     });
 
-    testWidgets('desde Planes se llega a los pagos recurrentes', (
+    testWidgets('desde Planes se llega a los cobros que se repiten', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, size: _tall);
       await tester.tap(find.bySemanticsLabel(RegExp('^Planes, pestaña')));
       await tester.pumpAndSettle();
-      expect(find.text(r'2 cobros · $55.800 al mes'), findsOneWidget);
-      await tester.tap(find.text('Pagos recurrentes'));
-      await tester.pumpAndSettle();
-      expect(find.text('Pagas cada mes'), findsOneWidget);
+      expect(find.text(r'$55.800'), findsOneWidget);
+      await tapText(tester, 'Cobros que se repiten');
+      expect(find.text('Te cobran cada mes'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('nada en Negocio ofrece ver los personales', (tester) async {
+      await openRoute(tester, Routes.recurring, prefs: {'scope': 'business'});
+      expect(find.text('Nada se repite en Negocio'), findsOneWidget);
+      await tapText(tester, 'Ver Personal');
+      expect(find.text('Netflix'), findsOneWidget);
     });
 
     testWidgets('sin cobros que se repitan se explica qué hacer', (
       tester,
     ) async {
-      // En la vista Negocio no hay ninguno.
-      await openRoute(tester, Routes.recurring, prefs: {'scope': 'business'});
+      await openRoute(
+        tester,
+        Routes.recurring,
+        overrides: [
+          transactionsRepositoryProvider.overrideWithValue(
+            _FakeTransactions([spend('a', 'Gimnasio', 90000, testNow)]),
+          ),
+        ],
+      );
+      expect(find.text('Aún no vemos cobros que se repitan'), findsOneWidget);
+      expect(find.text('Ver tus movimientos'), findsOneWidget);
+    });
+
+    testWidgets('mientras carga no dice que no hay cobros', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(
+        tester,
+        Routes.recurring,
+        overrides: [
+          transactionsRepositoryProvider.overrideWithValue(
+            _FakeTransactions(null, loading: true),
+          ),
+        ],
+      );
+      expect(find.bySemanticsLabel('Cargando tus cobros'), findsOneWidget);
+      expect(find.textContaining('Aún no vemos'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('si fallan los movimientos, error con reintento', (
+      tester,
+    ) async {
+      final repo = _FakeTransactions(null);
+      await openRoute(
+        tester,
+        Routes.recurring,
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      expect(find.text('No pudimos cargar tus cobros'), findsOneWidget);
+      repo.items = const [];
+      await tapText(tester, 'Reintentar');
       expect(find.text('Aún no vemos cobros que se repitan'), findsOneWidget);
     });
   });
@@ -316,7 +390,7 @@ void main() {
 
   group('Accesibilidad', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('pagos recurrentes (${mode.name})', (tester) async {
+      testWidgets('cobros que se repiten (${mode.name})', (tester) async {
         final handle = tester.ensureSemantics();
         await openRoute(tester, Routes.recurring, mode: mode);
         await expectLater(
