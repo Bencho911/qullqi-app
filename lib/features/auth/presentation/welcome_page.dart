@@ -179,7 +179,11 @@ class _Sky extends StatelessWidget {
   Widget build(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final large = isLargeText(context);
-    final spare = math.max(0, (box.maxWidth - AppSize.contentMax) / 2);
+    // En tabletas el texto va en la columna del centro; en un teléfono acostado
+    // arranca donde los botones de abajo.
+    final spare = box.maxHeight < 360
+        ? 0
+        : math.max(0, (box.maxWidth - AppSize.contentMax) / 2);
     final side = EdgeInsets.only(
       left: math.max(safe.left, spare) + AppSpace.gutter,
       right: math.max(safe.right, spare) + AppSpace.gutter,
