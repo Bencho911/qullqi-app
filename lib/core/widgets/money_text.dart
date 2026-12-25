@@ -104,6 +104,7 @@ class Figure extends StatelessWidget {
     this.captionColor,
     this.onInfo,
     this.infoLabel = 'Cómo lo calculamos',
+    this.trailing,
     this.signed = false,
     this.animate = true,
     this.style = AppTypography.display,
@@ -120,6 +121,10 @@ class Figure extends StatelessWidget {
   /// Abre la explicación del cálculo.
   final VoidCallback? onInfo;
   final String infoLabel;
+
+  /// Controles que cambian de qué es la cifra (el mes anterior y el
+  /// siguiente). Van en la línea del nombre, pegados al margen derecho.
+  final Widget? trailing;
   final bool signed;
   final bool animate;
   final TextStyle style;
@@ -128,6 +133,24 @@ class Figure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final name = Row(
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            style: AppTypography.strong.copyWith(color: c.ink),
+          ),
+        ),
+        if (onInfo != null)
+          CircleButton(
+            icon: AppIcons.info,
+            iconSize: AppSize.iconSm + 2,
+            foreground: c.onSkyMuted,
+            tooltip: infoLabel,
+            onTap: onInfo,
+          ),
+      ],
+    );
     return Padding(
       padding: padding,
       child: Column(
@@ -137,24 +160,18 @@ class Figure extends StatelessWidget {
             constraints: BoxConstraints(
               minHeight: onInfo == null ? AppSpace.xl : AppSize.touch,
             ),
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    style: AppTypography.strong.copyWith(color: c.ink),
+            child: trailing == null
+                ? name
+                : Row(
+                    children: [
+                      Expanded(child: name),
+                      // El botón trae su aire: su ícono queda en el margen.
+                      Transform.translate(
+                        offset: const Offset(AppSpace.sm, 0),
+                        child: trailing,
+                      ),
+                    ],
                   ),
-                ),
-                if (onInfo != null)
-                  CircleButton(
-                    icon: AppIcons.info,
-                    iconSize: AppSize.iconSm + 2,
-                    foreground: c.onSkyMuted,
-                    tooltip: infoLabel,
-                    onTap: onInfo,
-                  ),
-              ],
-            ),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,

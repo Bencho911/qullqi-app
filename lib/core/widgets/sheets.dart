@@ -18,11 +18,13 @@ import 'package:inti/core/widgets/rows.dart';
 /// sigue la curva de la pantalla.
 ///
 /// El contenido va de borde a borde: las filas traen su propio margen y el
-/// texto suelto usa `AppSpace.side`.
+/// texto suelto usa `AppSpace.side`. [footer] queda fijo abajo, a la vista
+/// aunque el contenido se desplace ("Ver 12 movimientos").
 Future<T?> showAppSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
+  WidgetBuilder? footer,
 }) {
   final floating = context.isApple;
   return showModalBottomSheet<T>(
@@ -41,8 +43,12 @@ Future<T?> showAppSheet<T>(
             reverseDuration: Duration(milliseconds: 220),
             curve: AppMotion.enter,
           ),
-    builder: (context) =>
-        _SheetFrame(title: title, floating: floating, child: builder(context)),
+    builder: (context) => _SheetFrame(
+      title: title,
+      floating: floating,
+      footer: footer?.call(context),
+      child: builder(context),
+    ),
   );
 }
 
@@ -51,17 +57,22 @@ class _SheetFrame extends StatelessWidget {
     required this.title,
     required this.floating,
     required this.child,
+    this.footer,
   });
 
   final String title;
   final bool floating;
   final Widget child;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final safe = MediaQuery.paddingOf(context).bottom;
+    // Lo último de la hoja deja libre el teclado y los gestos del sistema.
+    final bottom =
+        AppSpace.md + keyboard + (floating ? 0 : math.max(safe, AppSpace.xs));
     final content = Semantics(
       scopesRoute: true,
       namesRoute: true,
@@ -115,14 +126,21 @@ class _SheetFrame extends StatelessWidget {
           Flexible(
             child: SingleChildScrollView(
               padding: EdgeInsets.only(
-                bottom:
-                    AppSpace.md +
-                    keyboard +
-                    (floating ? 0 : math.max(safe, AppSpace.xs)),
+                bottom: footer == null ? bottom : AppSpace.md,
               ),
               child: child,
             ),
           ),
+          if (footer != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.gutter,
+                AppSpace.sm,
+                AppSpace.gutter,
+                bottom,
+              ),
+              child: footer,
+            ),
         ],
       ),
     );
