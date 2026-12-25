@@ -88,7 +88,7 @@ class _DebtorsFormState extends State<_DebtorsForm> {
         const SizedBox(height: AppSpace.lg),
         AppField(
           label: '¿De qué fue la cuenta? (opcional)',
-          hint: 'Ej. cena de cumpleaños',
+          hint: 'Ej. cena de Sofía',
           controller: widget.concept,
           maxLength: 40,
           textCapitalization: TextCapitalization.sentences,

@@ -89,7 +89,7 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
     context,
     title: '¿Qué fue?',
     label: 'Nombre del gasto',
-    hint: 'Ej. mercado de la semana',
+    hint: 'Ej. mercado del mes',
     value: _title,
     done: 'Usar este nombre',
     suggestions: _ideas[g.kind]!,

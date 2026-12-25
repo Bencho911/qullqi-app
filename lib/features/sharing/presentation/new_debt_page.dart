@@ -58,7 +58,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     context,
     title: '¿Para qué fue?',
     label: 'Motivo',
-    hint: 'Ej. almuerzo del viernes',
+    hint: 'Ej. boletas de cine',
     value: _concept,
     done: 'Usar este motivo',
     suggestions: _ideas,
@@ -133,10 +133,14 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
         title: 'Deuda nueva',
         // Con texto grande no cabe en la barra: baja con los demás datos.
         titleWidget: large ? null : SizedBox(width: 232, child: side),
-        amount: AmountDisplay(
-          label: _mine ? '¿Cuánto te deben?' : '¿Cuánto debes?',
-          digits: _digits,
-          error: _tried && _amount <= 0 ? 'Escribe cuánto es.' : null,
+        amount: Padding(
+          // El selector llena la barra: sin esto la pregunta queda pegada.
+          padding: EdgeInsets.only(top: large ? 0 : AppSpace.xs),
+          child: AmountDisplay(
+            label: _mine ? '¿Cuánto te deben?' : '¿Cuánto debes?',
+            digits: _digits,
+            error: _tried && _amount <= 0 ? 'Escribe cuánto es.' : null,
+          ),
         ),
         fields: [
           if (large)

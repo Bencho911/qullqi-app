@@ -168,12 +168,15 @@ class _SplitBillPageState extends ConsumerState<SplitBillPage>
                 onShare: share,
               ),
         fields: [
-          if (tall || large) ...[
+          if (tall && !large) ...[
             const SizedBox(height: AppSpace.xs),
             const FieldLabel('Propina'),
           ],
           ChoiceChips<int>(
             label: 'Propina',
+            // Con texto grande, en una sola fila: así se alcanza a ver que
+            // abajo también se elige entre cuántos.
+            scroll: large,
             options: [
               for (final t in _tips) Choice(t, t == 0 ? 'Sin propina' : '$t %'),
             ],

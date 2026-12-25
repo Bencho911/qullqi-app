@@ -81,7 +81,7 @@ class _NewGroupPageState extends ConsumerState<NewGroupPage>
         children: [
           AppField(
             label: '¿Cómo se llama?',
-            hint: 'Ej. paseo a Villa de Leyva',
+            hint: 'Ej. paseo a Melgar',
             controller: _name,
             autofocus: true,
             maxLength: 40,

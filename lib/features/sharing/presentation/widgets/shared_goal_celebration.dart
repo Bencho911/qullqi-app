@@ -386,6 +386,7 @@ class _LightPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LightPainter old) =>
       old.center != center ||
+      old.radius != radius ||
       old.open != open ||
       old.near != near ||
       old.far != far;
