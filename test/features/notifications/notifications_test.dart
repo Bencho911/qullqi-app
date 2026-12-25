@@ -136,8 +136,8 @@ void main() {
     expect(
       tester.getSemantics(
         find.bySemanticsLabel(
-          'Paga tu tarjeta Visa •• 4521. Vence en 3 días: 1.320.000 pesos. '
-          'Pagar',
+          'Paga tu tarjeta Visa terminada en 4521. Vence en 3 días: '
+          '1.320.000 pesos. Pagar',
         ),
       ),
       isSemantics(isButton: true, hasTapAction: true),
