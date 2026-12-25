@@ -40,13 +40,11 @@ void revealErrors(BuildContext context) {
     (context as Element).visitChildren(visit);
     if (found.isEmpty) return;
 
-    unawaited(
-      Scrollable.ensureVisible(
-        found.first,
-        alignment: 0.2,
-        duration: AppMotion.of(context, AppMotion.standard),
-        curve: AppMotion.enter,
-      ),
+    Scrollable.ensureVisible(
+      found.first,
+      alignment: 0.2,
+      duration: AppMotion.of(context, AppMotion.standard),
+      curve: AppMotion.enter,
     );
     void focus(Element e) {
       final w = e.widget;

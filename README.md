@@ -9,7 +9,7 @@ flutter pub get
 flutter run
 ```
 
-Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. La sesión de ejemplo se crea al registrarse; el código y el PIN los dice cada pantalla en modo de demostración.
+Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. En la demostración, el código del registro y el PIN inicial son `123456`.
 
 ## Dónde está cada cosa
 
