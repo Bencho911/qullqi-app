@@ -6,7 +6,7 @@ import 'package:inti/features/commitments/domain/commitment.dart';
 
 enum BillStatus { pending, overdue, paid }
 
-/// Una cuenta por pagar a un proveedor del negocio.
+/// Pago pendiente: lo que el negocio le debe a un proveedor.
 @immutable
 class Bill {
   const Bill({
@@ -35,19 +35,24 @@ class Bill {
       ? BillStatus.overdue
       : BillStatus.pending;
 
-  Bill paid(DateTime when) => Bill(
+  Bill paid(DateTime when) => _with(paidOn: when);
+
+  /// El mismo, otra vez sin pagar.
+  Bill reopened() => _with();
+
+  Bill _with({DateTime? paidOn}) => Bill(
     id: id,
     supplier: supplier,
     concept: concept,
     amount: amount,
     due: due,
     categoryId: categoryId,
-    paidOn: when,
+    paidOn: paidOn,
   );
 }
 
-/// Las cuentas por pagar abiertas cuentan como pagos próximos del negocio, y
-/// por eso bajan lo que puedes gastar y llegan a los avisos.
+/// Los pagos pendientes cuentan como pagos próximos del negocio, y por eso
+/// bajan lo que puedes gastar y llegan a los avisos.
 List<Commitment> withBillCommitments(
   List<Commitment> commitments,
   List<Bill> bills,
