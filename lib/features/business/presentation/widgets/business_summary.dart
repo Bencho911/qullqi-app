@@ -199,6 +199,9 @@ class BusinessTools extends StatelessWidget {
         padding: AppSpace.side,
         child: Wrap(
           spacing: AppSpace.xs,
+          // Con texto grande el chip llena su área táctil: las filas quedarían
+          // pegadas.
+          runSpacing: isLargeText(context) ? AppSpace.xs : 0,
           children: [
             for (final (icon, label, route) in _tools)
               AppChip(
