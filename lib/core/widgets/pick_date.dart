@@ -1,0 +1,62 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/app_button.dart';
+import 'package:inti/core/widgets/sheets.dart';
+
+/// Elige una fecha con el selector de cada sistema: el calendario de Android
+/// o las ruedas de iOS. Devuelve `null` si se cierra sin elegir.
+Future<DateTime?> pickDate(
+  BuildContext context, {
+  required String title,
+  required DateTime initial,
+  required DateTime first,
+  required DateTime last,
+}) {
+  // El selector exige que la fecha de partida esté dentro del rango.
+  final from = initial.isBefore(first)
+      ? first
+      : initial.isAfter(last)
+      ? last
+      : initial;
+  if (!context.isApple) {
+    return showDatePicker(
+      context: context,
+      initialDate: from,
+      firstDate: first,
+      lastDate: last,
+      helpText: title,
+      confirmText: 'Elegir fecha',
+      cancelText: 'Cerrar',
+    );
+  }
+  var picked = from;
+  return showAppSheet<DateTime>(
+    context,
+    title: title,
+    builder: (context) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 216,
+          child: CupertinoDatePicker(
+            mode: CupertinoDatePickerMode.date,
+            initialDateTime: from,
+            minimumDate: first,
+            maximumDate: last,
+            onDateTimeChanged: (d) => picked = d,
+          ),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Padding(
+          padding: AppSpace.side,
+          child: AppButton(
+            label: 'Elegir fecha',
+            onPressed: () => Navigator.of(context).pop(picked),
+          ),
+        ),
+      ],
+    ),
+  );
+}
