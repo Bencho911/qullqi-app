@@ -268,6 +268,7 @@ class MoneyField extends StatefulWidget {
     required this.onChanged,
     super.key,
     this.initial,
+    this.prefix = r'$',
     this.hint = '0',
     this.help,
     this.error,
@@ -283,7 +284,10 @@ class MoneyField extends StatefulWidget {
   /// Monto con el que empieza. Cambiarlo después no pisa lo que se escribe.
   final int? initial;
 
-  /// El monto en pesos; `null` si el campo está vacío.
+  /// Signo de la moneda; para una cuenta en dólares, "USD".
+  final String prefix;
+
+  /// El monto escrito; `null` si el campo está vacío.
   final ValueChanged<int?> onChanged;
   final String? hint;
   final String? help;
@@ -319,7 +323,7 @@ class _MoneyFieldState extends State<MoneyField> {
     hint: widget.hint,
     help: widget.help,
     error: widget.error,
-    prefix: r'$',
+    prefix: widget.prefix,
     keyboardType: TextInputType.number,
     textInputAction: widget.textInputAction,
     inputFormatters: const [CopInputFormatter()],
