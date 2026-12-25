@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -52,14 +53,18 @@ class TransactionTile extends StatelessWidget {
     final c = context.colors;
     final t = transaction;
     final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
-    final time = Dates.time(t.date);
-    final when = showDay
-        ? '${Dates.relativeDay(t.date, now).toLowerCase()} $time'
-        : time;
-    final name = showAccount ? account?.shortName : null;
-    final subtitle = name == null
-        ? '${when[0].toUpperCase()}${when.substring(1)}'
-        : '$name, $when';
+    final when = [
+      if (showDay) Dates.relativeDay(t.date, now).toLowerCase(),
+      // Lo de un extracto, o lo anotado días después, no trae hora.
+      if (t.date != dateOnly(t.date)) Dates.time(t.date),
+    ].join(' ');
+    final where = [
+      if (showAccount) ?account?.shortName,
+      if (when.isNotEmpty) when,
+    ].join(', ');
+    final subtitle = where.isEmpty
+        ? t.category.name
+        : '${where[0].toUpperCase()}${where.substring(1)}';
     final business = showOwnership && t.ownership == Ownership.business;
     final review = t.needsReview && showReview;
     final (signed, color) = switch (t.kind) {
@@ -75,7 +80,7 @@ class TransactionTile extends StatelessWidget {
         t.kind.label,
         if (t.kind != TransactionKind.transfer) t.category.name,
         Cop.spoken(t.amount),
-        subtitle,
+        if (where.isNotEmpty) subtitle,
         if (review) 'Por revisar',
         if (business) 'Negocio',
       ].join('. '),
