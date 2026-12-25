@@ -22,10 +22,15 @@ class PinEntry extends StatefulWidget {
     this.enabled = true,
     this.below,
     this.spread = false,
+    this.onFilled,
   });
 
   final Future<String?> Function(String pin) onCompleted;
   final bool enabled;
+
+  /// Cuántos dígitos van escritos (nunca cuáles), a medida que se escribe. Si
+  /// el PIN estuvo mal vuelve a 0.
+  final ValueChanged<int>? onFilled;
 
   /// Entre los puntos y el teclado (usar huella).
   final Widget? below;
@@ -52,6 +57,7 @@ class _PinEntryState extends State<PinEntry> {
         _pin += key;
       }
     });
+    widget.onFilled?.call(_pin.length);
     Haptics.select();
     if (_pin.length < pinLength) return;
 
@@ -59,7 +65,14 @@ class _PinEntryState extends State<PinEntry> {
     // El sexto punto alcanza a llenarse antes de avanzar o de fallar.
     await Future<void>.delayed(AppMotion.fast);
     if (!mounted) return;
-    final error = await widget.onCompleted(_pin);
+    String? error;
+    try {
+      error = await widget.onCompleted(_pin);
+    } on Object {
+      // El almacén seguro puede fallar (pasa al restaurar un teléfono): el
+      // teclado no se queda esperando para siempre.
+      error = 'No pudimos revisar tu PIN. Escríbelo otra vez.';
+    }
     if (!mounted) return;
     if (error != null) Haptics.failure();
     setState(() {
@@ -67,6 +80,7 @@ class _PinEntryState extends State<PinEntry> {
       _pin = '';
       _error = error;
     });
+    if (error != null) widget.onFilled?.call(0);
   }
 
   @override

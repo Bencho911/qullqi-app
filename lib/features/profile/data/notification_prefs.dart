@@ -12,6 +12,13 @@ final noticePrefsProvider =
       NoticePrefsNotifier.new,
     );
 
+/// Los tipos de aviso que aplican: sin negocio, los de facturas no existen.
+List<NoticeKind> noticeKindsFor({required bool hasBusiness}) => [
+  for (final k in NoticeKind.values)
+    if (hasBusiness || (k != NoticeKind.invoices && k != NoticeKind.reconcile))
+      k,
+];
+
 class NoticePrefsNotifier extends Notifier<Set<NoticeKind>> {
   static const _key = 'notices_off';
 

@@ -38,9 +38,19 @@ Future<bool> confirmIdentity(
   return outcome == _Outcome.confirmed;
 }
 
-/// Cómo se llama el sensor en este teléfono.
-String biometricsName(BuildContext context) =>
-    context.isApple ? 'Face ID' : 'tu huella';
+/// Cómo se llama el sensor en este teléfono, para seguir un verbo: "Entrar con
+/// Face ID", "Usar huella o rostro".
+///
+/// En iPhone, Touch ID solo lo tienen los que traen botón de inicio, y esos son
+/// los únicos que no reservan una franja abajo para el gesto de salir. En iPad
+/// no hay cómo saberlo sin preguntar.
+String biometricsName(BuildContext context) {
+  if (!context.isApple) return 'huella o rostro';
+  final view = View.of(context);
+  final width = view.physicalSize.shortestSide / view.devicePixelRatio;
+  if (width >= 600) return 'Face ID o Touch ID';
+  return view.viewPadding.bottom > 0 ? 'Face ID' : 'Touch ID';
+}
 
 enum _Outcome { confirmed, exhausted }
 
