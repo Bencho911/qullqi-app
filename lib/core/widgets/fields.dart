@@ -125,8 +125,18 @@ class AppField extends StatelessWidget {
                     ),
                     // El color de error sin repetir el mensaje.
                     error: error == null ? null : const SizedBox.shrink(),
-                    prefixText: prefix == null ? null : '$prefix ',
-                    prefixStyle: style.copyWith(color: c.inkMuted),
+                    // No va como `prefixText`: solo se vería al enfocar, y
+                    // dentro de `MergeSemantics` rompe el árbol que lee el
+                    // lector de pantalla.
+                    prefixIcon: prefix == null
+                        ? null
+                        : ExcludeSemantics(
+                            child: Text(
+                              '$prefix ',
+                              style: style.copyWith(color: c.inkMuted),
+                            ),
+                          ),
+                    prefixIconConstraints: const BoxConstraints(),
                     suffixIcon: suffix,
                     suffixIconConstraints: const BoxConstraints(
                       minWidth: AppSize.touch,
