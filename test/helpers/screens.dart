@@ -167,6 +167,14 @@ final List<AppScreen> screens = [
   const AppScreen('46-reglas', Routes.rules),
   const AppScreen('47-regla-nueva', Routes.newRule),
   const AppScreen('48-resumenes', Routes.summaries),
+  AppScreen(
+    '48b-resumen-categoria',
+    Routes.categoryExpenses(
+      'otros',
+      DateTime(2026, 10),
+      DateTime(2026, 10, 24),
+    ),
+  ),
   const AppScreen('49-impuestos', Routes.taxes),
   const AppScreen('50-patrimonio', Routes.netWorth),
   const AppScreen('51-plan-deudas', Routes.debtPlan),

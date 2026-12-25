@@ -12,6 +12,7 @@ export 'money_text.dart';
 export 'notice.dart';
 export 'page.dart';
 export 'page_bleed.dart';
+export 'pick_date.dart';
 export 'pin_entry.dart';
 export 'pressable.dart';
 export 'rows.dart';

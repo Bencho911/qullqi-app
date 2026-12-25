@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -95,10 +96,16 @@ class AppChip extends StatelessWidget {
   }
 }
 
+/// Aire entre filas de chips. El área táctil ya lo trae, salvo con texto
+/// grande: ahí el chip la llena y las filas quedarían pegadas.
+double _runSpacing(BuildContext context) =>
+    isLargeText(context) ? AppSpace.xs : 0;
+
 /// Grupo de chips donde se elige una sola opción.
 ///
-/// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla);
-/// sin él, baja de línea. [trailing] agrega algo al final ("Más").
+/// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla) y
+/// deja a la vista la elegida; sin él, baja de línea. [trailing] agrega algo al
+/// final ("Más").
 class ChoiceChips<T> extends StatelessWidget {
   const ChoiceChips({
     required this.options,
@@ -146,17 +153,95 @@ class ChoiceChips<T> extends StatelessWidget {
       explicitChildNodes: true,
       label: label,
       child: scroll
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          ? _ChipStrip(
+              selected: options.indexWhere((o) => o.value == selected),
               padding: padding,
-              child: Row(spacing: AppSpace.xs, children: chips),
+              children: chips,
             )
           : Padding(
               padding: padding,
-              child: Wrap(spacing: AppSpace.xs, children: chips),
+              child: Wrap(
+                spacing: AppSpace.xs,
+                runSpacing: _runSpacing(context),
+                children: chips,
+              ),
             ),
     );
   }
+}
+
+/// Fila de chips que se desliza. La elegida queda en el centro: así se ve que
+/// hay más a los dos lados, y nunca queda elegida una que no se ve.
+class _ChipStrip extends StatefulWidget {
+  const _ChipStrip({
+    required this.selected,
+    required this.padding,
+    required this.children,
+  });
+
+  /// Posición de la elegida; -1 si no hay.
+  final int selected;
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  @override
+  State<_ChipStrip> createState() => _ChipStripState();
+}
+
+class _ChipStripState extends State<_ChipStrip> {
+  final ScrollController _scroll = ScrollController();
+  final GlobalKey _row = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _center(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(_ChipStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _center(animate: true);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _center({required bool animate}) {
+    if (widget.selected < 0) return;
+    // Hay que esperar a que la fila tenga medidas.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final row = _row.currentContext?.findRenderObject();
+      if (row is! RenderFlex || widget.selected >= row.childCount) return;
+      final chip = row.getChildrenAsList()[widget.selected];
+      // Solo se mueve esta fila; la pantalla se queda donde está.
+      final offset = RenderAbstractViewport.of(chip)
+          .getOffsetToReveal(chip, 0.5)
+          .offset
+          .clamp(0.0, _scroll.position.maxScrollExtent);
+      if (animate && !AppMotion.reduced(context)) {
+        _scroll.animateTo(
+          offset,
+          duration: AppMotion.standard,
+          curve: AppMotion.enter,
+        );
+      } else {
+        _scroll.jumpTo(offset);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _scroll,
+    scrollDirection: Axis.horizontal,
+    padding: widget.padding,
+    child: Row(key: _row, spacing: AppSpace.xs, children: widget.children),
+  );
 }
 
 /// Grupo de chips donde se pueden elegir varias opciones.
@@ -186,6 +271,7 @@ class MultiChips<T> extends StatelessWidget {
         padding: padding,
         child: Wrap(
           spacing: AppSpace.xs,
+          runSpacing: _runSpacing(context),
           children: [
             for (final o in options)
               AppChip(

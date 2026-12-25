@@ -216,6 +216,35 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('un gasto que cambia de categoría deja de aparecer', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(tester);
+      await tapNamed(tester, RegExp('^Mercado, 85'));
+      expect(find.byType(TransactionTile), findsOneWidget);
+      final repo = container.read(transactionsRepositoryProvider);
+      final all = container.read(transactionsProvider).requireValue;
+      final expense = all.firstWhere(
+        (t) => t.categoryId == 'mercado' && t.amount == 85400,
+      );
+      await tester.runAsync(
+        () => repo.update(expense.copyWith(categoryId: 'hogar')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sin gastos del 1 al 24 de octubre.'), findsOneWidget);
+      expect(find.byType(TransactionTile), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('el mes elegido queda a la vista en la fila', (tester) async {
+      await open(tester);
+      await tapText(tester, 'Agosto');
+      final chip = tester.getRect(find.widgetWithText(AppChip, 'Agosto'));
+      expect(chip.left, greaterThanOrEqualTo(0));
+      expect(chip.right, lessThanOrEqualTo(_tall.width));
+    });
+
     testWidgets('compartir manda el texto del periodo que se ve', (
       tester,
     ) async {

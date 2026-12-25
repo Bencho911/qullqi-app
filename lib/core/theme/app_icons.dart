@@ -21,6 +21,7 @@ abstract final class AppIcons {
   static const IconData backApple = LucideIcons.chevronLeft;
   static const IconData backAndroid = LucideIcons.arrowLeft;
   static const IconData close = LucideIcons.x;
+  static const IconData previous = LucideIcons.chevronLeft;
   static const IconData next = LucideIcons.chevronRight;
   static const IconData expand = LucideIcons.chevronDown;
   static const IconData pick = LucideIcons.chevronsUpDown;
