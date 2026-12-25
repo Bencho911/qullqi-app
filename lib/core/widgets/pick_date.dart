@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
 import 'package:inti/core/widgets/sheets.dart';
 
@@ -40,12 +42,24 @@ Future<DateTime?> pickDate(
       children: [
         SizedBox(
           height: 216,
-          child: CupertinoDatePicker(
-            mode: CupertinoDatePickerMode.date,
-            initialDateTime: from,
-            minimumDate: first,
-            maximumDate: last,
-            onDateTimeChanged: (d) => picked = d,
+          // Las ruedas son del sistema; la letra, la de Inti.
+          child: CupertinoTheme(
+            data: CupertinoThemeData(
+              brightness: Theme.of(context).brightness,
+              textTheme: CupertinoTextThemeData(
+                dateTimePickerTextStyle: AppTypography.heading.copyWith(
+                  color: context.colors.ink,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ),
+            child: CupertinoDatePicker(
+              mode: CupertinoDatePickerMode.date,
+              initialDateTime: from,
+              minimumDate: first,
+              maximumDate: last,
+              onDateTimeChanged: (d) => picked = d,
+            ),
           ),
         ),
         const SizedBox(height: AppSpace.sm),
