@@ -127,6 +127,8 @@ class AppField extends StatelessWidget {
                     error: error == null ? null : const SizedBox.shrink(),
                     prefixText: prefix == null ? null : '$prefix ',
                     prefixStyle: style.copyWith(color: c.inkMuted),
+                    // El signo pesos se ve siempre, no solo al escribir.
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     suffixIcon: suffix,
                     suffixIconConstraints: const BoxConstraints(
                       minWidth: AppSize.touch,

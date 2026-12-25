@@ -227,8 +227,7 @@ class _AppPageState extends State<AppPage> {
             ],
           ),
         ),
-        // Con poco contenido, el fondo llega hasta abajo: sin esto se asoma el
-        // cielo que hay detrás.
+        // Con poco contenido, debajo sigue el fondo y no el cielo.
         SliverFillRemaining(
           hasScrollBody: false,
           child: ColoredBox(color: page),
@@ -249,31 +248,33 @@ class _AppPageState extends State<AppPage> {
       bottomNavigationBar: w.footer == null
           ? null
           : AboveKeyboard(child: w.footer!),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Al estirar la lista más allá del borde (iOS), arriba sigue
-          // habiendo cielo.
-          if (w.sky)
-            Align(
-              alignment: Alignment.topCenter,
-              child: FractionallySizedBox(
-                heightFactor: 0.5,
-                widthFactor: 1,
-                child: ColoredBox(color: top),
+      body: TapToHideKeyboard(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Al estirar la lista más allá del borde (iOS), arriba sigue
+            // habiendo cielo.
+            if (w.sky)
+              Align(
+                alignment: Alignment.topCenter,
+                child: FractionallySizedBox(
+                  heightFactor: 0.5,
+                  widthFactor: 1,
+                  child: ColoredBox(color: top),
+                ),
               ),
-            ),
-          if (w.onRefresh == null)
-            scroll
-          else
-            RefreshIndicator.adaptive(
-              onRefresh: w.onRefresh!,
-              color: c.action,
-              backgroundColor: c.surface,
-              edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
-              child: scroll,
-            ),
-        ],
+            if (w.onRefresh == null)
+              scroll
+            else
+              RefreshIndicator.adaptive(
+                onRefresh: w.onRefresh!,
+                color: c.action,
+                backgroundColor: c.surface,
+                edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
+                child: scroll,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -317,6 +318,23 @@ class _LargeTitle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tocar fuera de un campo guarda el teclado. En iPhone el teclado de números
+/// no trae tecla para cerrarlo.
+class TapToHideKeyboard extends StatelessWidget {
+  const TapToHideKeyboard({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    // Solo cuenta si nada más respondió al toque.
+    behavior: HitTestBehavior.translucent,
+    excludeFromSemantics: true,
+    onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+    child: child,
+  );
 }
 
 /// Sube con el teclado del sistema lo que va fijo al pie.

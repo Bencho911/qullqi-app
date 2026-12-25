@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,7 +41,7 @@ class _LockGateState extends ConsumerState<LockGate>
       if (now == SessionStatus.locked) {
         FocusManager.instance.primaryFocus?.unfocus();
       } else if (before == SessionStatus.locked) {
-        SystemNavigator.setFrameworkHandlesBack(_appHandlesBack);
+        unawaited(SystemNavigator.setFrameworkHandlesBack(_appHandlesBack));
       }
     });
   }
