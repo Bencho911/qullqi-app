@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/money/money.dart';
-import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/move_money/domain/move.dart';
@@ -100,8 +99,8 @@ class MoveReview extends StatelessWidget {
           TrustNote(
             o.amount >= highAmountThreshold
                 ? 'Por ser un monto alto, confirmas con tu PIN de Inti.'
-                : 'Confirmas con ${biometricsName(context)} o tu PIN. Inti '
-                      'nunca ve las claves de tu banco.',
+                : 'Antes de ${paying ? 'pagar' : 'mover'} confirmas que eres '
+                      'tú. Inti nunca ve las claves de tu banco.',
           ),
         ],
       ),

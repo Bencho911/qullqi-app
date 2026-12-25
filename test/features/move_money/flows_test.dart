@@ -21,6 +21,9 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
+/// El botón de la huella en Android.
+const useSensor = 'Usar huella o rostro';
+
 /// Toca teclas del teclado numérico propio.
 Future<void> typeAmount(WidgetTester tester, String digits) async {
   for (final d in digits.split('')) {
@@ -387,7 +390,7 @@ void main() {
     Future<void> confirm(WidgetTester tester, String button) async {
       await tapText(tester, button);
       expect(find.text('Confirma que eres tú'), findsOneWidget);
-      await tapText(tester, 'Usar tu huella');
+      await tapText(tester, useSensor);
     }
 
     MoveResult answer(MoveStatus status) =>
@@ -524,7 +527,7 @@ void main() {
       await openAt(tester, Routes.moveMoney);
       await review(tester, '2500000');
       await tapText(tester, r'Mover $2.500.000');
-      expect(find.text('Usar tu huella'), findsNothing);
+      expect(find.text(useSensor), findsNothing);
       expect(find.textContaining('monto alto, escribe tu PIN'), findsOneWidget);
     });
 
@@ -687,7 +690,7 @@ void main() {
       expect(find.text('Vas a pagar'), findsOneWidget);
       expect(find.text('Quedas sin deuda'), findsOneWidget);
       await tapText(tester, r'Pagar $1.320.000');
-      await tapText(tester, 'Usar tu huella');
+      await tapText(tester, useSensor);
       expect(find.text('Tu pago va en camino'), findsWidgets);
       expect(find.textContaining('mover'), findsNothing);
       expect(accountOf(container, 'visa').debt, 0);
@@ -838,7 +841,7 @@ void main() {
           matchesGoldenFile('goldens/move_confirm_${mode.name}.png'),
         );
         await expectAccessible(tester);
-        await tapText(tester, 'Usar tu huella');
+        await tapText(tester, useSensor);
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/move_result_${mode.name}.png'),
@@ -864,7 +867,7 @@ void main() {
       await expectAccessible(tester);
       await tapText(tester, 'Revisar');
       await tapText(tester, r'Pagar $1.320.000');
-      await tapText(tester, 'Usar tu huella');
+      await tapText(tester, useSensor);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/move_unknown.png'),
