@@ -29,13 +29,21 @@ class BudgetsHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (ref.watch(budgetsViewProvider)) {
-      AsyncValue(:final value?) when value.items.isNotEmpty => _figure(value),
+      AsyncValue(:final value?) when value.items.isNotEmpty => _Left(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
       _ => const PlanHeaderSkeleton(),
     };
   }
+}
 
-  Widget _figure(BudgetsView v) {
+class _Left extends StatelessWidget {
+  const _Left(this.view);
+
+  final BudgetsView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = view;
     final month = Dates.month(v.now);
     final last = v.now.day + v.items.first.daysLeft - 1;
     final over = v.left < 0;

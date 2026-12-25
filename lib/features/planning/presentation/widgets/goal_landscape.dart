@@ -185,6 +185,8 @@ class _GoalLandscapeState extends State<GoalLandscape>
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final target = widget.goal.target;
+    final reached = widget.goal.saved == target;
     return Stack(
       children: [
         // La línea a la que se quiere llegar.
@@ -204,8 +206,9 @@ class _GoalLandscapeState extends State<GoalLandscape>
             left: AppSpace.gutter,
             top: AppSpace.xxs,
             child: Text(
-              'Tu meta: ${Cop.format(widget.goal.target)}',
-              semanticsLabel: 'Tu meta: ${Cop.spoken(widget.goal.target)}',
+              // Si se completó justo, la cifra de arriba ya la dice.
+              reached ? 'Tu meta' : 'Tu meta: ${Cop.format(target)}',
+              semanticsLabel: reached ? null : 'Tu meta: ${Cop.spoken(target)}',
               style: AppTypography.label.copyWith(
                 color: c.onSkyMuted,
                 fontFeatures: AppTypography.tabular,
@@ -246,7 +249,7 @@ class GoalGround extends StatelessWidget {
       if (first == null || s.date.isBefore(first)) first = s.date;
     }
     final facts = [
-      if (large)
+      if (large && g.saved != g.target)
         _Fact('Tu meta', Cop.format(g.target), spoken: Cop.spoken(g.target)),
       if (!g.done)
         _Fact(

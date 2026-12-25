@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderContainer, ProviderScope;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -829,6 +833,49 @@ void main() {
       expect(find.text('Completaste Viaje a Cartagena'), findsOneWidget);
       expect(find.text('Separar plata'), findsNothing);
       handle.dispose();
+    });
+
+    testWidgets('la celebración se puede saltar y vibra una sola vez', (
+      tester,
+    ) async {
+      final haptics = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments);
+          }
+          return null;
+        });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final before = _goal(
+        contributions: [
+          Contribution(amount: 900000, date: DateTime(2026, 9, 5)),
+        ],
+      );
+      // Sin pumpApp: ese arnés siempre reduce el movimiento.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [clockProvider.overrideWithValue(() => testNow)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: GoalCelebration(
+              before: before,
+              after: before.withContribution(
+                Contribution(amount: 100000, date: testNow),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.tapAt(const Offset(200, 100));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(haptics, hasLength(1));
     });
 
     testWidgets('crear una meta con plazo', (tester) async {

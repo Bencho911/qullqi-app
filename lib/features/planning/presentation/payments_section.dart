@@ -35,16 +35,21 @@ class PaymentsHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (ref.watch(homeDataProvider)) {
-      AsyncValue(:final value?) when value.hasAnyAccount => _figure(
-        context,
-        value,
-      ),
+      AsyncValue(:final value?) when value.hasAnyAccount => _Due(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
       _ => const PlanHeaderSkeleton(),
     };
   }
+}
 
-  Widget _figure(BuildContext context, HomeData d) {
+class _Due extends StatelessWidget {
+  const _Due(this.data);
+
+  final HomeData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data;
     final plan = PaymentPlan.of(d.summary, d.now);
     final h = plan.horizon;
     return PlanHeader(
