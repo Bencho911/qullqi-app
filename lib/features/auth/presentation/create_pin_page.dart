@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
@@ -92,6 +93,7 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
     }
     await session.open(user);
     pending.clear();
+    Haptics.success();
     return null;
   }
 

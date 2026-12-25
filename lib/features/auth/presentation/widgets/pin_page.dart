@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart';
 
 import 'package:inti/core/security/identity.dart';
@@ -73,8 +74,25 @@ class PinPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ?top,
-                _Heading(step: step, title: title, message: message),
+                // El lector dice primero qué se pide; lo de arriba, después.
+                if (top != null)
+                  Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    sortKey: const OrdinalSortKey(1),
+                    child: top,
+                  ),
+                Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  sortKey: const OrdinalSortKey(0),
+                  child: _Heading(
+                    step: step,
+                    title: title,
+                    message: message,
+                    namesScreen: bar == null,
+                  ),
+                ),
               ],
             ),
           ),
@@ -159,11 +177,19 @@ class _FillOrScroll extends StatelessWidget {
 }
 
 class _Heading extends StatelessWidget {
-  const _Heading({required this.title, required this.message, this.step});
+  const _Heading({
+    required this.title,
+    required this.message,
+    required this.namesScreen,
+    this.step,
+  });
 
   final String? step;
   final String title;
   final String message;
+
+  /// Sin barra, este título es lo que el lector dice al aparecer la pantalla.
+  final bool namesScreen;
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +211,7 @@ class _Heading extends StatelessWidget {
             ),
           Semantics(
             header: true,
+            namesRoute: namesScreen ? true : null,
             child: Text(
               title,
               style: AppTypography.title.copyWith(color: c.ink),

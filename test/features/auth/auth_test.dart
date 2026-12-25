@@ -82,6 +82,17 @@ class NoFinger extends MockIdentityVerifier {
   }
 }
 
+/// Almacén seguro dañado: se sabe que hay un PIN, pero no se puede leer.
+class BrokenVault extends MockIdentityVerifier {
+  BrokenVault() : super(latency: Duration.zero);
+
+  @override
+  Future<bool> checkPin(String pin) async => throw Exception('dañado');
+
+  @override
+  Future<void> clearPin() async => throw Exception('dañado');
+}
+
 Future<void> typePin(WidgetTester tester, String pin) async {
   for (final d in pin.split('')) {
     await tester.tap(
@@ -311,6 +322,26 @@ void main() {
       expect(find.text('Disponible para gastar'), findsOneWidget);
       expect(container.read(biometricsEnabledProvider), isTrue);
       expect(container.read(currentUserProvider).fullName, 'Ana Gómez');
+    });
+
+    testWidgets('"siguiente" en el teclado pasa al campo que sigue', (
+      tester,
+    ) async {
+      await openAccess(tester, Routes.signUp);
+      bool focused(int i) => tester
+          .widget<EditableText>(find.byType(EditableText).at(i))
+          .focusNode
+          .hasFocus;
+      await tester.showKeyboard(find.byType(TextField).first);
+      for (final next in [1, 2]) {
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await tester.pumpAndSettle();
+        expect(focused(next), isTrue);
+      }
+      // Al final guarda el teclado y deja ver lo que falta.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(focused(2), isFalse);
     });
 
     testWidgets('volver no borra lo escrito', (tester) async {
@@ -552,6 +583,27 @@ void main() {
       await locked(tester, prefs: {'pin_failed': 2});
       await typePin(tester, '000000');
       expect(find.text('Entrar con mi correo'), findsOneWidget);
+      // Ni siquiera cerrándola en la pantalla que lo explica.
+      await tester.pumpWidget(const SizedBox());
+      await locked(tester, prefs: {'pin_failed': 3});
+      expect(find.byType(NumberPad), findsNothing);
+      expect(find.textContaining('no coincidió 3 veces'), findsOneWidget);
+    });
+
+    testWidgets('si el teléfono no puede leer el PIN, no se queda trabado', (
+      tester,
+    ) async {
+      await locked(tester, identity: BrokenVault());
+      await typePin(tester, '123456');
+      expect(
+        find.text('No pudimos revisar tu PIN. Escríbelo otra vez.'),
+        findsOneWidget,
+      );
+      // Siempre queda la salida.
+      await tapText(tester, 'Cerrar sesión');
+      await tester.tap(find.widgetWithText(FilledButton, 'Cerrar sesión'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomePage), findsOneWidget);
     });
 
     testWidgets('sin PIN en el teléfono no pide uno imposible', (tester) async {

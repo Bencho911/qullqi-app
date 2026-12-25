@@ -63,8 +63,21 @@ class _LockPageState extends ConsumerState<LockPage> {
     super.dispose();
   }
 
+  Future<bool> _hasPin() async {
+    try {
+      return await _identity.hasPin();
+    } on Object {
+      // Lo guardado no se puede leer (pasa al restaurar un teléfono).
+      return false;
+    }
+  }
+
   Future<void> _start() async {
-    if (!await _identity.hasPin()) {
+    if (ref.read(pinAttemptsProvider) >= maxPinAttempts) {
+      setState(() => _out = _Out.attempts);
+      return;
+    }
+    if (!await _hasPin()) {
       if (mounted) setState(() => _out = _Out.noPin);
       return;
     }
@@ -107,8 +120,9 @@ class _LockPageState extends ConsumerState<LockPage> {
   }
 
   Future<String?> _checkPin(String pin) async {
-    if (await _identity.checkPin(pin)) {
-      if (!mounted) return null;
+    final ok = await _identity.checkPin(pin);
+    if (!mounted) return null;
+    if (ok) {
       Haptics.commit();
       _unlock();
       return null;
@@ -119,9 +133,9 @@ class _LockPageState extends ConsumerState<LockPage> {
     setState(() => _notRecognized = null);
     final left = maxPinAttempts - ref.read(pinAttemptsProvider);
     if (left <= 0) {
-      // Se borra ya: si alguien cierra la app aquí, no gana más intentos.
-      await _identity.clearPin();
-      await attempts.reset();
+      // El PIN se borra ya y la cuenta de intentos sigue hasta entrar de nuevo:
+      // si alguien cierra la app aquí, no gana más.
+      await forgetPin(_identity);
       if (mounted) setState(() => _out = _Out.attempts);
       return null;
     }
@@ -135,9 +149,9 @@ class _LockPageState extends ConsumerState<LockPage> {
   Future<void> _signOut({bool toSignIn = false}) async {
     final router = ref.read(routerProvider);
     if (toSignIn) ref.read(accessDraftProvider.notifier).keepEmail(_user.email);
-    await ref.read(pinAttemptsProvider.notifier).reset();
-    await _identity.clearPin();
-    await ref.read(sessionProvider.notifier).signOut();
+    final attempts = ref.read(pinAttemptsProvider.notifier);
+    await endSession(_identity, ref.read(sessionProvider.notifier));
+    await attempts.reset();
     if (!toSignIn) return;
     router.go(Routes.welcome);
     unawaited(router.push(Routes.signIn));

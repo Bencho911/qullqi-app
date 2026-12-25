@@ -14,8 +14,8 @@ import 'package:inti/features/auth/data/access_draft.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/auth/presentation/phone_page.dart';
 import 'package:inti/features/auth/presentation/validators.dart';
-import 'package:inti/features/auth/presentation/widgets/access_fields.dart';
 import 'package:inti/features/auth/presentation/widgets/access_header.dart';
+import 'package:inti/features/auth/presentation/widgets/code_field.dart';
 
 /// Segundos para poder pedir otro código.
 const int _resendSeconds = 30;
