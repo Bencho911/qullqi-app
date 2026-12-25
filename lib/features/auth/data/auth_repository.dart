@@ -34,6 +34,9 @@ abstract interface class AuthRepository {
 
   /// Envía el enlace para crear una contraseña nueva.
   Future<void> sendPasswordReset(String email);
+
+  /// Elimina la cuenta de Inti con todo lo que guarda.
+  Future<void> deleteAccount();
 }
 
 final authRepositoryProvider = Provider<AuthRepository>(
@@ -111,6 +114,11 @@ class MockAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendPasswordReset(String email) async {
+    await Future<void>.delayed(latency);
+  }
+
+  @override
+  Future<void> deleteAccount() async {
     await Future<void>.delayed(latency);
   }
 }

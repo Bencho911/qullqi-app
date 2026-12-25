@@ -1,159 +1,375 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
+import 'package:inti/app/routes.dart';
+import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
-import 'package:inti/core/widgets/scope_switcher.dart';
+import 'package:inti/core/theme/theme_mode.dart';
+import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/auth/data/auth_repository.dart';
+import 'package:inti/features/profile/data/devices_repository.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 const tall = Size(390, 1800);
 
-Future<void> openProfile(
+Future<ProviderContainer> openProfile(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
   Size size = tall,
   double textScale = 1,
+  IdentityVerifier? identity,
+  String route = Routes.profile,
+  Map<String, Object> prefs = const {},
 }) async {
-  await pumpApp(tester, mode: mode, size: size, textScale: textScale);
-  await tester.tap(find.byTooltip('Tu perfil'));
+  final container = await pumpApp(
+    tester,
+    mode: mode,
+    size: size,
+    textScale: textScale,
+    identity: identity,
+    prefs: prefs,
+  );
+  unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
+  return container;
 }
 
 Future<void> typePin(WidgetTester tester, String pin) async {
   for (final d in pin.split('')) {
-    await tester.tap(find.bySemanticsLabel(d).last);
+    await tester.tap(
+      find.descendant(of: find.byType(NumberPad), matching: find.text(d)),
+    );
     await tester.pump();
   }
+  // El sexto punto se queda un instante antes de revisar.
+  await tester.pump(const Duration(milliseconds: 200));
   await tester.pumpAndSettle();
 }
 
+/// Teléfono sin huella configurada.
+class NoSensor extends MockIdentityVerifier {
+  NoSensor() : super(latency: Duration.zero);
+
+  @override
+  Future<bool> hasBiometrics() async => false;
+}
+
+/// Sensor que no reconoce a quien lo toca.
+class NoFinger extends MockIdentityVerifier {
+  NoFinger() : super(latency: Duration.zero);
+
+  @override
+  Future<bool> verifyBiometrics(String reason) async => false;
+}
+
 void main() {
-  testWidgets('editar nombre y celular', (tester) async {
-    final container = await pumpApp(tester, size: tall);
-    await tester.tap(find.byTooltip('Tu perfil'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Camilo Restrepo Gómez'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'Camila Restrepo');
-    await tester.enterText(find.byType(TextField).at(1), '3001112233');
-    await tester.tap(find.text('Guardar datos'));
-    await tester.pumpAndSettle();
-    expect(find.text('Guardamos tus datos'), findsOneWidget);
-    expect(find.text('Camila Restrepo'), findsOneWidget);
-    expect(container.read(currentUserProvider).phone, '+57 300 111 2233');
+  testWidgets('el perfil solo tiene tu cuenta y los ajustes', (tester) async {
+    await openProfile(tester);
+    // Las herramientas viven en su pestaña.
+    for (final gone in [
+      'Conexiones con bancos',
+      'Herramientas del negocio',
+      'Compartir con otros',
+      'Impuestos y obligaciones',
+      'Reglas de categorías',
+    ]) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
   });
 
-  testWidgets('cerrar con cambios sin guardar pregunta', (tester) async {
-    await pumpApp(tester, size: tall);
-    await tester.tap(find.byTooltip('Tu perfil'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Camilo Restrepo Gómez'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'Camila Restrepo');
-    await tester.pump();
-    await tester.tap(find.byType(CloseButton));
-    await tester.pumpAndSettle();
-    expect(find.text('¿Descartar los cambios?'), findsOneWidget);
-    await tester.tap(find.text('Seguir editando'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tus datos'), findsOneWidget);
-    await tester.tap(find.byType(CloseButton));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Descartar cambios'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tu perfil'), findsOneWidget);
-    expect(find.text('Camilo Restrepo Gómez'), findsOneWidget);
+  group('Nombre y celular', () {
+    testWidgets('se cambian y se guardan', (tester) async {
+      final container = await openProfile(tester);
+      await tapText(tester, 'Camilo Restrepo Gómez');
+      await writeIn(tester, 'Nombre y apellido', 'Camila Restrepo');
+      await writeIn(tester, 'Celular', '3001112233');
+      await tapText(tester, 'Guardar datos');
+      expect(find.text('Guardamos tus datos'), findsOneWidget);
+      expect(find.text('Camila Restrepo'), findsOneWidget);
+      expect(container.read(currentUserProvider).phone, '+57 300 111 2233');
+    });
+
+    testWidgets('un dato mal escrito se explica bajo su campo', (tester) async {
+      await openProfile(tester, route: Routes.editProfile);
+      await writeIn(tester, 'Nombre y apellido', 'Camila');
+      await writeIn(tester, 'Celular', '601555');
+      await tapText(tester, 'Guardar datos');
+      expect(find.text('Escribe tu nombre y tu apellido.'), findsOneWidget);
+      expect(find.text('Son 10 dígitos y empiezan por 3.'), findsOneWidget);
+    });
+
+    testWidgets('cerrar con cambios sin guardar pregunta', (tester) async {
+      await openProfile(tester);
+      await tapText(tester, 'Camilo Restrepo Gómez');
+      // Sin cambios se cierra de una vez.
+      await closeTask(tester);
+      expect(find.text('¿Descartar los cambios?'), findsNothing);
+      await tapText(tester, 'Camilo Restrepo Gómez');
+      await writeIn(tester, 'Celular', '3001112233');
+      await closeTask(tester);
+      expect(find.text('¿Descartar los cambios?'), findsOneWidget);
+      await tapText(tester, 'Seguir editando');
+      await closeTask(tester);
+      await tapText(tester, 'Descartar cambios');
+      expect(find.text('+57 310 555 0142', skipOffstage: false), findsNothing);
+      expect(find.textContaining('+57 310 555 0142'), findsOneWidget);
+    });
   });
 
-  testWidgets('cambiar el PIN pide el actual', (tester) async {
-    final handle = tester.ensureSemantics();
-    final container = await pumpApp(tester, size: tall);
-    await tester.tap(find.byTooltip('Tu perfil'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cambiar PIN'));
-    await tester.pumpAndSettle();
-    await typePin(tester, '000000');
-    expect(find.text('PIN incorrecto. Te quedan 2 intentos.'), findsOneWidget);
-    await typePin(tester, '123456');
-    expect(find.text('Escribe tu PIN nuevo.'), findsOneWidget);
-    await typePin(tester, '482915');
-    await typePin(tester, '482915');
-    expect(find.text('Cambiamos tu PIN'), findsOneWidget);
-    // checkPin espera una demora: corre fuera del reloj simulado.
-    final ok = await tester.runAsync(
-      () => container.read(identityVerifierProvider).checkPin('482915'),
-    );
-    expect(ok, isTrue);
-    handle.dispose();
+  group('PIN', () {
+    testWidgets('cambiarlo pide el actual y repetir el nuevo', (tester) async {
+      final container = await openProfile(tester, route: Routes.changePin);
+      await typePin(tester, '000000');
+      expect(
+        find.text('El PIN no coincide. Te quedan 2 intentos.'),
+        findsOneWidget,
+      );
+      await typePin(tester, '123456');
+      expect(find.text('Crea tu PIN nuevo'), findsOneWidget);
+      await typePin(tester, '482915');
+      await typePin(tester, '482916');
+      expect(
+        find.text('No coincide con el nuevo. Escríbelo otra vez.'),
+        findsOneWidget,
+      );
+      await typePin(tester, '482915');
+      expect(find.text('Cambiamos tu PIN'), findsOneWidget);
+      // checkPin espera una demora: corre fuera del reloj simulado.
+      final ok = await tester.runAsync(
+        () => container.read(identityVerifierProvider).checkPin('482915'),
+      );
+      expect(ok, isTrue);
+    });
+
+    testWidgets('tres errores: sale y dice que no cambió nada', (tester) async {
+      await openProfile(tester, route: Routes.changePin);
+      for (var i = 0; i < maxPinAttempts; i++) {
+        await typePin(tester, '000000');
+      }
+      expect(
+        find.text('El PIN no coincidió 3 veces. No cambiamos nada.'),
+        findsOneWidget,
+      );
+      expect(find.byType(NumberPad), findsNothing);
+    });
   });
 
-  testWidgets('activar la huella pide reconocerla y se recuerda', (
+  group('Huella o rostro', () {
+    testWidgets('activarla pide reconocerla y se recuerda', (tester) async {
+      final container = await openProfile(tester);
+      await tapText(tester, 'Entrar con huella o rostro');
+      expect(container.read(biometricsEnabledProvider), isTrue);
+      expect(
+        container.read(sharedPreferencesProvider).getBool('biometrics_enabled'),
+        isTrue,
+      );
+    });
+
+    testWidgets('si no reconoce o no hay sensor, lo dice y queda apagada', (
+      tester,
+    ) async {
+      for (final (identity, message) in [
+        (NoSensor(), 'Este teléfono no tiene huella o rostro.'),
+        (NoFinger(), 'No pudimos reconocerte.'),
+      ]) {
+        final container = await openProfile(tester, identity: identity);
+        await tapText(tester, 'Entrar con huella o rostro');
+        expect(find.textContaining(message), findsOneWidget);
+        expect(container.read(biometricsEnabledProvider), isFalse);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
+  group('Tengo negocio', () {
+    testWidgets('ocultarlo dice qué se deja de ver y se puede deshacer', (
+      tester,
+    ) async {
+      final container = await openProfile(tester, prefs: {'scope': 'business'});
+      const label = 'Tengo negocio o soy independiente';
+      await tapText(tester, label);
+      expect(find.text('2 cuentas del negocio'), findsOneWidget);
+      expect(find.text(r'$3.750.000'), findsOneWidget);
+      // Arrepentirse no cambia nada.
+      await tapText(tester, 'Mejor no');
+      expect(container.read(currentUserProvider).hasBusiness, isTrue);
+
+      await tapText(tester, label);
+      await tapText(tester, 'Ocultar mi negocio');
+      expect(container.read(currentUserProvider).hasBusiness, isFalse);
+      expect(container.read(scopeProvider), Scope.personal);
+      await tapText(tester, 'Deshacer');
+      expect(container.read(currentUserProvider).hasBusiness, isTrue);
+      expect(container.read(scopeProvider), Scope.business);
+    });
+
+    testWidgets('sin negocio no hay selector ni avisos de facturas', (
+      tester,
+    ) async {
+      final container = await openProfile(
+        tester,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+      );
+      expect(find.textContaining('8 de 8 encendidos'), findsOneWidget);
+      // Encenderlo no pregunta: no esconde nada.
+      await tapText(tester, 'Tengo negocio o soy independiente');
+      expect(container.read(currentUserProvider).hasBusiness, isTrue);
+      expect(find.textContaining('10 de 10 encendidos'), findsOneWidget);
+      await goBack(tester);
+      expect(find.byType(ScopeSwitcher), findsOneWidget);
+    });
+  });
+
+  group('Ajustes de la app', () {
+    testWidgets('apagar un aviso se refleja en el perfil', (tester) async {
+      await openProfile(tester);
+      expect(
+        find.text('10 de 10 encendidos. Solo en la campana.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Avisos');
+      await tapText(tester, 'Movimientos grandes');
+      await goBack(tester);
+      expect(
+        find.text('9 de 10 encendidos. Solo en la campana.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('la vibración se apaga y se recuerda', (tester) async {
+      addTearDown(() => Haptics.enabled = true);
+      final container = await openProfile(tester);
+      await tapText(tester, 'Vibración');
+      expect(container.read(hapticsEnabledProvider), isFalse);
+      expect(Haptics.enabled, isFalse);
+      expect(
+        container.read(sharedPreferencesProvider).getBool('haptics'),
+        isFalse,
+      );
+    });
+
+    testWidgets('elegir la noche se ve y se recuerda', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await openProfile(tester);
+      await tapNamed(tester, 'Noche');
+      expect(container.read(themeModeProvider), ThemeMode.dark);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Noche')),
+        isSemantics(isSelected: true, isButton: true, hasTapAction: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('el correo de ayuda se copia', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      await openProfile(tester);
+      await tapText(tester, 'Escríbenos');
+      expect(copied, 'ayuda@inti.app');
+      expect(find.text('Copiamos ayuda@inti.app'), findsOneWidget);
+    });
+  });
+
+  group('Dispositivos', () {
+    testWidgets('cerrar la sesión en los demás se mantiene', (tester) async {
+      await openProfile(tester);
+      await tapText(tester, 'Dispositivos con tu cuenta');
+      expect(find.text('iPad'), findsOneWidget);
+      await tapText(tester, 'Cerrar sesión en los demás');
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Cerrar sesión en los demás'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('iPad'), findsNothing);
+      // Al volver a entrar sigue cerrada.
+      await goBack(tester);
+      await tapText(tester, 'Dispositivos con tu cuenta');
+      expect(find.text('iPad'), findsNothing);
+      expect(
+        find.text('Tu sesión no está abierta en ningún otro.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si no se pudo cerrar, lo dice y los sigue mostrando', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          devicesRepositoryProvider.overrideWithValue(_StuckDevices()),
+        ],
+      );
+      unawaited(container.read(routerProvider).push<void>(Routes.devices));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Cerrar sesión en los demás');
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Cerrar sesión en los demás'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No pudimos cerrarlas.'), findsOneWidget);
+      expect(find.text('iPad'), findsOneWidget);
+    });
+
+    testWidgets('cambiar la contraseña envía un enlace al correo', (
+      tester,
+    ) async {
+      final auth = _CountingAuth();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [authRepositoryProvider.overrideWithValue(auth)],
+      );
+      unawaited(container.read(routerProvider).push<void>(Routes.devices));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Cambiar contraseña');
+      expect(auth.resets, [testUser.email]);
+      expect(
+        find.text('Te enviamos un enlace a ${testUser.email}'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('cerrar sesión dice qué se conserva y vuelve a la bienvenida', (
     tester,
   ) async {
-    final container = await pumpApp(tester, size: tall);
-    await tester.tap(find.byTooltip('Tu perfil'));
+    final container = await openProfile(tester);
+    await tapText(tester, 'Cerrar sesión');
+    expect(find.textContaining('siguen guardados'), findsOneWidget);
+    await tapText(tester, 'Seguir en Inti');
+    expect(container.read(sessionProvider).status, SessionStatus.unlocked);
+    await tapText(tester, 'Cerrar sesión');
+    await tester.tap(find.widgetWithText(FilledButton, 'Cerrar sesión'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Entrar con huella o Face ID'));
-    await tester.pumpAndSettle();
-    expect(container.read(biometricsEnabledProvider), isTrue);
-    expect(
-      container.read(sharedPreferencesProvider).getBool('biometrics_enabled'),
-      isTrue,
-    );
-  });
-
-  testWidgets('apagar el negocio quita el selector de vista', (tester) async {
-    await openProfile(tester);
-    await tester.tap(find.text('Tengo negocio o soy independiente'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    expect(find.byType(ScopeSwitcher), findsNothing);
-  });
-
-  testWidgets('apagar un aviso se refleja en el perfil', (tester) async {
-    await openProfile(tester);
-    expect(find.text('10 de 10 encendidos'), findsOneWidget);
-    await tester.tap(find.text('Avisos'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Movimientos grandes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    expect(find.text('9 de 10 encendidos'), findsOneWidget);
-  });
-
-  testWidgets('cerrar la sesión en otros dispositivos', (tester) async {
-    await openProfile(tester);
-    await tester.tap(find.text('Dispositivos con tu cuenta'));
-    await tester.pumpAndSettle();
-    expect(find.text('iPad'), findsOneWidget);
-    await tester.tap(find.text('Cerrar sesión en los demás'));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Cerrar sesión en los demás'),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('iPad'), findsNothing);
-  });
-
-  testWidgets('eliminar la cuenta pide confirmar y el PIN', (tester) async {
-    final handle = tester.ensureSemantics();
-    final container = await pumpApp(tester, size: tall);
-    await tester.tap(find.byTooltip('Tu perfil'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar mi cuenta'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Eliminar mi cuenta'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('monto alto'), findsNothing);
-    expect(find.text('Por seguridad, escribe tu PIN de Inti.'), findsOneWidget);
-    await typePin(tester, '123456');
-    expect(container.read(sessionProvider).status, SessionStatus.signedOut);
     expect(find.text('Ya tengo cuenta'), findsOneWidget);
-    handle.dispose();
+    expect(await container.read(identityVerifierProvider).hasPin(), isFalse);
   });
 
   group('Capturas y accesibilidad', () {
@@ -172,20 +388,20 @@ void main() {
 
     testWidgets('subpáginas', (tester) async {
       final handle = tester.ensureSemantics();
-      await openProfile(tester, size: phone);
-      for (final (label, name) in [
-        ('Camilo Restrepo Gómez', 'edit'),
-        ('Avisos', 'notices'),
+      final container = await pumpApp(tester, size: tall);
+      for (final (route, name) in [
+        (Routes.editProfile, 'edit'),
+        (Routes.notificationSettings, 'notices'),
+        (Routes.devices, 'devices'),
       ]) {
-        await scrollIntoView(tester, find.text(label));
-        await tester.tap(find.text(label));
+        unawaited(container.read(routerProvider).push<void>(route));
         await tester.pumpAndSettle();
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/profile_$name.png'),
         );
         await expectAccessible(tester);
-        // "Tus datos" es un formulario (cierra); "Avisos" vuelve atrás.
+        // "Nombre y celular" es un formulario (cierra); las demás vuelven.
         await tester.tap(
           find.byWidgetPredicate((w) => w is BackButton || w is CloseButton),
         );
@@ -203,4 +419,20 @@ void main() {
       );
     });
   });
+}
+
+class _StuckDevices extends MockDevicesRepository {
+  _StuckDevices() : super(latency: Duration.zero);
+
+  @override
+  Future<void> closeOthers() async => throw Exception('sin respuesta');
+}
+
+class _CountingAuth extends MockAuthRepository {
+  _CountingAuth() : super(latency: Duration.zero);
+
+  final resets = <String>[];
+
+  @override
+  Future<void> sendPasswordReset(String email) async => resets.add(email);
 }

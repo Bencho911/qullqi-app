@@ -16,6 +16,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/access_draft.dart';
 import 'package:inti/features/auth/data/pin_attempts.dart';
 import 'package:inti/features/auth/presentation/widgets/pin_page.dart';
+import 'package:inti/features/profile/presentation/account_actions.dart';
 
 /// Por qué ya no se puede entrar con el PIN.
 enum _Out {
@@ -146,10 +147,7 @@ class _LockPageState extends ConsumerState<LockPage> {
     final ok = await confirmDestructive(
       context,
       title: '¿Cerrar sesión?',
-      message:
-          'Borramos el PIN de este teléfono y dejan de llegarte avisos aquí. '
-          'Tus cuentas, movimientos y metas siguen guardados: para volver a '
-          'entrar necesitas tu correo y tu contraseña.',
+      message: signOutMessage,
       confirmLabel: 'Cerrar sesión',
       cancelLabel: 'Seguir en Inti',
     );
