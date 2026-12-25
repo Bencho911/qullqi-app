@@ -138,10 +138,7 @@ class HomePage extends ConsumerWidget {
         ],
       ),
       if (d.scope == Scope.business)
-        Padding(
-          padding: AppSpace.side.copyWith(top: AppSpace.section),
-          child: BusinessSummaryCard(month: d.business, now: d.now),
-        ),
+        BusinessSummaryCard(month: d.business, now: d.now),
       MonthSection(
         forecast: d.forecast,
         summary: s,
