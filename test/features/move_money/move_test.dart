@@ -3,6 +3,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/move_money/data/money_mover.dart';
+import 'package:inti/features/move_money/domain/card_amounts.dart';
 import 'package:inti/features/move_money/domain/move.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -46,6 +47,30 @@ void main() {
       expect(v('nequi', 'bancolombia', 300000), isNull);
       // Daviplata (negocio) también tiene autorizado mover plata.
       expect(v('daviplata', 'nequi', 1000), isNull);
+    });
+
+    test('lo de la cuenta de origen se dice antes que el monto', () async {
+      final a = await snapshot();
+      expect(
+        validateMove(from: a['davivienda'], to: a['nequi'], amount: 0),
+        MoveProblem.sourceDisconnected,
+      );
+      expect(
+        validateMove(from: null, to: a['nequi'], amount: 1000),
+        MoveProblem.missingAccount,
+      );
+    });
+
+    test('el mensaje trae la cifra para corregir', () async {
+      final a = await snapshot();
+      expect(
+        moveProblemMessage(MoveProblem.insufficientFunds, from: a['nequi']),
+        r'En Nequi hay $850.000. Baja el monto o elige otra cuenta.',
+      );
+      expect(
+        moveProblemMessage(MoveProblem.overDailyLimit),
+        contains(r'hasta $5.000.000 al día'),
+      );
     });
 
     test('el tope diario se respeta', () {
@@ -116,6 +141,46 @@ void main() {
       expect(b['bancolombia']!.balance, 3200000 - 320000);
     });
 
+    test('la misma orden, repetida, se ejecuta una sola vez', () async {
+      final a = await snapshot();
+      final bank = mover();
+      Future<MoveResult> send() => bank.move(
+        from: a['nequi']!,
+        to: a['bancolombia']!,
+        amount: 100000,
+        requestId: 'orden-1',
+      );
+      final first = await send();
+      final second = await send();
+      expect(second.reference, first.reference);
+      expect((await snapshot())['nequi']!.balance, 750000);
+    });
+
+    test('si se pierde la respuesta, la plata sí pudo salir', () async {
+      final a = await snapshot();
+      final bank = mover();
+      Future<MoveResult> send() => bank.move(
+        from: a['nequi']!,
+        to: a['bancolombia']!,
+        amount: 100014,
+        requestId: 'orden-2',
+      );
+      await expectLater(send(), throwsA(isNot(isA<MoveNotSent>())));
+      expect((await snapshot())['nequi']!.balance, 850000 - 100014);
+      // Con el mismo número, volver a mandarla no la repite.
+      expect((await send()).status, MoveStatus.done);
+      expect((await snapshot())['nequi']!.balance, 850000 - 100014);
+    });
+
+    test('si no alcanza a salir, no se mueve nada', () async {
+      final a = await snapshot();
+      await expectLater(
+        mover().move(from: a['nequi']!, to: a['bancolombia']!, amount: 100015),
+        throwsA(isA<MoveNotSent>()),
+      );
+      expect((await snapshot())['nequi']!.balance, 850000);
+    });
+
     test('si el banco rechaza no se mueve nada', () async {
       final a = await snapshot();
       final r = await mover().move(
@@ -128,6 +193,63 @@ void main() {
       final b = await snapshot();
       expect(b['nequi']!.balance, 850000);
     });
+  });
+
+  group('Cuánto pagar de una tarjeta', () {
+    Account card({int debt = 1000000, int? statement, int? minimum}) => Account(
+      id: 'c',
+      institution: 'Banco',
+      kind: AccountKind.creditCard,
+      last4: '1234',
+      ownership: Ownership.personal,
+      balance: debt,
+      statementBalance: statement,
+      minimumPayment: minimum,
+      status: ConnectionStatus.connected,
+      lastSync: now,
+    );
+
+    test('total y mínimo, y todo si debe más que lo de este mes', () {
+      expect(cardAmounts(card(statement: 600000, minimum: 80000)), {
+        CardAmount.total: 600000,
+        CardAmount.minimum: 80000,
+        CardAmount.everything: 1000000,
+      });
+    });
+
+    test('no salen opciones que dicen lo mismo', () {
+      expect(cardAmounts(card(statement: 1000000)), {
+        CardAmount.total: 1000000,
+      });
+      // El mínimo no puede pasar de lo que falta.
+      expect(cardAmounts(card(debt: 50000, statement: 50000, minimum: 80000)), {
+        CardAmount.total: 50000,
+      });
+      expect(cardAmounts(card(debt: 0, statement: 0)), isEmpty);
+    });
+
+    test('ya pagó lo de este mes: queda pagar todo', () {
+      expect(cardAmounts(card(statement: 0, minimum: 80000)), {
+        CardAmount.everything: 1000000,
+      });
+    });
+
+    test(
+      'la orden dice cómo queda cada cuenta y cuánto puede costar',
+      () async {
+        final a = await snapshot();
+        final order = MoveOrder(
+          from: a['bancolombia']!,
+          to: a['visa']!,
+          amount: 320000,
+          requestId: 'x',
+        );
+        expect(order.paysCard, isTrue);
+        expect(order.fromAfter, 2880000);
+        expect(order.toAfter, 1000000);
+        expect(order.gmf, 1280);
+      },
+    );
   });
 
   group('Libro de movimientos manuales', () {

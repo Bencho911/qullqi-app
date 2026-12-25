@@ -1,164 +1,583 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
+import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 Finder tab(String label) => find.bySemanticsLabel(RegExp('^$label, pestaña'));
 
 /// Abre la pestaña Movimientos.
-Future<void> openTransactions(
+Future<ProviderContainer> openTransactions(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   Size size = phone,
+  List<Override> overrides = const [],
+  Map<String, Object> prefs = const {},
 }) async {
-  final handle = tester.ensureSemantics();
-  await pumpApp(tester, mode: mode, textScale: textScale, size: size);
-  await tester.tap(tab('Movimientos'));
+  final container = await pumpApp(
+    tester,
+    mode: mode,
+    textScale: textScale,
+    size: size,
+    overrides: overrides,
+    prefs: prefs,
+  );
+  container.read(routerProvider).go(Routes.transactions);
   await tester.pumpAndSettle();
-  handle.dispose();
+  return container;
+}
+
+Future<void> open(
+  WidgetTester tester,
+  ProviderContainer container,
+  String route,
+) async {
+  unawaited(container.read(routerProvider).push<void>(route));
+  await tester.pumpAndSettle();
+}
+
+Future<void> search(WidgetTester tester, String text) async {
+  await tester.enterText(find.byType(TextField), text);
+  await tester.pumpAndSettle();
+}
+
+/// Toca lo que ya está a la vista, sin desplazar la pantalla.
+Future<void> tapSeen(WidgetTester tester, String text) async {
+  await tester.tap(find.text(text).first);
+  await tester.pumpAndSettle();
+}
+
+/// Toca "Ver 12 movimientos" en la hoja de filtros.
+Future<void> applyFilters(WidgetTester tester) async {
+  await tester.tap(find.textContaining(RegExp(r'^Ver \d+ movimiento')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> scrollTo(WidgetTester tester, Finder f) => tester
     .scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
 
+/// Movimientos con una respuesta que la prueba controla.
+class FakeTransactions extends MockTransactionsRepository {
+  FakeTransactions({this.items, this.failures = 0})
+    : super(now: () => testNow, latency: Duration.zero);
+
+  /// Reemplaza los de ejemplo.
+  final List<Transaction>? items;
+
+  /// Cuántas veces falla al cargar antes de responder.
+  int failures;
+
+  @override
+  Stream<List<Transaction>> watch() {
+    if (failures > 0) {
+      failures--;
+      return Stream.error(Exception('sin respuesta'));
+    }
+    return items == null ? super.watch() : Stream.value(items!);
+  }
+}
+
+/// Guarda cuando la prueba lo dice, para ver qué pasa mientras tanto.
+class SlowTransactions extends MockTransactionsRepository {
+  SlowTransactions() : super(now: () => testNow, latency: Duration.zero);
+
+  Completer<void> gate = Completer<void>();
+  final List<Transaction> updates = [];
+
+  @override
+  Future<void> update(Transaction transaction) async {
+    updates.add(transaction);
+    await gate.future;
+    await super.update(transaction);
+  }
+}
+
+Override using(TransactionsRepository repo) =>
+    transactionsRepositoryProvider.overrideWithValue(repo);
+
 void main() {
   group('Lista', () {
-    testWidgets('agrupa por día y resume el mes sin traslados', (tester) async {
+    testWidgets('dice cuánto se fue en el mes, sin traslados, y lo agrupa', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
       await openTransactions(tester, size: const Size(390, 1600));
-      expect(find.text('Este mes · sin traslados'), findsOneWidget);
-      expect(semanticsLabel('Ingresos: 5.571.000 pesos'), findsOneWidget);
-      expect(find.text('Hoy'), findsWidgets);
-      expect(find.text('Ayer'), findsOneWidget);
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+      expect(semanticsLabel('511.900 pesos'), findsOneWidget);
+      expect(find.text(r'Hasta hoy entraron $5.571.000.'), findsOneWidget);
+      // Cada día lleva su total.
+      expect(semanticsLabel('Hoy. Gastaste 85.400 pesos'), findsOneWidget);
+      expect(semanticsLabel('Ayer. Gastaste 299.500 pesos'), findsOneWidget);
       expect(find.text('Éxito Chapinero'), findsOneWidget);
+      // El dibujo de los días se dice en una frase.
+      expect(
+        find.bySemanticsLabel(RegExp('^Gastaste en 5 días. El más alto fue')),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
-    testWidgets('busca sin importar tildes', (tester) async {
+    testWidgets('explica qué cuenta y qué no', (tester) async {
       await openTransactions(tester);
-      await tester.enterText(find.byType(TextField), 'exito');
-      await tester.pumpAndSettle();
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(find.text('Tu plata en octubre'), findsOneWidget);
+      expect(find.text(r'+$5.059.100'), findsOneWidget);
+      expect(find.textContaining(r'No contamos los $420.000'), findsOneWidget);
+    });
+
+    testWidgets('va a los meses anteriores y vuelve', (tester) async {
+      await openTransactions(tester, size: const Size(390, 1600));
+      await tapNamed(tester, 'Ver septiembre');
+      expect(find.text('Gastaste en septiembre'), findsOneWidget);
+      expect(find.text('Arriendo septiembre'), findsOneWidget);
+      expect(find.text('Éxito Chapinero'), findsOneWidget);
+      // Los traslados de este mes no vienen al caso en septiembre.
+      expect(find.textContaining('por revisar'), findsNothing);
+      await tapNamed(tester, 'Ver octubre');
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('al final de la lista sigue el mes anterior', (tester) async {
+      await openTransactions(tester);
+      await scrollTo(tester, find.text('Ver septiembre'));
+      await tapText(tester, 'Ver septiembre');
+      // Vuelve arriba: lo primero que se ve es de qué mes es.
+      expect(find.text('Gastaste en septiembre'), findsOneWidget);
+    });
+
+    testWidgets('busca sin importar tildes y dice cuánto suma', (tester) async {
+      await openTransactions(tester);
+      await search(tester, 'exito');
       expect(find.text('Éxito Chapinero'), findsOneWidget);
       expect(find.text('Starbucks Torre 72'), findsNothing);
-      expect(find.text('1 movimiento'), findsOneWidget);
+      expect(find.text(r'1 movimiento: gastaste $85.400.'), findsOneWidget);
+      // La cifra del mes no cambia al buscar.
+      expect(find.text(r'$511.900'), findsOneWidget);
     });
 
-    testWidgets('sin resultados ofrece limpiar los filtros', (tester) async {
+    testWidgets('sin resultados ofrece quitar los filtros', (tester) async {
       await openTransactions(tester);
-      await tester.enterText(find.byType(TextField), 'zzz');
-      await tester.pumpAndSettle();
-      expect(find.text('No encontramos movimientos'), findsOneWidget);
-      await tester.tap(find.text('Quitar filtros'));
-      await tester.pumpAndSettle();
+      await search(tester, 'zzz');
+      expect(find.text('Nada coincide con “zzz”'), findsOneWidget);
+      await tapText(tester, 'Quitar filtros');
       expect(find.text('Éxito Chapinero'), findsOneWidget);
     });
 
-    testWidgets('el chip de tipo filtra', (tester) async {
+    testWidgets('si está en otro mes, lo dice y lleva', (tester) async {
+      await openTransactions(tester);
+      await search(tester, 'arriendo');
+      expect(
+        find.text('En octubre no hay. En otras fechas hay 1.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Buscar en todas las fechas');
+      expect(find.text('Arriendo septiembre'), findsOneWidget);
+    });
+
+    testWidgets('el tipo se cambia a un toque', (tester) async {
       await openTransactions(tester, size: const Size(390, 1600));
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Ingresos'));
-      await tester.pumpAndSettle();
+      await tapSeen(tester, 'Ingresos');
       expect(find.text('Anticipo proyecto UX'), findsOneWidget);
       expect(find.text('Éxito Chapinero'), findsNothing);
     });
 
-    testWidgets('la hoja de filtros cambia el período al confirmar', (
+    testWidgets('un mes que apenas empieza ofrece el anterior', (tester) async {
+      await openTransactions(
+        tester,
+        overrides: [
+          nowProvider.overrideWithBuild((_, _) => DateTime(2026, 11, 1, 9)),
+        ],
+      );
+      expect(find.text('Aún nada en noviembre'), findsOneWidget);
+      // No hay filtros que quitar.
+      expect(find.text('Quitar filtros'), findsNothing);
+      await tapText(tester, 'Ver octubre');
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+      expect(find.text('Éxito Chapinero'), findsOneWidget);
+    });
+
+    testWidgets('sin ningún movimiento invita a empezar', (tester) async {
+      await openTransactions(
+        tester,
+        overrides: [using(FakeTransactions(items: const []))],
+      );
+      expect(find.text('Aquí verás en qué se va tu plata'), findsOneWidget);
+      await tapText(tester, 'Registrar gasto');
+      expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
+    });
+
+    testWidgets('si todo está en la otra vista, lo dice', (tester) async {
+      final personal = Transaction(
+        id: 'p1',
+        title: 'Panadería',
+        amount: 8000,
+        kind: TransactionKind.expense,
+        accountId: 'nequi',
+        categoryId: 'salidas',
+        ownership: Ownership.personal,
+        date: testNow,
+      );
+      await openTransactions(
+        tester,
+        prefs: {'scope': 'business'},
+        overrides: [
+          using(FakeTransactions(items: [personal])),
+        ],
+      );
+      expect(find.text('Nada en Negocio todavía'), findsOneWidget);
+      expect(
+        find.text('El movimiento que tienes está en Personal.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Ver Personal');
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('si falla la carga, se puede reintentar', (tester) async {
+      await openTransactions(
+        tester,
+        overrides: [using(FakeTransactions(failures: 1))],
+      );
+      expect(find.text('No pudimos cargar tus movimientos'), findsOneWidget);
+      await tapText(tester, 'Reintentar');
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('más opciones lleva a lo que se hace de vez en cuando', (
       tester,
     ) async {
       await openTransactions(tester);
-      await tester.tap(find.widgetWithText(ActionChip, 'Filtros'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Mes pasado'));
-      await tester.pumpAndSettle();
-      // Nada cambia hasta confirmar.
-      await tester.tap(find.text('Ver resultados'));
-      await tester.pumpAndSettle();
-      expect(find.text('Filtros (1)'), findsOneWidget);
-      expect(find.text('Mes pasado · sin traslados'), findsOneWidget);
+      await tapNamed(tester, 'Más opciones');
+      expect(find.text('Resumen'), findsOneWidget);
+      expect(find.text('Reglas'), findsOneWidget);
+      await tapText(tester, 'Importar extracto');
+      expect(find.text('Elegir archivo'), findsOneWidget);
+    });
+
+    testWidgets('un historial de mil no construye mil filas', (tester) async {
+      final many = [
+        for (var i = 0; i < 1000; i++)
+          Transaction(
+            id: 'n$i',
+            title: 'Compra $i',
+            amount: 1000 + i,
+            kind: TransactionKind.expense,
+            accountId: 'nequi',
+            categoryId: 'mercado',
+            ownership: Ownership.personal,
+            date: testNow.subtract(Duration(minutes: i)),
+          ),
+      ];
+      await openTransactions(
+        tester,
+        overrides: [using(FakeTransactions(items: many))],
+      );
+      expect(find.textContaining('Compra ').evaluate().length, lessThan(30));
+    });
+  });
+
+  group('Filtros', () {
+    testWidgets('dice cuántos quedan y nada cambia hasta confirmar', (
+      tester,
+    ) async {
+      await openTransactions(tester, size: const Size(390, 1600));
+      await tapSeen(tester, 'Filtros');
+      expect(find.text('Ver 15 movimientos'), findsOneWidget);
+      await tapText(tester, 'Todo el historial');
+      await tapText(tester, 'Mercado');
+      expect(find.text('Ver 4 movimientos'), findsOneWidget);
+      // Cerrar sin confirmar los deja como estaban.
+      await closeSheet(tester);
+      expect(find.text('Filtros'), findsOneWidget);
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+
+      await tapSeen(tester, 'Filtros');
+      await tapText(tester, 'Todo el historial');
+      await tapText(tester, 'Mercado');
+      await applyFilters(tester);
+      expect(find.text('Filtros 2'), findsOneWidget);
+      expect(find.text('Gastaste desde julio'), findsOneWidget);
+      expect(find.text('Éxito Chapinero'), findsNWidgets(4));
+    });
+
+    testWidgets('cada uno se quita con su propio toque', (tester) async {
+      await openTransactions(tester, size: const Size(390, 1600));
+      await tapSeen(tester, 'Filtros');
+      await tapText(tester, 'Todo el historial');
+      await tapText(tester, 'Mercado');
+      await applyFilters(tester);
+      await tapNamed(tester, 'Quitar el filtro Mercado');
+      expect(find.text('Filtros 1'), findsOneWidget);
+      await tapNamed(tester, 'Quitar el filtro Todo el historial');
+      expect(find.text('Filtros'), findsOneWidget);
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('si no queda nada, no deja ver una lista vacía', (
+      tester,
+    ) async {
+      await openTransactions(tester, size: const Size(390, 1600));
+      await tapSeen(tester, 'Filtros');
+      await tapText(tester, 'Hogar');
+      expect(find.text('Nada con estos filtros'), findsOneWidget);
+      await tapText(tester, 'Quitar filtros');
+      expect(find.text('Ver 15 movimientos'), findsOneWidget);
+    });
+
+    testWidgets('al cambiar de vista sigue el mes que se estaba viendo', (
+      tester,
+    ) async {
+      await openTransactions(tester);
+      await tapNamed(tester, 'Ver septiembre');
+      await tapSeen(tester, 'Personal');
+      expect(find.text('Gastaste en septiembre'), findsOneWidget);
+    });
+  });
+
+  group('Una sola cuenta', () {
+    testWidgets('muestra la suya sin tocar los filtros de la pestaña', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.accountTransactions('bancolombia'));
+      expect(find.text('Gastaste con Bancolombia en octubre'), findsOneWidget);
+      expect(semanticsLabel('81.700 pesos'), findsOneWidget);
+      expect(find.text('Starbucks Torre 72'), findsOneWidget);
+      expect(find.text('Rappi pedido'), findsNothing);
+      await tapNamed(tester, 'Ver septiembre');
+      await search(tester, 'arriendo');
       expect(find.text('Arriendo septiembre'), findsOneWidget);
+      expect(container.read(transactionFilterProvider).isDefault, isTrue);
+      await goBack(tester);
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('si la cuenta ya no está, hay salida', (tester) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.accountTransactions('otra'));
+      expect(find.text('Esta cuenta ya no está en Inti'), findsOneWidget);
+      expect(find.text('Ver tus cuentas'), findsOneWidget);
     });
   });
 
   group('Traslados por revisar', () {
-    testWidgets('confirmar uno lo saca de la cola y se puede deshacer', (
+    testWidgets('van de a uno, con origen y destino, y se puede deshacer', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       await openTransactions(tester);
-      expect(find.text('2 traslados por revisar'), findsOneWidget);
-      await tester.tap(find.text('Revisar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Es un traslado'), findsNWidgets(2));
-      await tester.tap(find.text('Es un traslado').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Es un traslado'), findsOneWidget);
-      expect(find.text('Listo: no lo contamos como gasto'), findsOneWidget);
-      await tester.tap(find.text('Deshacer'));
-      await tester.pumpAndSettle();
-      expect(find.text('Es un traslado'), findsNWidgets(2));
+      await tapSeen(tester, '2 traslados por revisar');
+      expect(find.text('1 de 2'), findsOneWidget);
+      expect(
+        find.text('¿Pasaste esta plata entre tus cuentas?'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('^Salió de Bancolombia')),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('^Llegó a Nequi')), findsOneWidget);
+      await tapText(tester, 'Sí, es un traslado');
+      expect(find.text('2 de 2'), findsOneWidget);
+      await tapNamed(tester, 'Deshacer la respuesta anterior');
+      expect(find.text('1 de 2'), findsOneWidget);
+      expect(find.text(r'$300.000'), findsOneWidget);
+      handle.dispose();
     });
 
-    testWidgets('al terminar dice que todo está revisado', (tester) async {
+    testWidgets('al terminar dice qué dejó de contar', (tester) async {
       await openTransactions(tester);
-      await tester.tap(find.text('Revisar'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Es un gasto').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Es un traslado').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Todo revisado'), findsOneWidget);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
+      await tapSeen(tester, '2 traslados por revisar');
+      await tapText(tester, 'No, fue un gasto');
+      await tapText(tester, 'Sí, es un traslado');
+      expect(find.text('Todo en orden'), findsOneWidget);
+      expect(
+        find.text(
+          r'Los $120.000 que pasaste entre tus cuentas no cuentan como gasto.',
+        ),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Listo');
       expect(find.textContaining('por revisar'), findsNothing);
+      // El que no era un traslado ahora sí cuenta.
+      expect(find.text(r'$811.900'), findsOneWidget);
+    });
+
+    testWidgets('dos toques seguidos no responden por el siguiente', (
+      tester,
+    ) async {
+      final repo = SlowTransactions();
+      final container = await openTransactions(
+        tester,
+        overrides: [using(repo)],
+      );
+      await open(tester, container, Routes.reviewTransfers);
+      final yes = find.text('Sí, es un traslado');
+      await tester.tap(yes);
+      await tester.pump();
+      await tester.tap(find.text('Guardando…'), warnIfMissed: false);
+      await tester.tap(find.text('No, fue un gasto'), warnIfMissed: false);
+      await tester.pump();
+      repo.gate.complete();
+      await tester.pumpAndSettle();
+      expect(repo.updates.map((t) => t.id), ['t7']);
+      expect(find.text('2 de 2'), findsOneWidget);
     });
   });
 
   group('Detalle', () {
-    Future<void> openDetail(WidgetTester tester, String title) async {
-      await openTransactions(tester, size: const Size(390, 1600));
-      await tester.tap(find.text(title));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('muestra el movimiento y no deja borrar los del banco', (
+    testWidgets('dice dónde, cuánto y cuándo, y no borra lo del banco', (
       tester,
     ) async {
-      await openDetail(tester, 'Éxito Chapinero');
-      expect(find.text('Movimiento'), findsOneWidget);
-      expect(find.text('Sábado, 24 de octubre · 14:32'), findsOneWidget);
-      expect(semanticsLabel('Gasto: 85.400 pesos'), findsOneWidget);
-      expect(find.textContaining('no borrarlo'), findsOneWidget);
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      expect(find.text('Éxito Chapinero'), findsWidgets);
+      expect(find.text('Sábado, 24 de octubre, 14:32'), findsOneWidget);
+      expect(semanticsLabel('menos 85.400 pesos'), findsOneWidget);
+      expect(find.textContaining('pero no eliminarlo'), findsOneWidget);
+      expect(find.text('Eliminar movimiento'), findsNothing);
+      // Las otras veces en el mismo sitio, a la vista.
+      expect(find.text('Tus 4 pagos aquí'), findsOneWidget);
+      expect(find.text('Más alto de lo normal'), findsOneWidget);
     });
 
-    testWidgets('cambia la categoría y lo refleja en la lista', (tester) async {
-      await openDetail(tester, 'Éxito Chapinero');
-      await tester.tap(find.text('Categoría'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Salud'));
-      await tester.pumpAndSettle();
-      expect(find.text('Categoría: Salud'), findsOneWidget);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'salud');
-      await tester.pumpAndSettle();
-      expect(find.text('Éxito Chapinero'), findsOneWidget);
+    testWidgets('un cobro doble lleva al otro', (tester) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.transaction('t20'));
+      expect(find.text('Puede estar cobrado dos veces'), findsOneWidget);
+      await tapText(tester, 'Ver el otro cobro');
+      expect(find.text('Viernes, 23 de octubre, 20:10'), findsOneWidget);
+    });
+
+    testWidgets('cambia la categoría y se puede deshacer', (tester) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.transaction('t1'));
+      await tapText(tester, 'Categoría');
+      await tapText(tester, 'Salud');
+      expect(find.text('Quedó en Salud'), findsOneWidget);
+      expect(find.text('Salud'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Mercado'), findsOneWidget);
+    });
+
+    testWidgets('usarla siempre crea la regla, y deshacer la quita', (
+      tester,
+    ) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.transaction('t1'));
+      await tapText(tester, 'Categoría');
+      await tapText(tester, 'Usar siempre para este comercio');
+      await tapText(tester, 'Salud');
+      expect(find.text('Desde ahora, siempre en Salud'), findsOneWidget);
+      final rule = container.read(categoryRulesProvider).single;
+      expect((rule.keyword, rule.categoryId), ('Éxito Chapinero', 'salud'));
+      await tapText(tester, 'Deshacer');
+      expect(container.read(categoryRulesProvider), isEmpty);
     });
 
     testWidgets('pasa un movimiento a Negocio', (tester) async {
-      await openDetail(tester, 'Éxito Chapinero');
-      await scrollTo(tester, find.text('¿De quién es?'));
-      await tester.tap(find.text('Negocio').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Lo pasamos a Negocio'), findsOneWidget);
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      expect(find.text('¿Es personal o del negocio?'), findsOneWidget);
+      await tapText(tester, 'Negocio');
+      expect(find.text('Ahora cuenta en Negocio'), findsOneWidget);
+    });
+
+    testWidgets('marca un gasto como traslado', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t4'));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      expect(find.text('Ya no cuenta como gasto'), findsOneWidget);
+      expect(find.text('No fue un traslado'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Starbucks Torre 72'), findsWidgets);
+    });
+
+    testWidgets('un posible traslado se responde ahí mismo', (tester) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.transaction('t7'));
+      expect(find.text('Posible traslado'), findsWidgets);
+      await tapText(tester, 'Sí, es un traslado');
+      expect(find.text('Traslado'), findsWidgets);
+      expect(container.read(transfersToReviewProvider).value, hasLength(1));
     });
 
     testWidgets('guarda una nota', (tester) async {
-      await openDetail(tester, 'Éxito Chapinero');
-      await scrollTo(tester, find.text('Nota'));
-      await tester.enterText(find.byType(TextField), 'Mercado de la semana');
-      await tester.pumpAndSettle();
-      await scrollTo(tester, find.text('Guardar nota'));
-      await tester.tap(find.text('Guardar nota'));
-      await tester.pumpAndSettle();
-      expect(find.text('Guardamos tu nota'), findsOneWidget);
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      await writeIn(tester, 'Nota', 'Mercado de la semana');
+      await tapText(tester, 'Guardar nota');
+      expect(find.text('Guardamos la nota'), findsOneWidget);
       expect(find.text('Guardar nota'), findsNothing);
+    });
+
+    testWidgets('no pierde una nota sin guardar', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      await writeIn(tester, 'Nota', 'Mercado de la semana');
+      await goBack(tester);
+      expect(find.text('¿Descartar la nota?'), findsOneWidget);
+      await tapText(tester, 'Seguir editando');
+      expect(find.text('Mercado de la semana'), findsOneWidget);
+    });
+
+    testWidgets('si no se guarda el cambio, lo dice y queda como estaba', (
+      tester,
+    ) async {
+      final repo = SlowTransactions();
+      final container = await openTransactions(
+        tester,
+        overrides: [using(repo)],
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      await tapText(tester, 'Categoría');
+      await tapText(tester, 'Salud');
+      repo.gate.completeError(Exception('sin respuesta'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No pudimos guardar el cambio. Intenta de nuevo.'),
+        findsOneWidget,
+      );
+      expect(find.text('Mercado'), findsOneWidget);
+    });
+
+    testWidgets('si ya no existe, hay salida', (tester) async {
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.transaction('no-existe'));
+      expect(find.text('Este movimiento ya no está'), findsOneWidget);
+      await tapText(tester, 'Ver movimientos');
+      expect(find.text('Gastaste en octubre'), findsOneWidget);
     });
   });
 
@@ -197,8 +616,7 @@ void main() {
     testWidgets('hoja de filtros', (tester) async {
       final handle = tester.ensureSemantics();
       await openTransactions(tester);
-      await tester.tap(find.widgetWithText(ActionChip, 'Filtros'));
-      await tester.pumpAndSettle();
+      await tapSeen(tester, 'Filtros');
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/transactions_filters.png'),
@@ -207,20 +625,49 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('filtros puestos y sin resultados', (tester) async {
+      await openTransactions(tester, size: const Size(390, 1400));
+      await tapSeen(tester, 'Filtros');
+      await tapText(tester, 'Todo el historial');
+      await tapText(tester, 'Mercado');
+      await applyFilters(tester);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/transactions_filters_full.png'),
+      );
+      await search(tester, 'zzz');
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/transactions_no_results.png'),
+      );
+    });
+
+    testWidgets('una sola cuenta', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await openTransactions(tester);
+      await open(tester, container, Routes.accountTransactions('bancolombia'));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/account_transactions.png'),
+      );
+      await expectAccessible(tester);
+      handle.dispose();
+    });
+
     testWidgets('detalle y revisión', (tester) async {
       final handle = tester.ensureSemantics();
-      await openTransactions(tester, size: const Size(390, 1600));
-      await tester.tap(find.text('Éxito Chapinero'));
-      await tester.pumpAndSettle();
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1200),
+      );
+      await open(tester, container, Routes.transaction('t1'));
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/transaction_detail.png'),
       );
       await expectAccessible(tester);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Revisar'));
-      await tester.pumpAndSettle();
+      await goBack(tester);
+      await open(tester, container, Routes.reviewTransfers);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/review_transfers.png'),
@@ -229,46 +676,20 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('detalle con texto al 200 %', (tester) async {
-      await openTransactions(tester, size: const Size(390, 1600));
-      await tester.tap(find.text('Éxito Chapinero'));
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(Container());
-      // Se vuelve a montar con texto grande y se abre el mismo detalle.
-      await openTransactions(tester, textScale: 2, size: const Size(390, 3200));
-      await scrollTo(tester, find.text('Éxito Chapinero'));
-      await tester.tap(find.text('Éxito Chapinero'));
-      await tester.pumpAndSettle();
+    testWidgets('detalle y revisión con texto al 200 %', (tester) async {
+      final container = await openTransactions(
+        tester,
+        textScale: 2,
+        size: const Size(390, 2400),
+      );
+      await open(tester, container, Routes.transaction('t1'));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/transaction_detail_text200.png'),
       );
-    });
-
-    testWidgets('hoja de filtros completa y sin resultados', (tester) async {
-      await openTransactions(tester, size: const Size(390, 1400));
-      await tester.tap(find.widgetWithText(ActionChip, 'Filtros'));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/transactions_filters_full.png'),
-      );
-      await tester.tap(find.text('Ver resultados'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'zzz');
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/transactions_no_results.png'),
-      );
-    });
-
-    testWidgets('revisión con texto al 200 %', (tester) async {
-      await openTransactions(tester, textScale: 2, size: const Size(390, 2400));
-      await scrollTo(tester, find.text('Revisar'));
-      await tester.tap(find.text('Revisar'));
-      await tester.pumpAndSettle();
+      await goBack(tester);
+      await open(tester, container, Routes.reviewTransfers);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
@@ -277,10 +698,12 @@ void main() {
     });
 
     testWidgets('detalle de un gasto con tarjeta', (tester) async {
-      await openTransactions(tester, size: const Size(390, 1600));
-      await tester.tap(find.text('Terpel Calle 100'));
-      await tester.pumpAndSettle();
-      expect(find.text('Tarjeta Visa •• 4521'), findsOneWidget);
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1200),
+      );
+      await open(tester, container, Routes.transaction('t6'));
+      expect(find.text('Pagaste con Tarjeta Visa •• 4521'), findsOneWidget);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/transaction_detail_card.png'),

@@ -184,7 +184,8 @@ class ListEnd extends StatelessWidget {
               label: action,
               onPressed: () {
                 onFilter(next!);
-                PrimaryScrollController.maybeOf(context)?.jumpTo(0);
+                // Otro mes empieza arriba, donde dice cuál es.
+                Scrollable.of(context).position.jumpTo(0);
               },
             ),
         ],

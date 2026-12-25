@@ -38,6 +38,7 @@ class AccountTransactionsPage extends ConsumerWidget {
           title: account == null
               ? null
               : 'Gastaste con ${account.shortName} en ${value.flow.name}',
+          card: account?.isCard ?? false,
           onFilter: filters.set,
         ),
         AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),

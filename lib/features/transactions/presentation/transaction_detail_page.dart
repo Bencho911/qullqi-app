@@ -129,7 +129,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     final choice = await pickCategory(
       context,
       selected: t.categoryId,
-      merchant: t.title,
+      merchant: t.hasMerchant ? t.title : null,
     );
     if (choice == null || !mounted) return;
     if (!choice.always && choice.id == t.categoryId) return;
@@ -192,13 +192,13 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _saveNote() async {
     FocusScope.of(context).unfocus();
     final note = _note.text.trim();
-    await runBusy(
+    final ok = await runBusy(
       () => ref
           .read(transactionsRepositoryProvider)
           .update(_t.copyWith(note: note)),
       failed: 'No pudimos guardar la nota. Sigue escrita aquí.',
     );
-    if (!mounted || _noteChanged) return;
+    if (!ok || !mounted) return;
     showToast(context, note.isEmpty ? 'Quitamos la nota' : 'Guardamos la nota');
   }
 
@@ -324,17 +324,18 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                     showChevron: false,
                     onTap: () => _resolve(isTransfer: true),
                   ),
-                  RowTile(
-                    leading: const LeadingIcon(AppIcons.rules),
-                    title: 'Crear una regla con este comercio',
-                    subtitle: 'También cambia lo que ya tienes de ahí',
-                    onTap: () => context.push(
-                      Routes.newRuleFor(
-                        keyword: t.title,
-                        categoryId: t.categoryId,
+                  if (t.hasMerchant)
+                    RowTile(
+                      leading: const LeadingIcon(AppIcons.rules),
+                      title: 'Crear una regla con este comercio',
+                      subtitle: 'También cambia lo que ya tienes de ahí',
+                      onTap: () => context.push(
+                        Routes.newRuleFor(
+                          keyword: t.title,
+                          categoryId: t.categoryId,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ],
             ),

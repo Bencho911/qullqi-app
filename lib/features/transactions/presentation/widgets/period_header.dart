@@ -25,6 +25,7 @@ class PeriodHeader extends StatelessWidget {
     required this.onFilter,
     super.key,
     this.title,
+    this.card = false,
   });
 
   final TransactionsView view;
@@ -34,6 +35,9 @@ class PeriodHeader extends StatelessWidget {
 
   /// De qué es la cifra, si no basta con el período (una sola cuenta).
   final String? title;
+
+  /// Son los movimientos de una tarjeta: ahí no entra plata.
+  final bool card;
 
   @override
   Widget build(BuildContext context) {
@@ -47,8 +51,8 @@ class PeriodHeader extends StatelessWidget {
           key: ValueKey(flow.name),
           label: title ?? flow.title,
           value: flow.totals.expense,
-          caption: flow.caption,
-          onInfo: () => _explain(context, flow),
+          caption: card ? flow.cardCaption : flow.caption,
+          onInfo: card ? null : () => _explain(context, flow),
           trailing: flow.range == DateRange.month
               ? _MonthSteps(view: view, onFilter: onFilter)
               : null,

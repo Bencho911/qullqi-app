@@ -73,8 +73,6 @@ class MoveForm extends StatelessWidget {
       ),
       belowAmount: paying
           ? _CardAmounts(card: to!, amount: amount, onAmount: onAmount)
-          : (from?.balance ?? 0) > 0 && !(p?.blocksSource ?? false)
-          ? _MoveAll(balance: from!.balance, amount: amount, onAmount: onAmount)
           : null,
       fields: [
         AccountField(
@@ -95,6 +93,8 @@ class MoveForm extends StatelessWidget {
           error: tried && to == null ? 'Elige a dónde va la plata.' : null,
           onTap: onTo,
         ),
+        if (!paying && (from?.balance ?? 0) > 0 && !(p?.blocksSource ?? false))
+          _MoveAll(balance: from!.balance, amount: amount, onAmount: onAmount),
       ],
       keypad: AmountKeypad(digits: digits, onChanged: onDigits),
       action: AppButton(label: 'Revisar', onPressed: onReview),
@@ -183,13 +183,12 @@ class _MoveAll extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: AppSpace.side,
+    padding: AppSpace.side.copyWith(top: AppSpace.xs),
     child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: AppChip(
         label: 'Mover todo el saldo',
         selected: amount == balance,
-        onSky: true,
         onTap: () {
           Haptics.select();
           onAmount(balance);
