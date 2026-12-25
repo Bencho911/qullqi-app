@@ -119,6 +119,11 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
       selected: _side,
       onSelected: (d) => setState(() => _side = d),
     );
+    final amount = AmountDisplay(
+      label: _mine ? '¿Cuánto te deben?' : '¿Cuánto debes?',
+      digits: _digits,
+      error: _tried && _amount <= 0 ? 'Escribe cuánto es.' : null,
+    );
     return DiscardGuard(
       dirty:
           !busy &&
@@ -133,15 +138,13 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
         title: 'Deuda nueva',
         // Con texto grande no cabe en la barra: baja con los demás datos.
         titleWidget: large ? null : SizedBox(width: 232, child: side),
-        amount: Padding(
-          // El selector llena la barra: sin esto la pregunta queda pegada.
-          padding: EdgeInsets.only(top: large ? 0 : AppSpace.xs),
-          child: AmountDisplay(
-            label: _mine ? '¿Cuánto te deben?' : '¿Cuánto debes?',
-            digits: _digits,
-            error: _tried && _amount <= 0 ? 'Escribe cuánto es.' : null,
-          ),
-        ),
+        // El selector llena la barra: sin aire la pregunta queda pegada.
+        amount: large
+            ? amount
+            : Padding(
+                padding: const EdgeInsets.only(top: AppSpace.xs),
+                child: amount,
+              ),
         fields: [
           if (large)
             Padding(
