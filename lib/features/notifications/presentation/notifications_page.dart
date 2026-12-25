@@ -28,7 +28,15 @@ class NotificationsPage extends ConsumerStatefulWidget {
 
 class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   /// Lo que ya se había visto antes de esta visita: el resto es nuevo.
-  late final Set<String> _seenBefore = ref.read(seenNoticesProvider);
+  late final Set<String> _seenBefore;
+
+  @override
+  void initState() {
+    super.initState();
+    // Aquí y no al dibujar la primera novedad: si hay que bajar para verla, ya
+    // estaría marcada como vista.
+    _seenBefore = ref.read(seenNoticesProvider);
+  }
 
   void _markSeen(List<Notice> notices) {
     WidgetsBinding.instance.addPostFrameCallback((_) {

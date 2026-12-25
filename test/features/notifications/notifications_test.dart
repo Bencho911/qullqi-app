@@ -110,6 +110,22 @@ void main() {
     expect(find.text('Nuevo'), findsNothing);
   });
 
+  testWidgets('lo nuevo se marca aunque haya que bajar para verlo', (
+    tester,
+  ) async {
+    // En un teléfono las novedades se dibujan al bajar, cuando la visita ya
+    // las dio por vistas.
+    await pumpApp(tester);
+    await openNotifications(tester);
+    expect(find.text('Novedades').hitTestable(), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Netflix subió de precio'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Nuevo'), findsWidgets);
+  });
+
   testWidgets('cada pendiente dice qué se hace y lleva a donde se resuelve', (
     tester,
   ) async {
