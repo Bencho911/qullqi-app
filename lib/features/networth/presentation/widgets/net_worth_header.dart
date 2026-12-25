@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/networth/domain/net_worth_history.dart';
 import 'package:inti/features/networth/presentation/widgets/step_chart.dart';
 
@@ -51,7 +51,7 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
       final p = points[at];
       final gap = p.value - today;
       return (
-        'El ${_day(p.date)}',
+        'El ${dayWithYear(p.date, points.last.date)}',
         p.value,
         '${widget.estimated ? 'Estimado: ' : ''}'
             '${gap == 0 ? 'igual que hoy' : '${Cop.format(gap.abs())} '
@@ -70,14 +70,12 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
     );
   }
 
-  /// "26 de julio"; con el año, si no es este.
-  String _day(DateTime d) => d.year == widget.points.last.date.year
-      ? Dates.dayMonth(d)
-      : '${Dates.dayMonth(d)} de ${d.year}';
-
   String _describe(int i) {
-    final p = widget.points[i];
-    final day = i == widget.points.length - 1 ? 'Hoy' : _day(p.date);
+    final points = widget.points;
+    final p = points[i];
+    final day = i == points.length - 1
+        ? 'Hoy'
+        : dayWithYear(p.date, points.last.date);
     return '$day: ${Cop.spoken(p.value)}';
   }
 
@@ -121,7 +119,9 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
           describe: _describe,
         ),
         StepChartGround(
-          start: '${_day(first.date)}: ${Cop.format(first.value)}',
+          start:
+              '${dayWithYear(first.date, points.last.date)}: '
+              '${Cop.format(first.value)}',
           end: 'Hoy',
         ),
       ],

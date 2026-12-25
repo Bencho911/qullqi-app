@@ -48,9 +48,12 @@ class Growth {
 /// El resultado de la simulación y cómo se llega a él: abajo lo que pones,
 /// encima lo que rinde.
 class GrowthHeader extends StatefulWidget {
-  const GrowthHeader({required this.growth, super.key});
+  const GrowthHeader({required this.growth, super.key, this.live = true});
 
   final Growth growth;
+
+  /// El lector de pantalla dice el resultado cada vez que cambia.
+  final bool live;
 
   @override
   State<GrowthHeader> createState() => _GrowthHeaderState();
@@ -84,7 +87,7 @@ class _GrowthHeaderState extends State<GrowthHeader> {
         // El resultado cambia lejos de donde se escribe: el lector lo dice.
         Semantics(
           container: true,
-          liveRegion: true,
+          liveRegion: widget.live,
           child: Figure(
             label: steps[at] == 0
                 ? 'Hoy tienes'

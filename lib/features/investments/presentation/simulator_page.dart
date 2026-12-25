@@ -5,9 +5,12 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/rates.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/widgets/growth_header.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
@@ -86,19 +89,10 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
     final now = ref.watch(nowProvider);
     final goals = widget.goalId == null ? null : ref.watch(goalsProvider);
     if (goals != null && !goals.hasValue && !goals.hasError) {
-      return AppPage.sky(
+      return const AppPage.sky(
         title: 'Simular una inversión',
-        header: const SizedBox.shrink(),
-        children: [
-          Semantics(
-            label: 'Cargando tu meta',
-            liveRegion: true,
-            child: const Padding(
-              padding: EdgeInsets.only(top: AppSpace.xl),
-              child: SkeletonRows(),
-            ),
-          ),
-        ],
+        header: SkySkeleton(caption: true, ground: true),
+        children: [LoadingRows(what: 'tu meta')],
       );
     }
     final goal = goals?.value?.where((g) => g.id == widget.goalId).firstOrNull;
@@ -110,13 +104,18 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
       years: _years,
       annualRate: _rate,
     );
-    final result = growth.at(growth.steps.length - 1);
+    final result = growth.at(growth.steps.length - 1).finalValue;
+    final when = 'En ${Dates.span(_years * 12)}';
+    // Con el teclado abierto, la cifra de arriba queda fuera de la vista.
+    final typing =
+        MediaQuery.viewInsetsOf(context).bottom > 0 && !growth.isEmpty;
     return AppPage.sky(
       // Al bajar a los campos, la barra sigue diciendo el resultado.
       title: growth.isEmpty
           ? 'Simular una inversión'
-          : 'En ${Dates.span(_years * 12)}, ${Cop.format(result.finalValue)}',
-      header: GrowthHeader(growth: growth),
+          : '$when, ${Cop.format(result)}',
+      header: GrowthHeader(growth: growth, live: !typing),
+      footer: typing ? _LiveResult(when: when, value: result) : null,
       children: [
         const SizedBox(height: AppSpace.lg),
         MoneyField(
@@ -199,6 +198,57 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
           ),
         const _Assumptions(),
       ],
+    );
+  }
+}
+
+/// El resultado sobre el teclado: cambia con cada cifra que se escribe.
+class _LiveResult extends StatelessWidget {
+  const _LiveResult({required this.when, required this.value});
+
+  /// "En 5 años".
+  final String when;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: '$when tendrías ${Cop.spoken(value)}',
+      excludeSemantics: true,
+      child: ColoredBox(
+        color: c.sky,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.gutter,
+              vertical: AppSpace.sm,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpace.md,
+                children: [
+                  Text(
+                    '$when tendrías',
+                    style: AppTypography.strong.copyWith(color: c.ink),
+                  ),
+                  Text(
+                    Cop.format(value),
+                    style: AppTypography.amount.copyWith(color: c.ink),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

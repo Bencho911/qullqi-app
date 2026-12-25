@@ -8,7 +8,6 @@ import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart'
@@ -19,7 +18,7 @@ import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/domain/investment_source.dart';
 import 'package:inti/features/investments/presentation/add_investment_page.dart';
 import 'package:inti/features/investments/presentation/widgets/investment_row.dart';
-import 'package:inti/features/transactions/domain/transaction_filter.dart';
+import 'package:inti/features/investments/presentation/widgets/source_list.dart';
 
 enum _Step { pick, consent, connecting, done, failed, manual }
 
@@ -114,7 +113,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   Widget _body() {
     final name = _source?.name ?? '';
     return switch (_step) {
-      _Step.pick => _SourceList(
+      _Step.pick => SourceList(
         query: _query,
         onQuery: (q) => setState(() => _query = q),
         onPick: _choose,
@@ -174,126 +173,6 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
         ownership: _ownership,
       ),
     };
-  }
-}
-
-/// Bancos y fondos para elegir. Los ya conectados no se conectan dos veces.
-class _SourceList extends ConsumerWidget {
-  const _SourceList({
-    required this.query,
-    required this.onQuery,
-    required this.onPick,
-    required this.onByHand,
-  });
-
-  final String query;
-  final ValueChanged<String> onQuery;
-  final ValueChanged<InvestmentSource> onPick;
-  final void Function([String? place]) onByHand;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final q = normalizeForSearch(query.trim());
-    final found = InvestmentSources.all
-        .where((s) => q.isEmpty || normalizeForSearch(s.name).contains(q))
-        .toList();
-    final ready = found.where((s) => s.available).toList();
-    final later = found.where((s) => !s.available).toList();
-    final linked =
-        (ref.watch(investmentsProvider).value ?? const <Investment>[])
-            .where((i) => !i.isManual)
-            .toList();
-    return AppPage(
-      title: 'Conectar un banco o fondo',
-      subtitle: 'Para ver tus inversiones. Inti no compra ni vende.',
-      modal: true,
-      children: [
-        Padding(
-          padding: AppSpace.side.copyWith(bottom: AppSpace.xs),
-          child: SearchField(
-            hint: 'Busca tu banco o fondo',
-            value: query,
-            onChanged: onQuery,
-          ),
-        ),
-        if (found.isEmpty) ...[
-          Semantics(
-            liveRegion: true,
-            child: SectionNote('No encontramos «${query.trim()}».'),
-          ),
-          RowTile(
-            leading: const LeadingIcon(AppIcons.edit),
-            title: 'Agregar «${query.trim()}» a mano',
-            subtitle: 'Llevas tú el valor y lo actualizas cuando quieras',
-            onTap: () => onByHand(query.trim()),
-          ),
-        ],
-        if (ready.isNotEmpty)
-          RowGroup(
-            children: [
-              for (final s in ready)
-                _source(
-                  context,
-                  s,
-                  linked.where((i) => i.institution == s.name).toList(),
-                ),
-            ],
-          ),
-        if (later.isNotEmpty)
-          Section(
-            title: 'Todavía no se conectan',
-            children: [
-              RowGroup(
-                children: [
-                  for (final s in later)
-                    SourceRow(
-                      name: s.name,
-                      badge: s.badge,
-                      detail: 'Agrégala a mano',
-                      onTap: () => onByHand(s.name),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        if (found.isNotEmpty)
-          Section(
-            title: '¿No está el tuyo?',
-            children: [
-              RowTile(
-                leading: const LeadingIcon(AppIcons.edit),
-                title: 'Agregar una inversión a mano',
-                subtitle: 'Cripto, una cooperativa u otro fondo',
-                onTap: onByHand,
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  Widget _source(
-    BuildContext context,
-    InvestmentSource s,
-    List<Investment> mine,
-  ) {
-    final expired = mine.where((i) => i.needsReconnect).firstOrNull;
-    return SourceRow(
-      name: s.name,
-      badge: s.badge,
-      detail: s.description,
-      tag: expired != null
-          ? const Tag('Permiso vencido', tone: TagTone.danger)
-          : mine.isNotEmpty
-          ? const Tag('Ya conectado', tone: TagTone.info)
-          : null,
-      onTap: expired != null
-          // Ahí mismo se reconecta.
-          ? () => context.pushReplacement(Routes.investment(expired.id))
-          : mine.isNotEmpty
-          ? null
-          : () => onPick(s),
-    );
   }
 }
 

@@ -18,6 +18,7 @@ import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_row.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_header.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_sections.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 
 /// Cuentas: qué tienes, qué debes y dónde está.
 class AccountsPage extends ConsumerWidget {
@@ -46,17 +47,8 @@ class AccountsPage extends ConsumerWidget {
             ),
           ),
         ],
-        _ => [
-          SliverToBoxAdapter(
-            child: Semantics(
-              label: 'Cargando tus cuentas',
-              liveRegion: true,
-              child: const Padding(
-                padding: EdgeInsets.only(top: AppSpace.xl),
-                child: SkeletonRows(count: 5),
-              ),
-            ),
-          ),
+        _ => const [
+          SliverToBoxAdapter(child: LoadingRows(what: 'tus cuentas', count: 5)),
         ],
       },
     );

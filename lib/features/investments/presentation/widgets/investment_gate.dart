@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 
@@ -26,16 +26,15 @@ class InvestmentGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => AppPage.sky(
     title: title,
     modal: modal,
-    header: const SizedBox.shrink(),
+    header: investments.hasValue || investments.hasError
+        ? const SizedBox.shrink()
+        : const SkySkeleton(identity: true, parts: true),
     children: [
       AsyncView(
         value: investments,
         what: 'esta inversión',
         onRetry: () => ref.invalidate(investmentsProvider),
-        loading: const Padding(
-          padding: EdgeInsets.only(top: AppSpace.xl),
-          child: SkeletonRows(),
-        ),
+        loading: const LoadingRows(),
         builder: (_) => StateView(
           mood: StateMood.nothing,
           title: 'Esta inversión ya no está en Inti',

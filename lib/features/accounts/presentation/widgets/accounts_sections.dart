@@ -179,7 +179,7 @@ class AddAccountSection extends StatelessWidget {
           RowTile(
             leading: const LeadingIcon(AppIcons.connect),
             title: 'Conectar un banco',
-            subtitle: 'O una billetera: su saldo se actualiza solo',
+            subtitle: 'O una billetera. No tienes que escribir el saldo',
             onTap: () => context.push(Routes.connectAccount),
           ),
           RowTile(

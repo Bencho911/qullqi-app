@@ -38,6 +38,35 @@ class AccountSettings extends ConsumerStatefulWidget {
 
 enum _Doing { payments, refresh, remove }
 
+/// Cambia de quién es la cuenta [a] y ofrece deshacerlo.
+///
+/// Recibe el contexto de la app y no el de la pantalla: "Deshacer" se puede
+/// tocar después de salir de ella.
+Future<void> _setOwner(
+  BuildContext app,
+  AccountsRepository repo,
+  Account a,
+  Ownership owner, {
+  bool undo = true,
+}) async {
+  final ok = await runOrExplain(
+    app,
+    () => repo.setOwnership(a.id, owner),
+    failed: 'No pudimos cambiarla. Sigue como estaba.',
+  );
+  if (!ok || !app.mounted) return;
+  showToast(
+    app,
+    owner == Ownership.business
+        ? '${a.shortName} ahora es del negocio'
+        : '${a.shortName} ahora es personal',
+    actionLabel: undo ? 'Deshacer' : null,
+    onAction: undo
+        ? () => unawaited(_setOwner(app, repo, a, a.ownership, undo: false))
+        : null,
+  );
+}
+
 class _AccountSettingsState extends ConsumerState<AccountSettings>
     with BusyAction {
   /// Qué se está haciendo, para mostrar el avance en su fila.
@@ -111,24 +140,11 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       ],
     );
     if (picked == null || picked == before || !mounted) return;
-    await _setOwner(picked, undoTo: before);
-  }
-
-  Future<void> _setOwner(Ownership owner, {Ownership? undoTo}) async {
-    final name = a.shortName;
-    final ok = await runOrExplain(
-      context,
-      () => _repo.setOwnership(a.id, owner),
-      failed: 'No pudimos cambiarla. Sigue como estaba.',
-    );
-    if (!ok || !mounted) return;
-    showToast(
-      context,
-      owner == Ownership.business
-          ? '$name ahora es del negocio'
-          : '$name ahora es personal',
-      actionLabel: undoTo == null ? null : 'Deshacer',
-      onAction: undoTo == null ? null : () => unawaited(_setOwner(undoTo)),
+    await _setOwner(
+      Navigator.of(context, rootNavigator: true).context,
+      _repo,
+      a,
+      picked,
     );
   }
 

@@ -711,6 +711,25 @@ void main() {
       expect(find.text('Es un ejercicio, no una promesa'), findsOneWidget);
     });
 
+    testWidgets('con el teclado abierto, el resultado sigue a la vista', (
+      tester,
+    ) async {
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await openRoute(tester, Routes.simulator, size: const Size(360, 640));
+      await tester.dragFrom(const Offset(180, 100), const Offset(0, -260));
+      await tester.pumpAndSettle();
+      await writeIn(tester, '¿Cuánto pones cada mes?', '250000');
+      final p = projectGrowth(
+        initial: 0,
+        monthly: 250000,
+        months: 60,
+        annualRate: 0.08,
+      );
+      final result = find.text(Cop.format(p.finalValue)).hitTestable();
+      expect(result, findsOneWidget);
+      expect(tester.getBottomLeft(result).dy, lessThan(640 - 300));
+    });
+
     testWidgets('con el dedo se lee otro año', (tester) async {
       await openRoute(tester, Routes.simulator);
       final chart = tester.getRect(find.byType(StepChart));

@@ -14,6 +14,7 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/refresh_investments.dart';
@@ -40,16 +41,15 @@ class InvestmentsPage extends ConsumerWidget {
       return AppPage.sky(
         title: 'Inversiones',
         actions: const [ScopeAction()],
-        header: const SizedBox.shrink(),
+        header: investments.hasValue || investments.hasError
+            ? const SizedBox.shrink()
+            : const SkySkeleton(parts: true),
         children: [
           AsyncView(
             value: investments,
             what: 'tus inversiones',
             onRetry: () => ref.invalidate(investmentsProvider),
-            loading: const Padding(
-              padding: EdgeInsets.only(top: AppSpace.xxl),
-              child: SkeletonRows(),
-            ),
+            loading: const LoadingRows(count: 5),
             builder: (value) => value.isEmpty
                 ? const _NoneYet()
                 : _NoneInScope(scope: scope, elsewhere: value.length),
@@ -207,7 +207,7 @@ class _AddInvestment extends StatelessWidget {
           RowTile(
             leading: const LeadingIcon(AppIcons.connect),
             title: 'Conectar un banco o fondo',
-            subtitle: 'Su valor se actualiza solo',
+            subtitle: 'No tienes que escribir cuánto vale',
             onTap: () => context.push(Routes.connectInvestment),
           ),
           RowTile(

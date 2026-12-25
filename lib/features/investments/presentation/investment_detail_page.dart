@@ -143,60 +143,94 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
             ),
           ),
         if (i.maturity != null) _Maturity(investment: i, now: now),
-        Section(
-          title: 'Cómo se comporta',
-          first: i.maturity == null,
+        _Behavior(investment: i, now: now),
+        _More(
+          investment: i,
+          removing: _removing,
+          onRemove: () => unawaited(_remove(i)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Qué puede pasar con esta plata, en palabras simples.
+class _Behavior extends StatelessWidget {
+  const _Behavior({required this.investment, required this.now});
+
+  final Investment investment;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = investment;
+    return Section(
+      title: 'Cómo se comporta',
+      first: i.maturity == null,
+      children: [
+        SectionNote(i.kind.risk),
+        FactList(
           children: [
-            SectionNote(i.kind.risk),
-            FactList(
-              children: [
-                if (i.annualRate != null)
-                  FactRow('Paga', perYear(i.annualRate!)),
-                // Con vencimiento, la fecha de inicio ya está en su barra.
-                if (i.maturity == null)
-                  FactRow(
-                    i.isManual ? 'La anotaste el' : 'La abriste el',
-                    Dates.dayMonth(i.openedOn),
-                  ),
-              ],
+            if (i.annualRate != null) FactRow('Paga', perYear(i.annualRate!)),
+            // Con vencimiento, la fecha de inicio ya está en su barra.
+            if (i.maturity == null)
+              FactRow(
+                i.isManual ? 'La anotaste el' : 'La abriste el',
+                dayWithYear(i.openedOn, now),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Lo que se puede hacer además: simular y quitarla.
+class _More extends StatelessWidget {
+  const _More({
+    required this.investment,
+    required this.removing,
+    required this.onRemove,
+  });
+
+  final Investment investment;
+  final bool removing;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final i = investment;
+    return Section(
+      title: 'Más',
+      children: [
+        RowGroup(
+          children: [
+            RowTile(
+              leading: const LeadingIcon(AppIcons.simulate),
+              title: 'Simular una inversión',
+              subtitle: 'Empieza con lo que vale esta',
+              onTap: () => context.push(
+                Routes.simulatorFrom(initial: i.value, rate: i.annualRate),
+              ),
+            ),
+            RowTile(
+              leading: LeadingIcon(
+                i.isManual ? AppIcons.delete : AppIcons.disconnect,
+                tint: Tint(c.dangerInk, c.dangerSoft),
+              ),
+              title: i.isManual ? 'Eliminar ${i.name}' : 'Quitar ${i.name}',
+              subtitle: removing
+                  ? 'Un momento…'
+                  : 'Deja de contar en tu patrimonio',
+              showChevron: false,
+              onTap: onRemove,
             ),
           ],
         ),
-        Section(
-          title: 'Más',
-          children: [
-            RowGroup(
-              children: [
-                RowTile(
-                  leading: const LeadingIcon(AppIcons.simulate),
-                  title: 'Simular una inversión',
-                  subtitle: 'Empieza con lo que vale esta',
-                  onTap: () => context.push(
-                    Routes.simulatorFrom(initial: i.value, rate: i.annualRate),
-                  ),
-                ),
-                RowTile(
-                  leading: LeadingIcon(
-                    i.isManual ? AppIcons.delete : AppIcons.disconnect,
-                    tint: Tint(
-                      context.colors.dangerInk,
-                      context.colors.dangerSoft,
-                    ),
-                  ),
-                  title: i.isManual ? 'Eliminar ${i.name}' : 'Quitar ${i.name}',
-                  subtitle: _removing
-                      ? 'Un momento…'
-                      : 'Deja de contar en tu patrimonio',
-                  showChevron: false,
-                  onTap: () => unawaited(_remove(i)),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.lg),
-            const TrustNote(
-              'Inti solo la muestra: no compra, no vende ni mueve tu plata.',
-            ),
-          ],
+        const SizedBox(height: AppSpace.lg),
+        const TrustNote(
+          'Inti solo la muestra: no compra, no vende ni mueve tu plata.',
         ),
       ],
     );
@@ -246,8 +280,8 @@ class _Maturity extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               spacing: AppSpace.md,
               children: [
-                Text(Dates.dayMonth(i.openedOn), style: style),
-                Text(Dates.dayMonth(due), style: style),
+                Text(dayWithYear(i.openedOn, now), style: style),
+                Text(dayWithYear(due, now), style: style),
               ],
             ),
           ),
@@ -256,7 +290,7 @@ class _Maturity extends StatelessWidget {
         ],
         SectionNote(
           left < 0
-              ? 'Venció el ${Dates.dayMonth(due)}. Mira en ${i.place} si se '
+              ? 'Venció el ${dayWithYear(due, now)}. Mira en ${i.place} si se '
                     'renovó o si ya te devolvieron la plata.'
               : 'Ese día puedes renovarlo o retirar la plata en ${i.place}.',
         ),

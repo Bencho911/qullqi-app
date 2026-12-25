@@ -15,6 +15,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 
@@ -249,8 +250,7 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
                 padding: AppSpace.side,
                 child: FieldMessage(
                   help:
-                      'Vence el ${Dates.dayMonth(_inMonths(now, _months))} de '
-                      '${_inMonths(now, _months).year}.',
+                      'Vence el ${dayWithYear(_inMonths(now, _months), now)}.',
                 ),
               ),
           ],

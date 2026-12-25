@@ -11,6 +11,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/networth/data/net_worth_provider.dart';
 import 'package:inti/features/networth/domain/net_worth.dart';
 
@@ -37,7 +38,7 @@ class AccountsHeader extends ConsumerWidget {
         worth: value,
       ),
       AsyncError() => const SizedBox.shrink(),
-      _ => const _HeaderSkeleton(),
+      _ => const SkySkeleton(caption: true, parts: true),
     };
   }
 }
@@ -104,32 +105,4 @@ class _Worth extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Mientras carga: mismas medidas, sin cifras.
-class _HeaderSkeleton extends StatelessWidget {
-  const _HeaderSkeleton();
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: AppSpace.side,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(height: AppSpace.xs),
-        Skeleton(width: 96, height: 18, onSky: true),
-        SizedBox(height: AppSpace.sm),
-        Skeleton(width: 264, height: 44, onSky: true),
-        SizedBox(height: AppSpace.sm),
-        Skeleton(width: 232, onSky: true),
-        SizedBox(height: AppSpace.md),
-        Skeleton(width: 168, height: 18, onSky: true),
-        SizedBox(height: AppSpace.lg),
-        Skeleton(height: 14, onSky: true),
-        SizedBox(height: AppSpace.sm),
-        Skeleton(width: 220, height: 42, onSky: true),
-        SizedBox(height: AppSpace.lg),
-      ],
-    ),
-  );
 }

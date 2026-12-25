@@ -120,6 +120,7 @@ class _DebtChartState extends State<DebtChart>
                       top: top,
                       months: months,
                       color: c.onSkyMuted,
+                      bleed: PageBleed.of(context),
                     ),
                     child: child,
                   ),
@@ -193,28 +194,31 @@ class _MinimumPainter extends CustomPainter {
     required this.top,
     required this.months,
     required this.color,
+    required this.bleed,
   });
 
   final List<int> balances;
   final int top;
   final int months;
   final Color color;
+  final EdgeInsets bleed;
 
   @override
   void paint(Canvas canvas, Size size) {
     final plot = size.height - _sunRadius;
     double x(int m) => m / months * (size.width - _endInset);
     double y(int m) => _sunRadius + plot * (1 - balances[m] / top);
-    final path = Path()..moveTo(0, y(0));
+    final right = size.width + bleed.right;
+    final path = Path()..moveTo(-bleed.left, y(0));
     for (var m = 1; m < balances.length; m++) {
       path
         ..lineTo(x(m), y(m - 1))
         ..lineTo(x(m), y(m));
-      if (x(m) > size.width) break;
+      if (x(m) > right) break;
     }
     canvas
       ..save()
-      ..clipRect(Offset.zero & size)
+      ..clipRect(Rect.fromLTRB(-bleed.left, 0, right, size.height))
       ..drawPath(
         path,
         Paint()
@@ -229,7 +233,8 @@ class _MinimumPainter extends CustomPainter {
   bool shouldRepaint(_MinimumPainter old) =>
       !listEquals(old.balances, balances) ||
       old.months != months ||
-      old.color != color;
+      old.color != color ||
+      old.bleed != bleed;
 }
 
 /// La tierra con el eje: hoy y, bajo el sol, el mes en que terminas.

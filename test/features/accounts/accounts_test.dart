@@ -298,6 +298,11 @@ void main() {
         dataAge(ago(const Duration(days: 2)), testNow),
         'del 22 de octubre',
       );
+      // De otro año, con el año: "24 de octubre" sería el de hoy.
+      expect(
+        dataAge(DateTime(2025, 10, 24), testNow),
+        'del 24 de octubre de 2025',
+      );
     });
   });
 
@@ -578,6 +583,24 @@ void main() {
       await tester.tap(find.text('Deshacer'));
       await tester.pumpAndSettle();
       expect(owner(), Ownership.personal);
+    });
+
+    testWidgets('deshacer también sirve después de salir', (tester) async {
+      final container = await openRoute(tester, Routes.account('nequi'));
+      await tapText(tester, 'Es personal');
+      await tapText(tester, 'Negocio');
+      await goBack(tester);
+      await tester.tap(find.text('Deshacer'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        container
+            .read(accountsProvider)
+            .requireValue
+            .firstWhere((a) => a.id == 'nequi')
+            .ownership,
+        Ownership.personal,
+      );
     });
 
     testWidgets('una cuenta que ya no está ofrece volver', (tester) async {

@@ -5,22 +5,18 @@ import 'package:go_router/go_router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
-import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
-import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/accounts/presentation/manual_account_page.dart';
-import 'package:inti/features/accounts/presentation/widgets/account_row.dart';
+import 'package:inti/features/accounts/presentation/widgets/connect_account_steps.dart';
 import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/accounts/presentation/widgets/institution_list.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 
 enum _Step {
   /// Buscar y elegir el banco.
@@ -152,7 +148,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   Widget _connectNew() {
     final bank = _bank;
     return switch (_step) {
-      _Step.consent => _Consent(
+      _Step.consent => AccountConsent(
         bank: bank!,
         ownership: _ownership,
         onOwnership: (o) => setState(() => _ownership = o),
@@ -164,7 +160,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         onConnect: () => _connect(bank.name),
       ),
       _Step.connecting => ConnectWait(source: bank!.name),
-      _Step.done => _Done(
+      _Step.done => AccountConnected(
         account: _find(_connectedId),
         title: 'Conectamos ${bank!.name}',
         message: 'Su saldo ya cuenta en tu patrimonio.',
@@ -203,6 +199,13 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   Widget _reconnect() {
     final accounts = ref.watch(accountsProvider);
     final account = _find(widget.reconnectAccountId);
+    if (!accounts.hasValue && !accounts.hasError) {
+      return const AppPage(
+        title: 'Reconectar',
+        modal: true,
+        children: [LoadingRows(what: 'esta cuenta', count: 2)],
+      );
+    }
     if (account == null) {
       return AppPage.sky(
         title: 'Reconectar',
@@ -227,7 +230,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
     final name = account.institution;
     return switch (_step) {
       _Step.connecting => ConnectWait(source: name),
-      _Step.done => _Done(
+      _Step.done => AccountConnected(
         account: account,
         title: 'Reconectamos $name',
         message:
@@ -248,165 +251,13 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         ),
       ),
       // Llegó por un aviso viejo: ya no hay nada que reconectar.
-      _ when account.status != ConnectionStatus.needsReconnect => _Done(
-        account: account,
-        title: '$name ya está conectada',
-        message: 'No tienes que hacer nada.',
-      ),
-      _ => _Reconnect(account: account, onConnect: () => _connect(name)),
+      _ when account.status != ConnectionStatus.needsReconnect =>
+        AccountConnected(
+          account: account,
+          title: '$name ya está conectada',
+          message: 'No tienes que hacer nada.',
+        ),
+      _ => ReconnectAccount(account: account, onConnect: () => _connect(name)),
     };
-  }
-}
-
-/// De quién es la plata y qué se autoriza.
-class _Consent extends StatelessWidget {
-  const _Consent({
-    required this.bank,
-    required this.ownership,
-    required this.onOwnership,
-    required this.payments,
-    required this.onPayments,
-    required this.accepted,
-    required this.onAccepted,
-    required this.tried,
-    required this.onConnect,
-  });
-
-  final Institution bank;
-  final Ownership ownership;
-  final ValueChanged<Ownership> onOwnership;
-  final bool payments;
-  final ValueChanged<bool> onPayments;
-  final bool accepted;
-  final ValueChanged<bool> onAccepted;
-
-  /// Ya se intentó seguir: los faltantes se marcan.
-  final bool tried;
-  final VoidCallback onConnect;
-
-  @override
-  Widget build(BuildContext context) => AppPage(
-    title: 'Conectar ${bank.name}',
-    subtitle: 'Inti le pide permiso a ${bank.name} para mostrarte tu plata.',
-    footer: ActionBar(
-      primary: AppButton(label: 'Conectar ${bank.name}', onPressed: onConnect),
-    ),
-    children: [
-      PermissionFacts(
-        sees: 'Tu saldo y tus movimientos.',
-        cannot: bank.supportsPayments
-            ? 'Ver tu clave. Tampoco mover plata, si no lo permites abajo.'
-            : 'Ver tu clave ni mover tu plata.',
-        revoke: 'En la cuenta, abajo, toca "Desconectar". Cuando quieras.',
-      ),
-      const SizedBox(height: AppSpace.lg),
-      OwnershipField(value: ownership, onChanged: onOwnership),
-      if (bank.supportsPayments) ...[
-        const SizedBox(height: AppSpace.md),
-        SwitchTile(
-          title: 'Permitir mover plata',
-          subtitle:
-              'Opcional. Para pagar tarjetas y pasar plata entre tus '
-              'cuentas. Siempre te pedimos confirmar que eres tú.',
-          value: payments,
-          onChanged: onPayments,
-        ),
-      ],
-      const SizedBox(height: AppSpace.xs),
-      ConsentField(
-        source: bank.name,
-        value: accepted,
-        onChanged: onAccepted,
-        error: tried && !accepted
-            ? 'Marca la autorización para continuar.'
-            : null,
-      ),
-    ],
-  );
-}
-
-/// Renovar el permiso: lo de siempre, sin volver a preguntar.
-class _Reconnect extends ConsumerWidget {
-  const _Reconnect({required this.account, required this.onConnect});
-
-  final Account account;
-  final VoidCallback onConnect;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final a = account;
-    final name = a.institution;
-    return AppPage(
-      title: 'Reconectar $name',
-      subtitle:
-          'Venció el permiso. ${a.isCard ? 'Ves el dato' : 'Ves el saldo'} '
-          '${dataAge(a.lastSync, ref.watch(nowProvider))}.',
-      modal: true,
-      footer: ActionBar(
-        note: Text(
-          'Al reconectar autorizas a Inti a seguir consultando tu información '
-          'en $name.',
-          style: AppTypography.small.copyWith(color: context.colors.inkMuted),
-        ),
-        primary: AppButton(label: 'Reconectar $name', onPressed: onConnect),
-      ),
-      children: [
-        RowGroup(
-          children: [
-            RowTile(
-              leading: const LeadingIcon(AppIcons.show),
-              title: 'Es el mismo permiso de antes',
-              subtitle:
-                  'Ver ${a.isCard ? 'lo que debes' : 'tu saldo'} y tus '
-                  'movimientos.',
-            ),
-            const RowTile(
-              leading: LeadingIcon(AppIcons.lock),
-              title: 'Inti no ve tu clave',
-              subtitle: 'Ni la pide ni la guarda.',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Quedó conectada: la cuenta como se ve desde ahora.
-class _Done extends ConsumerWidget {
-  const _Done({
-    required this.account,
-    required this.title,
-    required this.message,
-    this.onAnother,
-  });
-
-  final Account? account;
-  final String title;
-  final String message;
-
-  /// Volver a la lista para conectar otro banco.
-  final VoidCallback? onAnother;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final a = account;
-    final fresh = onAnother != null;
-    return ConnectOutcome(
-      state: StateView(
-        mood: StateMood.success,
-        title: title,
-        message: message,
-        extra: a == null
-            ? null
-            : AccountRow(account: a, now: ref.watch(nowProvider)),
-        actionLabel: fresh && a != null ? 'Ver la cuenta' : 'Listo',
-        onAction: () => fresh && a != null
-            ? context.pushReplacement(Routes.account(a.id))
-            : context.pop(),
-        secondaryLabel: fresh ? 'Conectar otro banco' : null,
-        onSecondary: onAnother,
-      ),
-    );
   }
 }

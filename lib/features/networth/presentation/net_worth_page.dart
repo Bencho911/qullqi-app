@@ -7,11 +7,11 @@ import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_sections.dart';
+import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/networth/data/net_worth_provider.dart';
 import 'package:inti/features/networth/domain/net_worth.dart';
@@ -59,7 +59,7 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
           estimated: history.estimated,
         ),
         AsyncError() => const SizedBox.shrink(),
-        _ => const _HeaderSkeleton(),
+        _ => const SkySkeleton(caption: true, ground: true),
       },
       children: switch (worth) {
         AsyncData(:final value) => [
@@ -92,16 +92,7 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
             onRetry: () => retryAll(ref, netWorthSources),
           ),
         ],
-        _ => [
-          Semantics(
-            label: 'Cargando tu patrimonio',
-            liveRegion: true,
-            child: const Padding(
-              padding: EdgeInsets.only(top: AppSpace.xl),
-              child: SkeletonRows(count: 3),
-            ),
-          ),
-        ],
+        _ => const [LoadingRows(what: 'tu patrimonio', count: 3)],
       },
     );
   }
@@ -187,35 +178,4 @@ class _Owe extends ConsumerWidget {
       ],
     );
   }
-}
-
-/// Mientras carga: mismas medidas, sin cifras.
-class _HeaderSkeleton extends StatelessWidget {
-  const _HeaderSkeleton();
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Padding(
-        padding: AppSpace.side,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(height: AppSpace.xs),
-            Skeleton(width: 96, height: 18, onSky: true),
-            SizedBox(height: AppSpace.sm),
-            Skeleton(width: 280, height: 44, onSky: true),
-            SizedBox(height: AppSpace.md),
-            Skeleton(width: 260, onSky: true),
-            SizedBox(height: AppSpace.xxl + AppSpace.xs),
-          ],
-        ),
-      ),
-      ColoredBox(
-        color: context.colors.skySoft,
-        child: const SizedBox(width: double.infinity, height: 160),
-      ),
-    ],
-  );
 }
