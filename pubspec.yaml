@@ -21,6 +21,8 @@ dependencies:
   home_widget: ^0.10.0
   intl: ^0.20.3
   local_auth: ^3.0.2
+  local_auth_android: 2.2.0
+  local_auth_darwin: 2.0.4
   lucide_icons_flutter: ^4.0.5
   quick_actions: ^1.1.1
   share_plus: ^13.3.1
