@@ -448,7 +448,7 @@ void main() {
 
     testWidgets('desde una meta se abre el simulador', (tester) async {
       await openRoute(tester, Routes.goal('g-emergencia'));
-      await tester.tap(find.text('Simular invirtiéndola'));
+      await tester.tap(find.text('Simular una inversión'));
       await tester.pumpAndSettle();
       expect(find.text('Tu meta: Fondo de emergencia'), findsOneWidget);
     });
