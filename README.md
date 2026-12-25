@@ -1,3 +1,45 @@
-# inti
+# Inti
 
-A new Flutter project.
+App de plata para Colombia: une la personal y la del negocio, y responde cuánto puedes gastar de verdad (lo que tienes menos lo que vence en 30 días). Flutter para iOS y Android.
+
+## Correrla
+
+```powershell
+flutter pub get
+flutter run
+```
+
+Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. La sesión de ejemplo se crea al registrarse; el código y el PIN los dice cada pantalla en modo de demostración.
+
+## Dónde está cada cosa
+
+| Carpeta | Qué hay |
+|---|---|
+| `lib/app` | Rutas, barra de pestañas, bloqueo y atajos |
+| `lib/core/theme` | Colores, letra, espacio, movimiento e íconos |
+| `lib/core/widgets` | Componentes del sistema de diseño |
+| `lib/core/feel` | Vibración y movimiento reducido |
+| `lib/features/<área>` | `domain` (reglas), `data` (repositorios) y `presentation` (pantallas) |
+| `test/pantallas` | Todas las pantallas en siete teléfonos: controles, textos y contraste |
+
+## Documentos
+
+- [Sistema de diseño](docs/SISTEMA_DE_DISENO.md): reglas, componentes, estados y voz. Léelo antes de tocar una pantalla.
+- [Diagnóstico](docs/rediseno/DIAGNOSTICO.md) y [direcciones](docs/rediseno/DIRECCION.md) del rediseño.
+- [Hoja de ruta](docs/ROADMAP_FRONT.md) y [widgets, avisos y atajos](docs/WIDGETS_Y_ATAJOS.md).
+
+## Herramientas
+
+```powershell
+flutter test
+```
+
+```powershell
+$env:CAPTURAS='build/capturas'; flutter test tool/capturas_test.dart
+```
+
+```powershell
+flutter test tool/iconos_test.dart
+```
+
+La primera corre las pruebas; la segunda guarda una captura de cada pantalla (tema, sistema, tamaño y texto se eligen con variables, ver el archivo); la tercera genera los íconos y el arranque de iOS y Android a partir del símbolo.
