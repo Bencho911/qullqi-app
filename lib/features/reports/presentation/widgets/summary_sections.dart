@@ -6,30 +6,20 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
-import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/reports/domain/summaries.dart';
-import 'package:inti/features/reports/presentation/category_expenses_page.dart';
-import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/category_style.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';
 
 /// En qué se fue la plata. Tocar una categoría muestra sus gastos.
 class WhereItWent extends StatelessWidget {
-  const WhereItWent({
-    required this.summary,
-    required this.all,
-    required this.scope,
-    super.key,
-  });
+  const WhereItWent(this.summary, {super.key});
 
   final PeriodSummary summary;
-  final List<Transaction> all;
-  final Scope scope;
 
   @override
   Widget build(BuildContext context) {
@@ -49,11 +39,10 @@ class WhereItWent extends StatelessWidget {
                   value: amount,
                   note: _share(amount, s.expense),
                   icon: category.icon,
-                  onTap: () => openCategoryExpenses(
-                    context,
-                    category: category,
-                    period: s,
-                    transactions: s.expensesIn(category, all, scope),
+                  onTap: () => unawaited(
+                    context.push(
+                      Routes.categoryExpenses(category.id, s.start, s.end),
+                    ),
                   ),
                 ),
             ],

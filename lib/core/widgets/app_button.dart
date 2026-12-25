@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/pressable.dart';
@@ -178,7 +179,13 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Flexible(child: Text(label, textAlign: TextAlign.center));
+    final text = Flexible(
+      child: Text(
+        label,
+        semanticsLabel: Cop.spokenIn(label),
+        textAlign: TextAlign.center,
+      ),
+    );
     return Padding(
       // Con texto grande el botón crece; el aire no se pierde.
       padding: const EdgeInsets.symmetric(vertical: AppSpace.xxs),

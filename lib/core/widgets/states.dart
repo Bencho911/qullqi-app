@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
 import 'package:inti/core/widgets/landscape.dart';
+import 'package:inti/core/widgets/page.dart';
 
 /// Qué cuenta el paisaje de un estado. El sol dice cómo está la cosa.
 enum StateMood {
@@ -62,7 +64,7 @@ class StateView extends StatelessWidget {
           padding: AppSpace.side,
           child: Semantics(
             header: true,
-            child: Text(
+            child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),
             ),
@@ -73,6 +75,7 @@ class StateView extends StatelessWidget {
           padding: AppSpace.side,
           child: Text(
             message,
+            semanticsLabel: Cop.spokenIn(message),
             style: AppTypography.body.copyWith(color: c.inkMuted),
           ),
         ),
@@ -137,6 +140,7 @@ class SectionNote extends StatelessWidget {
     padding: padding.copyWith(top: AppSpace.xs, bottom: AppSpace.xs),
     child: Text(
       text,
+      semanticsLabel: Cop.spokenIn(text),
       style: AppTypography.body.copyWith(color: context.colors.inkMuted),
     ),
   );

@@ -28,7 +28,5 @@ bool anyStale(List<AsyncValue<Object?>> sources) =>
 
 /// Vuelve a pedir todas las fuentes de una pantalla.
 void retryAll(WidgetRef ref, Iterable<ProviderBase<Object?>> sources) {
-  for (final s in sources) {
-    ref.invalidate(s);
-  }
+  sources.forEach(ref.invalidate);
 }

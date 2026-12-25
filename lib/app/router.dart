@@ -42,6 +42,7 @@ import 'package:inti/features/privacy/presentation/my_data_page.dart';
 import 'package:inti/features/profile/presentation/profile_page.dart';
 import 'package:inti/features/profile/presentation/profile_pages.dart';
 import 'package:inti/features/recurring/presentation/recurring_page.dart';
+import 'package:inti/features/reports/presentation/category_expenses_page.dart';
 import 'package:inti/features/reports/presentation/summaries_page.dart';
 import 'package:inti/features/rules/presentation/rules_pages.dart';
 import 'package:inti/features/sales/presentation/payment_links_pages.dart';
@@ -192,6 +193,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       _stacked(Routes.summaries, (state) => const SummariesPage()),
+      _stacked(
+        Routes.categoryExpensesPattern,
+        (state) => CategoryExpensesPage(
+          categoryId: state.pathParameters['id']!,
+          from: DateTime.tryParse(state.uri.queryParameters['desde'] ?? ''),
+          to: DateTime.tryParse(state.uri.queryParameters['hasta'] ?? ''),
+        ),
+      ),
       _stacked(Routes.myData, (state) => const MyDataPage()),
       _stacked(Routes.sharingHub, (state) => const SharingHubPage()),
       _stacked(Routes.groups, (state) => const GroupsPage()),

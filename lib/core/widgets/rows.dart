@@ -497,7 +497,7 @@ class FactRow extends StatelessWidget {
               ),
               Text(
                 value,
-                semanticsLabel: spokenValue,
+                semanticsLabel: spokenValue ?? Cop.spokenIn(value),
                 style: AppTypography.amount.copyWith(
                   color: valueColor ?? c.ink,
                   fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,

@@ -42,6 +42,22 @@ void main() {
     expect(Cop.spoken(1200000), '1.200.000 pesos');
   });
 
+  test('Cop.spokenIn dice en palabras los montos de una frase', () {
+    expect(
+      Cop.spokenIn(r'Hasta hoy entraron $5.571.000.'),
+      'Hasta hoy entraron 5.571.000 pesos.',
+    );
+    expect(
+      Cop.spokenIn(r'De $34.900 a −$38.900, +$4.000'),
+      'De 34.900 pesos a menos 38.900 pesos, 4.000 pesos',
+    );
+    expect(Cop.spokenIn(r'Cerca de $300 mil'), 'Cerca de 300 mil pesos');
+    expect(Cop.spokenIn(r'Unos $1,3 M'), 'Unos 1,3 millones de pesos');
+    expect(Cop.spokenIn(r'Pagar $900'), 'Pagar 900 pesos');
+    // Sin montos se lee como está escrita.
+    expect(Cop.spokenIn('Llega hoy mismo.'), isNull);
+  });
+
   test('Cop.percent usa coma decimal', () {
     expect(Cop.percent(3.7, decimals: 1), '3,7 %');
     expect(Cop.percent(78), '78 %');
