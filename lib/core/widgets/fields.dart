@@ -96,7 +96,8 @@ class AppField extends StatelessWidget {
             ),
           ),
           Semantics(
-            label: label,
+            // "Celular, +57". El signo pesos ya lo dice la pregunta.
+            label: prefix == null || prefix == r'$' ? label : '$label, $prefix',
             child: TextField(
               controller: controller,
               focusNode: focusNode,
@@ -125,10 +126,17 @@ class AppField extends StatelessWidget {
                 ),
                 // El color de error sin repetir el mensaje.
                 error: error == null ? null : const SizedBox.shrink(),
-                prefixText: prefix == null ? null : '$prefix ',
-                prefixStyle: style.copyWith(color: c.inkMuted),
-                // El signo pesos se ve siempre, no solo al escribir.
-                floatingLabelBehavior: FloatingLabelBehavior.always,
+                // Como ícono y no como `prefixText`: así el "$" se ve siempre,
+                // y no solo al enfocar, y no es una parada más del lector.
+                prefixIcon: prefix == null
+                    ? null
+                    : ExcludeSemantics(
+                        child: Text(
+                          prefix == r'$' ? prefix! : '$prefix ',
+                          style: style.copyWith(color: c.inkMuted),
+                        ),
+                      ),
+                prefixIconConstraints: const BoxConstraints(),
                 suffixIcon: suffix,
                 suffixIconConstraints: const BoxConstraints(
                   minWidth: AppSize.touch,
