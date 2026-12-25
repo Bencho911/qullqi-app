@@ -3,20 +3,44 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
+import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
-const _tall = Size(390, 1700);
+const _tall = Size(390, 2600);
 
 const _cedula42 = '{"type":"cedula","number":"1032454242"}';
+
+final String _noBusiness = jsonEncode({
+  'fullName': 'Camilo Restrepo Gómez',
+  'email': 'c@q.app',
+  'phone': '+57 310 555 0142',
+  'hasBusiness': false,
+});
+
+/// Facturas que fallan hasta que `working` sea `true`.
+class _FlakyInvoices implements InvoicesRepository {
+  bool working = false;
+
+  @override
+  Stream<List<Invoice>> watch() =>
+      working ? Stream.value(const []) : Stream.error(Exception('falla'));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Future<ProviderContainer> openRoute(
   WidgetTester tester,
@@ -24,6 +48,7 @@ Future<ProviderContainer> openRoute(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   final container = await pumpApp(
     tester,
@@ -31,6 +56,7 @@ Future<ProviderContainer> openRoute(
     textScale: textScale,
     size: _tall,
     prefs: prefs,
+    overrides: overrides,
   );
   unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
@@ -53,6 +79,20 @@ void main() {
       const d = TaxDocument(type: TaxDocumentType.nit, number: '900123400');
       expect(d.order, 100);
       expect(d.lastDigit, 0);
+    });
+
+    test('dígito de verificación del NIT', () {
+      // El de la DIAN: 800.197.268-4.
+      expect(verificationDigit('800197268'), 4);
+      // Bancolombia: 890.903.938-8.
+      expect(verificationDigit('890903938'), 8);
+      expect(includesVerificationDigit('8001972684'), isTrue);
+      expect(includesVerificationDigit('800197268'), isFalse);
+      expect(includesVerificationDigit('8001972685'), isFalse);
+    });
+
+    test('para el lector de pantalla no lleva puntos sueltos', () {
+      expect(doc.spoken, 'Cédula terminada en 4242');
     });
 
     test('muy corto no es válido', () {
@@ -130,6 +170,12 @@ void main() {
   });
 
   group('4x1000 y renta', () {
+    test('el límite exento, en millones de pesos', () {
+      expect(gmfExemptMillions(2026), 18); // 350 UVT de $52.374
+      // Sin la UVT del año nuevo se usa la última conocida.
+      expect(gmfExemptMillions(2027), 18);
+    });
+
     test('con los datos de prueba', () async {
       final txs = await MockTransactionsRepository(
         now: () => now,
@@ -202,40 +248,122 @@ void main() {
   });
 
   group('Pantalla', () {
-    testWidgets('sin documento pide el documento y valida', (tester) async {
+    testWidgets('sin documento ya se ve la fecha del IVA', (tester) async {
       await openRoute(tester, Routes.taxes);
-      expect(find.text('Fechas de referencia'), findsOneWidget);
-      expect(find.text('Agrega tu documento para ver tus fechas.'), findsOne);
-      await tester.tap(find.text('Guardar documento'));
-      await tester.pump();
-      expect(find.text('Escribe al menos 5 dígitos.'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '1032454242');
-      await tester.tap(find.text('Guardar documento'));
-      await tester.pumpAndSettle();
-      expect(find.text('Cédula •••• 4242'), findsOneWidget);
-      expect(find.text('Declaración de renta'), findsOneWidget);
-      expect(find.text('Guardar documento'), findsNothing);
+      expect(find.text('Sigue IVA de septiembre y octubre'), findsOneWidget);
+      expect(find.text('12 de noviembre'), findsOneWidget);
+      expect(find.textContaining('fechas de referencia'), findsOneWidget);
+      expect(find.text(r'$813.328'), findsOneWidget);
+      // Nada de "ya lo descontamos": depende de cuánto falte.
+      expect(
+        find.textContaining('cuando faltan 30 días o menos'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('con documento: fechas, 4x1000 y resumen de renta', (
+    testWidgets('pide el documento, dice para qué y valida', (tester) async {
+      await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      expect(find.textContaining('solo en este teléfono'), findsOneWidget);
+      await tapText(tester, 'Ver mis fechas');
+      expect(find.text('Escribe al menos 5 números.'), findsOneWidget);
+      await writeIn(tester, 'Número de cédula', '1032454242');
+      await tapText(tester, 'Ver mis fechas');
+      expect(find.text('Cédula •••• 4242'), findsOneWidget);
+      expect(find.text('Declaración de renta'), findsOneWidget);
+      expect(find.text('Agrega tu cédula o NIT'), findsNothing);
+    });
+
+    testWidgets('con el NIT ayuda a comprobar el dígito de verificación', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      const label = 'NIT, sin el dígito de verificación';
+      await writeIn(tester, label, '800197268');
+      expect(find.textContaining('Dígito de verificación: 4.'), findsOneWidget);
+      await writeIn(tester, label, '8001972684');
+      expect(
+        find.textContaining('el último número es el dígito'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('con documento: fechas, 4x1000 y lo de la renta', (
       tester,
     ) async {
       await openRoute(tester, Routes.taxes, prefs: {'tax_document': _cedula42});
-      expect(find.text('Cédula •••• 4242'), findsOneWidget);
-      expect(find.text('Seguridad social (PILA)'), findsWidgets);
-      expect(find.textContaining('IVA de'), findsOneWidget);
+      expect(find.text('Sigue Seguridad social (PILA)'), findsOneWidget);
+      expect(find.text('9 de noviembre'), findsOneWidget);
+      expect(find.text('Retención en la fuente'), findsWidgets);
       expect(find.text(r'$373.100'), findsOneWidget);
       expect(find.text(r'$1.492'), findsOneWidget);
-      await scrollIntoView(tester, find.text('Resumen para tu renta de 2026'));
-      expect(find.text('Resumen para tu renta de 2026'), findsOneWidget);
+      // El límite va en pesos, no en UVT.
+      expect(find.textContaining(r'unos $18 millones al mes'), findsOneWidget);
+      expect(find.textContaining('UVT'), findsNothing);
+      expect(find.text('Para tu renta de 2026'), findsOneWidget);
       expect(find.text(r'$8.071.000'), findsOneWidget);
     });
 
-    testWidgets('cambiar el documento vuelve al formulario', (tester) async {
-      await openRoute(tester, Routes.taxes, prefs: {'tax_document': _cedula42});
-      await tester.tap(find.text('Cambiar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Guardar documento'), findsOneWidget);
+    testWidgets('4x1000 y renta suman toda la plata en cualquier vista', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'tax_document': _cedula42, 'scope': 'personal'},
+      );
+      expect(find.text(r'$1.492'), findsOneWidget);
+      expect(find.text(r'$8.071.000'), findsOneWidget);
+      expect(find.textContaining('Suma toda tu plata'), findsNWidgets(2));
+    });
+
+    testWidgets('si falla una fuente no muestra ceros y reintenta todas', (
+      tester,
+    ) async {
+      final invoices = _FlakyInvoices();
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'tax_document': _cedula42},
+        overrides: [invoicesRepositoryProvider.overrideWithValue(invoices)],
+      );
+      expect(
+        find.text('No pudimos cargar tus cifras de impuestos'),
+        findsOneWidget,
+      );
+      expect(find.text(r'$0'), findsNothing);
+      // Las fechas del documento no dependen de esas cifras: siguen ahí.
+      expect(find.text('Retención en la fuente'), findsWidgets);
+      invoices.working = true;
+      await tapText(tester, 'Reintentar');
+      expect(find.text(r'$1.492'), findsOneWidget);
+    });
+
+    testWidgets('cambiar el documento no borra el que había', (tester) async {
+      final container = await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'tax_document': _cedula42},
+      );
+      await tapText(tester, 'Cédula •••• 4242');
+      expect(find.text('1032454242'), findsOneWidget);
+      await closeSheet(tester);
+      expect(container.read(taxDocumentProvider)?.number, '1032454242');
+    });
+
+    testWidgets('quitar el documento se puede deshacer', (tester) async {
+      final container = await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'tax_document': _cedula42},
+      );
+      await tapText(tester, 'Cédula •••• 4242');
+      await tapText(tester, 'Quitar mi documento');
+      expect(container.read(taxDocumentProvider), isNull);
+      await tapText(tester, 'Deshacer');
+      expect(container.read(taxDocumentProvider)?.number, '1032454242');
     });
 
     testWidgets('un documento dañado se ignora', (tester) async {
@@ -244,7 +372,7 @@ void main() {
         Routes.taxes,
         prefs: {'tax_document': 'no es json'},
       );
-      expect(find.text('Guardar documento'), findsOneWidget);
+      expect(find.text('Agrega tu cédula o NIT'), findsOneWidget);
     });
 
     testWidgets('sin negocio no hay IVA ni fechas de empleados', (
@@ -253,27 +381,23 @@ void main() {
       await openRoute(
         tester,
         Routes.taxes,
-        prefs: {
-          'tax_document': _cedula42,
-          'session_user': jsonEncode({
-            'fullName': 'Camilo Restrepo Gómez',
-            'email': 'c@q.app',
-            'phone': '+57 310 555 0142',
-            'hasBusiness': false,
-          }),
-        },
+        prefs: {'tax_document': _cedula42, 'session_user': _noBusiness},
       );
       expect(find.textContaining('IVA de'), findsNothing);
       expect(find.text('Prima de servicios'), findsNothing);
       expect(find.text('Declaración de renta'), findsOneWidget);
     });
 
-    testWidgets('desde Perfil se llega', (tester) async {
-      await openRoute(tester, Routes.profile);
-      await scrollIntoView(tester, find.text('Impuestos y obligaciones'));
-      await tester.tap(find.text('Impuestos y obligaciones'));
-      await tester.pumpAndSettle();
-      expect(find.text('Fechas de referencia'), findsOneWidget);
+    testWidgets('sin negocio ni documento invita a armar el calendario', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'session_user': _noBusiness},
+      );
+      expect(find.text('Arma tu calendario'), findsOneWidget);
+      expect(find.text('Agregar mi cédula o NIT'), findsOneWidget);
     });
   });
 

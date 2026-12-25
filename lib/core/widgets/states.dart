@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -74,6 +75,7 @@ class StateView extends StatelessWidget {
           padding: AppSpace.side,
           child: Text(
             message,
+            semanticsLabel: Cop.spokenIn(message),
             style: AppTypography.body.copyWith(color: c.inkMuted),
           ),
         ),
@@ -138,6 +140,7 @@ class SectionNote extends StatelessWidget {
     padding: padding.copyWith(top: AppSpace.xs, bottom: AppSpace.xs),
     child: Text(
       text,
+      semanticsLabel: Cop.spokenIn(text),
       style: AppTypography.body.copyWith(color: context.colors.inkMuted),
     ),
   );

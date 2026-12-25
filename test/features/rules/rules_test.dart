@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
@@ -14,9 +15,32 @@ import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 const _tall = Size(390, 1700);
+
+/// Movimientos que fallan, no llegan o responden, y guarda los cambios.
+class _FakeTransactions implements TransactionsRepository {
+  _FakeTransactions(this.stream, {this.onUpdate});
+
+  Stream<List<Transaction>> Function() stream;
+  final Future<void> Function(Transaction t)? onUpdate;
+
+  @override
+  Stream<List<Transaction>> watch() => stream();
+
+  @override
+  Future<void> update(Transaction transaction) async =>
+      await onUpdate?.call(transaction);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+const _rappi = {
+  'category_rules': ['{"keyword":"Rappi","categoryId":"salidas"}'],
+};
 
 Future<ProviderContainer> openRoute(
   WidgetTester tester,
@@ -24,6 +48,7 @@ Future<ProviderContainer> openRoute(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   final container = await pumpApp(
     tester,
@@ -31,6 +56,7 @@ Future<ProviderContainer> openRoute(
     textScale: textScale,
     size: _tall,
     prefs: prefs,
+    overrides: overrides,
   );
   unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
@@ -99,6 +125,23 @@ void main() {
       expect(affectedBy(rule, txs).map((t) => t.id), ['a']);
     });
 
+    test('comercios sin clasificar que se repiten', () {
+      final txs = [
+        expense('a', 'Rappi pedido', 30000, now),
+        expense('b', 'RAPPI PEDIDO', 30000, now),
+        expense('c', 'Peluquería', 30000, now),
+        expense('d', 'Éxito', 30000, now, category: 'mercado'),
+        expense('e', 'Éxito', 30000, now, category: 'mercado'),
+      ];
+      expect(unsortedMerchants(txs, const []).map((m) => m.count), [2]);
+      expect(
+        unsortedMerchants(txs, const [
+          CategoryRule(keyword: 'rappi', categoryId: 'salidas'),
+        ]),
+        isEmpty,
+      );
+    });
+
     testWidgets('la misma palabra reemplaza a la regla anterior', (
       tester,
     ) async {
@@ -142,52 +185,64 @@ void main() {
     testWidgets('sin reglas se explica y ofrece crear una', (tester) async {
       await openRoute(tester, Routes.rules);
       expect(find.text('Enséñale a clasificar'), findsOneWidget);
-      await tester.tap(find.text('Crear regla'));
-      await tester.pumpAndSettle();
-      expect(find.text('Cuando el comercio diga…'), findsOneWidget);
+      await tapText(tester, 'Crear regla');
+      expect(find.text('Regla nueva'), findsWidgets);
     });
 
-    testWidgets('crear una regla y aplicarla a lo anterior', (tester) async {
-      final handle = tester.ensureSemantics();
+    testWidgets('sugiere los comercios que siguen sin clasificar', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.rules);
+      expect(find.text('Siguen en Otros'), findsOneWidget);
+      await tapText(tester, 'Rappi pedido');
+      // El editor llega con el comercio puesto y sin categoría elegida.
+      expect(find.text('Regla nueva'), findsWidgets);
+      expect(find.text('Rappi pedido'), findsOneWidget);
+      await tapText(tester, 'Crear regla');
+      expect(find.text('Elige una categoría.'), findsOneWidget);
+    });
+
+    testWidgets('crear una regla, aplicarla a lo anterior y deshacer', (
+      tester,
+    ) async {
       final container = await openRoute(tester, Routes.newRule);
-      await tester.tap(find.widgetWithText(FilledButton, 'Crear regla'));
-      await tester.pump();
+      await tapText(tester, 'Crear regla');
       expect(
         find.text('Escribe al menos 2 letras del comercio.'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextField).first, 'Rappi');
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Cafés y salidas'));
-      await tester.pumpAndSettle();
+      await writeIn(tester, 'Los movimientos de', 'Rappi');
+      await tapText(tester, 'Cafés y salidas');
       // Los dos pedidos de Rappi pasan de "Otros" a "Cafés y salidas".
-      expect(find.text('Cambia 2 movimientos.'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Crear regla'));
-      await tester.pumpAndSettle();
       expect(
-        find.text('Creamos la regla y cambiamos 2 movimientos'),
+        find.text('Cambia 2 movimientos de Rappi pedido.'),
         findsOneWidget,
       );
-      final txs = container.read(transactionsProvider).requireValue;
+      await tapText(tester, 'Crear regla');
       expect(
-        txs
-            .where((t) => t.title == 'Rappi pedido')
-            .every((t) => t.categoryId == 'salidas'),
-        isTrue,
+        find.text('Creamos la regla y clasificamos 2 movimientos'),
+        findsOneWidget,
       );
-      handle.dispose();
+      Iterable<String> categories() => container
+          .read(transactionsProvider)
+          .requireValue
+          .where((t) => t.title == 'Rappi pedido')
+          .map((t) => t.categoryId);
+      expect(categories(), everyElement('salidas'));
+
+      await tapText(tester, 'Deshacer');
+      expect(categories(), everyElement('otros'));
+      expect(container.read(categoryRulesProvider), isEmpty);
     });
 
     testWidgets('no aplicar a lo anterior deja los movimientos como están', (
       tester,
     ) async {
       final container = await openRoute(tester, Routes.newRule);
-      await tester.enterText(find.byType(TextField).first, 'Rappi');
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Cafés y salidas'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Crear regla'));
-      await tester.pumpAndSettle();
+      await writeIn(tester, 'Los movimientos de', 'Rappi');
+      await tapText(tester, 'Cafés y salidas');
+      await tapText(tester, 'Cambiar también los que ya tienes');
+      await tapText(tester, 'Crear regla');
       expect(find.text('Creamos la regla de Rappi'), findsOneWidget);
       final txs = container.read(transactionsProvider).requireValue;
       expect(
@@ -198,41 +253,94 @@ void main() {
       );
     });
 
-    testWidgets('la lista muestra las reglas y permite quitarlas', (
+    testWidgets('la lista dice qué hace cada una y cuántos cubre', (
       tester,
     ) async {
+      await openRoute(tester, Routes.rules, prefs: _rappi);
+      expect(
+        find.text('Los movimientos de Rappi van a Cafés y salidas'),
+        findsOneWidget,
+      );
+      expect(find.text('Cubre 2 movimientos'), findsOneWidget);
+    });
+
+    testWidgets('mientras cuenta no dice que cubre cero', (tester) async {
+      final repo = _FakeTransactions(
+        () => Stream<List<Transaction>>.fromFuture(
+          Completer<List<Transaction>>().future,
+        ),
+      );
       await openRoute(
         tester,
         Routes.rules,
-        prefs: {
-          'category_rules': ['{"keyword":"Rappi","categoryId":"salidas"}'],
-        },
+        prefs: _rappi,
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
       );
-      expect(find.text('Si dice «Rappi»'), findsOneWidget);
-      expect(find.textContaining('2 movimientos'), findsOneWidget);
-      await tester.tap(find.byTooltip('Quitar la regla de Rappi'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Quitar regla de Rappi'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enséñale a clasificar'), findsOneWidget);
+      expect(find.text('Contando movimientos…'), findsOneWidget);
+      expect(find.textContaining('Aún no cubre'), findsNothing);
     });
 
-    testWidgets('desde el detalle de un movimiento se crea con su comercio', (
+    testWidgets('si no pudo contar, lo dice y deja reintentar', (tester) async {
+      final repo = _FakeTransactions(() => Stream.error(Exception('falla')));
+      await openRoute(
+        tester,
+        Routes.rules,
+        prefs: _rappi,
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      expect(find.text('No pudimos contar tus movimientos'), findsOneWidget);
+      repo.stream = () => Stream.value([expense('a', 'Rappi', 1000, testNow)]);
+      await tapText(tester, 'Reintentar');
+      expect(find.text('Cubre 1 movimiento'), findsOneWidget);
+    });
+
+    testWidgets('cambiar el comercio no deja la regla vieja', (tester) async {
+      final container = await openRoute(tester, Routes.rules, prefs: _rappi);
+      await tapText(tester, 'Los movimientos de Rappi van a Cafés y salidas');
+      expect(find.text('Cambiar regla'), findsWidgets);
+      await writeIn(tester, 'Los movimientos de', 'Rappi pedido');
+      await tapText(tester, 'Guardar regla');
+      expect(container.read(categoryRulesProvider).map((r) => r.keyword), [
+        'Rappi pedido',
+      ]);
+    });
+
+    testWidgets('eliminar se puede deshacer', (tester) async {
+      final container = await openRoute(tester, Routes.rules, prefs: _rappi);
+      await tapText(tester, 'Los movimientos de Rappi van a Cafés y salidas');
+      await tapNamed(tester, 'Eliminar regla');
+      expect(find.text('Eliminamos la regla de Rappi'), findsOneWidget);
+      expect(container.read(categoryRulesProvider), isEmpty);
+      await tapText(tester, 'Deshacer');
+      expect(container.read(categoryRulesProvider), hasLength(1));
+    });
+
+    testWidgets('si falla a mitad de camino, avisa y se puede seguir', (
       tester,
     ) async {
-      await openRoute(tester, Routes.transaction('t19'));
-      await tester.tap(find.text('Crear regla con este comercio'));
-      await tester.pumpAndSettle();
-      expect(find.text('Cuando el comercio diga…'), findsOneWidget);
-      expect(find.text('Rappi pedido'), findsOneWidget);
-    });
-
-    testWidgets('desde Perfil se llega a las reglas', (tester) async {
-      await openRoute(tester, Routes.profile);
-      await scrollIntoView(tester, find.text('Reglas de categorías'));
-      await tester.tap(find.text('Reglas de categorías'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enséñale a clasificar'), findsOneWidget);
+      var fail = true;
+      final changed = <String>[];
+      final repo = _FakeTransactions(
+        () => Stream.value([
+          expense('a', 'Rappi 1', 1000, testNow),
+          expense('b', 'Rappi 2', 1000, testNow),
+        ]),
+        onUpdate: (t) async {
+          if (t.id == 'b' && fail) throw Exception('falla');
+          changed.add(t.id);
+        },
+      );
+      await openRoute(
+        tester,
+        Routes.newRuleFor(keyword: 'Rappi', categoryId: 'salidas'),
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      await tapText(tester, 'Crear regla');
+      expect(find.textContaining('No pudimos terminar'), findsOneWidget);
+      fail = false;
+      await tapText(tester, 'Crear regla');
+      expect(changed, containsAll(['a', 'b']));
+      expect(find.text('Regla nueva'), findsNothing);
     });
   });
 

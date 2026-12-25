@@ -96,7 +96,8 @@ class AppField extends StatelessWidget {
             ),
           ),
           Semantics(
-            label: label,
+            // "Celular, +57". El signo pesos ya lo dice la pregunta.
+            label: prefix == null || prefix == r'$' ? label : '$label, $prefix',
             child: TextField(
               controller: controller,
               focusNode: focusNode,
@@ -125,10 +126,17 @@ class AppField extends StatelessWidget {
                 ),
                 // El color de error sin repetir el mensaje.
                 error: error == null ? null : const SizedBox.shrink(),
-                prefixText: prefix == null ? null : '$prefix ',
-                prefixStyle: style.copyWith(color: c.inkMuted),
-                // El signo pesos se ve siempre, no solo al escribir.
-                floatingLabelBehavior: FloatingLabelBehavior.always,
+                // Como ícono y no como `prefixText`: así el "$" se ve siempre,
+                // y no solo al enfocar, y no es una parada más del lector.
+                prefixIcon: prefix == null
+                    ? null
+                    : ExcludeSemantics(
+                        child: Text(
+                          prefix == r'$' ? prefix! : '$prefix ',
+                          style: style.copyWith(color: c.inkMuted),
+                        ),
+                      ),
+                prefixIconConstraints: const BoxConstraints(),
                 suffixIcon: suffix,
                 suffixIconConstraints: const BoxConstraints(
                   minWidth: AppSize.touch,
@@ -260,6 +268,7 @@ class MoneyField extends StatefulWidget {
     required this.onChanged,
     super.key,
     this.initial,
+    this.prefix = r'$',
     this.hint = '0',
     this.help,
     this.error,
@@ -275,7 +284,10 @@ class MoneyField extends StatefulWidget {
   /// Monto con el que empieza. Cambiarlo después no pisa lo que se escribe.
   final int? initial;
 
-  /// El monto en pesos; `null` si el campo está vacío.
+  /// Signo de la moneda; para una cuenta en dólares, "USD".
+  final String prefix;
+
+  /// El monto escrito; `null` si el campo está vacío.
   final ValueChanged<int?> onChanged;
   final String? hint;
   final String? help;
@@ -311,7 +323,7 @@ class _MoneyFieldState extends State<MoneyField> {
     hint: widget.hint,
     help: widget.help,
     error: widget.error,
-    prefix: r'$',
+    prefix: widget.prefix,
     keyboardType: TextInputType.number,
     textInputAction: widget.textInputAction,
     inputFormatters: const [CopInputFormatter()],

@@ -80,10 +80,7 @@ class DeviceIdentityVerifier implements IdentityVerifier {
             signInHint: '',
             cancelButton: 'Usar PIN',
           ),
-          IOSAuthMessages(
-            cancelButton: 'Usar PIN',
-            localizedFallbackTitle: '',
-          ),
+          IOSAuthMessages(cancelButton: 'Usar PIN', localizedFallbackTitle: ''),
         ],
         biometricOnly: true,
       );
