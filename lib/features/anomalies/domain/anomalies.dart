@@ -43,6 +43,7 @@ class Anomaly {
     required this.kind,
     required this.transaction,
     this.reference,
+    this.twin,
   });
 
   final AnomalyKind kind;
@@ -50,6 +51,9 @@ class Anomaly {
 
   /// Lo normal en ese comercio (solo [AnomalyKind.unusual]).
   final int? reference;
+
+  /// El otro cobro igual (solo [AnomalyKind.duplicate]).
+  final Transaction? twin;
 
   String get id => '${kind.name}:${transaction.id}';
 }
@@ -82,15 +86,19 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
     final others = expenses.where(
       (u) => u.id != t.id && recurringKey(u.title) == key,
     );
-    final isDuplicate = others.any(
-      (u) =>
-          u.accountId == t.accountId &&
-          u.amount == t.amount &&
-          u.date.isBefore(t.date) &&
-          t.date.difference(u.date).inHours <= duplicateWindowHours,
-    );
-    if (isDuplicate) {
-      found.add(Anomaly(kind: AnomalyKind.duplicate, transaction: t));
+    final twin = others
+        .where(
+          (u) =>
+              u.accountId == t.accountId &&
+              u.amount == t.amount &&
+              u.date.isBefore(t.date) &&
+              t.date.difference(u.date).inHours <= duplicateWindowHours,
+        )
+        .firstOrNull;
+    if (twin != null) {
+      found.add(
+        Anomaly(kind: AnomalyKind.duplicate, transaction: t, twin: twin),
+      );
       continue;
     }
 

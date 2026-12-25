@@ -25,7 +25,8 @@ class Ledger {
   String newId(String prefix) =>
       '$prefix-${now().microsecondsSinceEpoch}-${_seq++}';
 
-  /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo.
+  /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo. Sin [date]
+  /// fue ahora mismo.
   Future<Transaction> record({
     required TransactionKind kind,
     required int amount,
@@ -34,6 +35,7 @@ class Ledger {
     required Ownership ownership,
     String? title,
     String? note,
+    DateTime? date,
   }) async {
     assert(kind != TransactionKind.transfer, 'Los traslados usan move()');
     assert(amount > 0, 'El monto debe ser positivo');
@@ -47,7 +49,7 @@ class Ledger {
       accountId: accountId,
       categoryId: categoryId,
       ownership: ownership,
-      date: now(),
+      date: date ?? now(),
       note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
       source: TransactionSource.manual,
     );
@@ -62,6 +64,14 @@ class Ledger {
     await transactions.delete(tx.id);
     if (tx.source == TransactionSource.manual) {
       await accounts.applyDelta(tx.accountId, -tx.signedAmount);
+    }
+  }
+
+  /// Deshace [remove]: el mismo movimiento vuelve, con su efecto en el saldo.
+  Future<void> restore(Transaction tx) async {
+    await transactions.add(tx);
+    if (tx.source == TransactionSource.manual) {
+      await accounts.applyDelta(tx.accountId, tx.signedAmount);
     }
   }
 }
