@@ -183,6 +183,13 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
     final expired = a.status == ConnectionStatus.needsReconnect;
     final business = a.ownership == Ownership.business;
     final payments = _payments ?? a.paymentsEnabled;
+    final removing = _doing == _Doing.remove;
+    final (remove, consequence) = a.isManual
+        ? ('Eliminar', 'Deja de contar en tu patrimonio')
+        : ('Desconectar', 'Quita el permiso que le diste a Inti');
+    final removeNote = removing
+        ? (a.isManual ? 'Eliminando…' : 'Desconectando…')
+        : consequence;
     return Section(
       title: a.isCard ? 'Ajustes de la tarjeta' : 'Ajustes de la cuenta',
       children: [
@@ -239,16 +246,11 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
                 a.isManual ? AppIcons.delete : AppIcons.disconnect,
                 tint: Tint(c.dangerInk, c.dangerSoft),
               ),
-              title: a.isManual
-                  ? 'Eliminar ${a.shortName}'
-                  : 'Desconectar ${a.shortName}',
-              subtitle: _doing == _Doing.remove
-                  ? (a.isManual ? 'Eliminando…' : 'Desconectando…')
-                  : a.isManual
-                  ? 'Deja de contar en tu patrimonio'
-                  : 'Quita el permiso que le diste a Inti',
+              title: '$remove ${a.shortName}',
+              subtitle: removeNote,
+              semanticLabel: '$remove ${a.spokenName}. $removeNote',
               showChevron: false,
-              trailing: _doing == _Doing.remove ? const _Spinner() : null,
+              trailing: removing ? const _Spinner() : null,
               onTap: _remove,
             ),
           ],

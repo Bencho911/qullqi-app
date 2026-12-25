@@ -106,6 +106,7 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
             constraints: BoxConstraints(minHeight: twoLines),
             child: Text(
               caption,
+              semanticsLabel: Cop.spokenIn(caption),
               style: style.copyWith(color: context.colors.onSkyMuted),
             ),
           ),

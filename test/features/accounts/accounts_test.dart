@@ -508,7 +508,7 @@ void main() {
       expect(find.text('Mover plata'), findsNothing);
       await tapText(tester, 'Permitir mover plata');
       expect(find.text('Confirma que eres tú'), findsOneWidget);
-      await tapText(tester, 'Usar tu huella');
+      await tapText(tester, 'Usar huella o rostro');
       expect(find.textContaining('Ya puedes mover plata'), findsOneWidget);
     });
 
@@ -612,6 +612,21 @@ void main() {
   });
 
   group('Detalle de una tarjeta', () {
+    testWidgets('el lector no tropieza con los puntos ni con el signo', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.account('visa'));
+      expect(
+        find.bySemanticsLabel(
+          RegExp('^Desconectar Tarjeta Visa terminada en 4521'),
+        ),
+        findsOne,
+      );
+      expect(find.bySemanticsLabel(RegExp(r'••|\$\d')), findsNothing);
+      handle.dispose();
+    });
+
     testWidgets('cupo, próximo pago, costo del mínimo y pagarla', (
       tester,
     ) async {

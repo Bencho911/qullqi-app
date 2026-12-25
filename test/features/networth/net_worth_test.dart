@@ -432,6 +432,10 @@ void main() {
       await openRoute(tester, Routes.netWorth);
       final chart = find.bySemanticsLabel('Cómo ha cambiado tu patrimonio');
       expect(tester.getSemantics(chart).value, 'Hoy: 22.623.800 pesos');
+      expect(
+        find.bySemanticsLabel('Unos 1.109.256 pesos más que hace 3 meses.'),
+        findsOne,
+      );
       tester.semantics.performAction(
         find.semantics.byLabel('Cómo ha cambiado tu patrimonio'),
         SemanticsAction.decrease,
@@ -483,6 +487,13 @@ void main() {
       expect(
         find.bySemanticsLabel(
           RegExp('Con tu plan terminas en marzo de 2027. .*octubre de 2027'),
+        ),
+        findsOne,
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Visa terminada en 4521. Cobra 27 % al año. Terminas en febrero de '
+          '2027.',
         ),
         findsOne,
       );

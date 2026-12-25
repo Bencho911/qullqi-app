@@ -135,14 +135,20 @@ class PayoffRow extends StatelessWidget {
   final String when;
 
   @override
-  Widget build(BuildContext context) => RowTile(
-    leading: LeadingText('$position'),
-    title: payoff.name,
-    subtitle: 'Cobra ${perYear(debt.annualRate)}',
-    value: Text(
-      when,
-      style: AppTypography.label.copyWith(color: context.colors.ink),
-    ),
-    onTap: () => context.push(Routes.account(payoff.id)),
-  );
+  Widget build(BuildContext context) {
+    final rate = 'Cobra ${perYear(debt.annualRate)}';
+    // El lector no sabe leer los puntos de "Visa •• 4521".
+    final spokenName = payoff.name.replaceAll('••', 'terminada en');
+    return RowTile(
+      leading: LeadingText('$position'),
+      title: payoff.name,
+      subtitle: rate,
+      value: Text(
+        when,
+        style: AppTypography.label.copyWith(color: context.colors.ink),
+      ),
+      semanticLabel: '$spokenName. $rate. Terminas en $when.',
+      onTap: () => context.push(Routes.account(payoff.id)),
+    );
+  }
 }
