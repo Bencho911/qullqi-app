@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 
@@ -98,18 +97,22 @@ void main() {
     expect(find.text('Nada pendiente'), findsOneWidget);
   });
 
-  testWidgets('desde Perfil se llega aquí', (tester) async {
-    await openRoute(tester, Routes.profile);
-    // El nombre del acceso lo pone Perfil.
-    final entry = find.byWidgetPredicate(
-      (w) =>
-          w is Text &&
-          RegExp('^(Compartir con otros|Con otras personas)')
-              .hasMatch(w.data ?? ''),
-    );
-    await scrollIntoView(tester, entry);
-    await tester.tap(entry.first);
-    await tester.pumpAndSettle();
-    expect(find.text('Dividir una cuenta'), findsOneWidget);
+  testWidgets('desde el botón "+" se divide una cuenta y se vuelve', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapNamed(tester, 'Registrar o mover plata');
+    await tapText(tester, 'Dividir una cuenta');
+    expect(find.text('Cada persona pone'), findsOneWidget);
+    await closeTask(tester);
+    expect(find.text('Cada persona pone'), findsNothing);
+  });
+
+  testWidgets('desde las metas de Planes se llega a las compartidas', (
+    tester,
+  ) async {
+    await openRoute(tester, Routes.goals);
+    await tapText(tester, 'Metas compartidas');
+    expect(find.text('Crear meta compartida'), findsOneWidget);
   });
 }
