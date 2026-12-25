@@ -56,18 +56,11 @@ Tint? noticeTint(BuildContext context, Notice n) {
   };
 }
 
-final RegExp _amount = RegExp(r'([−-]?)\$([\d.]*\d)');
-
 /// El aviso completo, dicho: los montos como "1.320.000 pesos", la tarjeta como
 /// "Visa terminada en 4521" y al final qué se hace.
 String noticeSpoken(Notice n, {String? before}) {
   String said(String text) {
-    final s = text
-        .replaceAllMapped(_amount, (m) {
-          final value = int.parse(m[2]!.replaceAll('.', ''));
-          return Cop.spoken(m[1]!.isEmpty ? value : -value);
-        })
-        .replaceAll('••', 'terminada en');
+    final s = (Cop.spokenIn(text) ?? text).replaceAll('••', 'terminada en');
     return s.endsWith('.') ? s : '$s.';
   }
 
