@@ -527,7 +527,7 @@ class KeypadPage extends StatelessWidget {
       backgroundColor: c.sky,
       leading: const CloseButton(),
       centerTitle: titleWidget != null || context.isApple,
-      title: titleWidget ?? Text(title),
+      title: titleWidget ?? Text(title, maxLines: 2),
     );
     if (size.height < _short && size.width > size.height) {
       return Scaffold(
