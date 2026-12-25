@@ -95,6 +95,11 @@ class AppChip extends StatelessWidget {
   }
 }
 
+/// Aire entre filas de chips. El área táctil ya lo trae, salvo con texto
+/// grande: ahí el chip la llena y las filas quedarían pegadas.
+double _runSpacing(BuildContext context) =>
+    isLargeText(context) ? AppSpace.xs : 0;
+
 /// Grupo de chips donde se elige una sola opción.
 ///
 /// Con [scroll] va en una fila que se desliza (hasta el borde de la pantalla);
@@ -153,7 +158,11 @@ class ChoiceChips<T> extends StatelessWidget {
             )
           : Padding(
               padding: padding,
-              child: Wrap(spacing: AppSpace.xs, children: chips),
+              child: Wrap(
+                spacing: AppSpace.xs,
+                runSpacing: _runSpacing(context),
+                children: chips,
+              ),
             ),
     );
   }
@@ -186,6 +195,7 @@ class MultiChips<T> extends StatelessWidget {
         padding: padding,
         child: Wrap(
           spacing: AppSpace.xs,
+          runSpacing: _runSpacing(context),
           children: [
             for (final o in options)
               AppChip(
