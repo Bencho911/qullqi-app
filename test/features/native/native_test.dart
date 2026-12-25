@@ -155,7 +155,7 @@ void main() {
 
     test('la tarjeta Visa avisa el día del pago, con su mínimo', () {
       final visa = all.firstWhere((r) => r.route == '/cuenta/visa');
-      expect(visa.title, 'Paga tu Tarjeta Visa •• 4521');
+      expect(visa.title, 'Paga tu tarjeta Visa •• 4521');
       expect(visa.subtitle, 'Vence hoy');
       expect(visa.body, r'$1.320.000 · mínimo $180.000');
       expect(visa.when, DateTime(2026, 10, 27, dueDayHour));

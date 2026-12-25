@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/routes.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 
@@ -15,15 +16,14 @@ Future<void> openNotifications(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('los avisos salen de los datos, lo urgente primero', (
+  testWidgets('primero lo que hay que resolver, y lo urgente antes', (
     tester,
   ) async {
     final container = await pumpApp(tester);
     final notices = container.read(noticesProvider).requireValue;
     final titles = notices.map((n) => n.title).toList();
     expect(titles.first, 'Reconecta Davivienda');
-    expect(titles, contains('Paga tu Tarjeta Visa •• 4521'));
-    expect(titles, contains('Cobro vencido: Café Origen S.A.S.'));
+    expect(titles, contains('Paga tu tarjeta Visa •• 4521'));
     expect(titles, contains('Te pasaste en Suscripciones'));
     expect(titles, contains('Vas en el 85 % de Mercado'));
     expect(titles, contains('2 movimientos parecen traslados'));
@@ -31,9 +31,26 @@ void main() {
     // Inversiones: permiso vencido y un CDT que vence en 6 días.
     expect(titles, contains('Reconecta Protección'));
     expect(titles, contains('Se acerca el vencimiento de CDT Confiar'));
-    // Del más urgente al menos urgente.
-    final tones = notices.map((n) => n.tone.index).toList();
-    expect(tones, [...tones]..sort((a, b) => b.compareTo(a)));
+
+    // Lo que solo informa va después de todo lo que pide hacer algo.
+    final firstNews = notices.indexWhere((n) => !n.actionable);
+    expect(notices.skip(firstNews).where((n) => n.actionable), isEmpty);
+    // Dentro de cada grupo, de lo más urgente a lo menos.
+    for (final group in [notices.take(firstNews), notices.skip(firstNews)]) {
+      final tones = group.map((n) => n.tone.index).toList();
+      expect(tones, [...tones]..sort((a, b) => b.compareTo(a)));
+    }
+  });
+
+  testWidgets('una misma causa da un solo aviso', (tester) async {
+    final container = await pumpApp(tester);
+    final about = container
+        .read(noticesProvider)
+        .requireValue
+        .where((n) => '${n.title} ${n.body}'.contains('Café Origen'));
+    // Hay un depósito que parece pagar la factura vencida: basta confirmarlo.
+    expect(about.single.title, 'Parece que Café Origen S.A.S. ya pagó');
+    expect(about.single.route, Routes.reconcile);
   });
 
   testWidgets('la campana cuenta lo nuevo y queda en cero al abrir', (
