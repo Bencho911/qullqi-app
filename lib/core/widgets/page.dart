@@ -227,6 +227,13 @@ class _AppPageState extends State<AppPage> {
             ],
           ),
         ),
+        // Con poco contenido en una pantalla alta (tabletas), debajo no puede
+        // asomarse el cielo del fondo.
+        if (w.sky)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: ColoredBox(color: page),
+          ),
       ],
     );
 
