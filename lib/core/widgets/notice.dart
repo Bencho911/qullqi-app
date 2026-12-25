@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -65,11 +66,13 @@ class InlineNotice extends StatelessWidget {
                     children: [
                       Text(
                         title,
+                        semanticsLabel: Cop.spokenIn(title),
                         style: AppTypography.strong.copyWith(color: fg),
                       ),
                       if (message != null)
                         Text(
                           message!,
+                          semanticsLabel: Cop.spokenIn(message!),
                           style: AppTypography.small.copyWith(color: c.ink),
                         ),
                       if (actionLabel != null)

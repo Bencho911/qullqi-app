@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -46,6 +47,7 @@ void showToast(
   final messenger = ScaffoldMessenger.of(context);
   final text = Text(
     message,
+    semanticsLabel: Cop.spokenIn(message),
     style: AppTypography.strong.copyWith(color: c.page),
   );
   final action = !hasAction

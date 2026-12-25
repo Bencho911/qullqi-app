@@ -189,6 +189,7 @@ class Figure extends StatelessWidget {
               padding: const EdgeInsets.only(top: AppSpace.xxs),
               child: Text(
                 caption!,
+                semanticsLabel: Cop.spokenIn(caption!),
                 style: AppTypography.body.copyWith(
                   color: captionColor ?? c.onSkyMuted,
                 ),
