@@ -2,7 +2,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Hora actual inyectable: las pruebas fijan una fecha y todo lo que depende
 /// de "hoy" (vencimientos, "Ayer", saludos) se vuelve reproducible.
+///
+/// Es para anotar cuándo pasó algo. Para mostrar o calcular con la fecha de
+/// hoy se observa [nowProvider].
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// La fecha con la que se hacen las cuentas en pantalla ("vence en 3 días").
+///
+/// La app la refresca al volver de segundo plano y a medianoche: con Inti
+/// abierta desde ayer, lo que vence hoy no puede seguir diciendo "mañana".
+final nowProvider = NotifierProvider<NowNotifier, DateTime>(NowNotifier.new);
+
+class NowNotifier extends Notifier<DateTime> {
+  @override
+  DateTime build() => ref.watch(clockProvider)();
+
+  void refresh() => state = ref.read(clockProvider)();
+}
 
 /// Fecha sin hora (medianoche local).
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);

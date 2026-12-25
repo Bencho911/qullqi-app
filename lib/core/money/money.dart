@@ -3,14 +3,15 @@ import 'package:intl/intl.dart';
 /// Formato de pesos colombianos: punto de miles, sin decimales.
 ///
 /// El dinero se maneja siempre como `int` en pesos para evitar errores de
-/// redondeo de `double`.
+/// redondeo de `double`. El signo negativo es el menos tipográfico (U+2212):
+/// mide lo mismo que el "+" y los dígitos quedan en columna.
 abstract final class Cop {
   static final NumberFormat _grouped = NumberFormat('#,##0', 'es_CO');
 
-  /// 1200000 -> "$1.200.000"; -85400 -> "-$85.400".
+  /// 1200000 -> "$1.200.000"; -85400 -> "−$85.400".
   static String format(int pesos, {bool signed = false}) {
     final abs = _grouped.format(pesos.abs());
-    if (pesos < 0) return '-\$$abs';
+    if (pesos < 0) return '−\$$abs';
     if (signed && pesos > 0) return '+\$$abs';
     return '\$$abs';
   }
@@ -20,7 +21,7 @@ abstract final class Cop {
   /// 1250000 -> "$1,3 M"; 85400 -> "$85 mil".
   static String compact(int pesos) {
     final a = pesos.abs();
-    final sign = pesos < 0 ? '-' : '';
+    final sign = pesos < 0 ? '−' : '';
     if (a >= 1000000) {
       final m = a / 1000000;
       final txt = m >= 10 || m == m.roundToDouble()
