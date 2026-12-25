@@ -1,19 +1,51 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/notifications/data/notices.dart';
+import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
-final Finder bell = find.byTooltip(RegExp('^Notificaciones'));
+Future<void> openNotifications(WidgetTester tester) =>
+    tapNamed(tester, RegExp('^Avisos'));
 
-Future<void> openNotifications(WidgetTester tester) async {
-  await tester.tap(bell);
-  await tester.pumpAndSettle();
-}
+/// Una cuenta al día y ninguna inversión: nada que reconectar.
+final List<Override> allFine = [
+  investmentsProvider.overrideWith((ref) => Stream.value(const [])),
+  accountsProvider.overrideWith(
+    (ref) => Stream.value([
+      Account(
+        id: 'nequi',
+        institution: 'Nequi',
+        kind: AccountKind.wallet,
+        last4: '1234',
+        ownership: Ownership.personal,
+        balance: 850000,
+        status: ConnectionStatus.connected,
+        lastSync: testNow,
+      ),
+    ]),
+  ),
+];
+
+/// Apaga todos los avisos menos [keep].
+Map<String, Object> only(Set<NoticeKind> keep) => {
+  'notices_off': [
+    for (final k in NoticeKind.values)
+      if (!keep.contains(k)) k.name,
+  ],
+};
 
 void main() {
   testWidgets('primero lo que hay que resolver, y lo urgente antes', (
@@ -53,30 +85,110 @@ void main() {
     expect(about.single.route, Routes.reconcile);
   });
 
-  testWidgets('la campana cuenta lo nuevo y queda en cero al abrir', (
+  testWidgets('mirar no resuelve: la campana sigue contando lo pendiente', (
     tester,
   ) async {
-    final container = await pumpApp(tester);
-    final total = container.read(noticesProvider).requireValue.length;
-    expect(find.byTooltip('Notificaciones, $total sin leer'), findsOneWidget);
+    final container = await pumpApp(tester, size: const Size(390, 2400));
+    final pending = container
+        .read(noticesProvider)
+        .requireValue
+        .where((n) => n.actionable)
+        .length;
+    final bell = find.byTooltip('Avisos, $pending por resolver');
+    expect(bell, findsOneWidget);
     await openNotifications(tester);
-    expect(find.text('Nuevos'), findsOneWidget);
-    expect(container.read(unreadNotificationsProvider), 0);
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Notificaciones'), findsOneWidget);
-    // Al volver, lo que ya viste queda en "Pendientes".
+    // Primero lo que hay que resolver.
+    expect(
+      tester.getTopLeft(find.textContaining('Por resolver')).dy,
+      lessThan(tester.getTopLeft(find.text('Novedades')).dy),
+    );
+    // Lo que no se había visto lo dice con una palabra, solo la primera vez.
+    expect(find.text('Nuevo'), findsWidgets);
+    await goBack(tester);
+    expect(bell, findsOneWidget);
     await openNotifications(tester);
-    expect(find.text('Nuevos'), findsNothing);
-    expect(find.text('Pendientes'), findsOneWidget);
+    expect(find.text('Nuevo'), findsNothing);
   });
 
-  testWidgets('tocar un aviso lleva a su causa', (tester) async {
-    await pumpApp(tester, size: const Size(390, 1800));
+  testWidgets('lo nuevo se marca aunque haya que bajar para verlo', (
+    tester,
+  ) async {
+    // En un teléfono las novedades se dibujan al bajar, cuando la visita ya
+    // las dio por vistas.
+    await pumpApp(tester);
     await openNotifications(tester);
-    await tester.tap(find.text('Cobro vencido: Café Origen S.A.S.'));
+    expect(find.text('Novedades').hitTestable(), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Netflix subió de precio'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Nuevo'), findsWidgets);
+  });
+
+  testWidgets('cada pendiente dice qué se hace y lleva a donde se resuelve', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final container = await pumpApp(tester, size: const Size(390, 2400));
+    await openNotifications(tester);
+    // El lector oye el monto en pesos y la acción, en un solo control.
+    expect(
+      tester.getSemantics(
+        find.bySemanticsLabel(
+          'Paga tu tarjeta Visa terminada en 4521. Vence en 3 días: '
+          '1.320.000 pesos. Pagar',
+        ),
+      ),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
+    await tapText(tester, 'Parece que Café Origen S.A.S. ya pagó');
+    expect(
+      container.read(routerProvider).state.uri.toString(),
+      Routes.reconcile,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('sin nada por resolver lo celebra y deja las novedades', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      overrides: allFine,
+      prefs: only({NoticeKind.bigMovements}),
+    );
+    await openNotifications(tester);
+    expect(find.text('Todo en orden'), findsOneWidget);
+    expect(find.textContaining('Por resolver'), findsNothing);
+    expect(find.text('Novedades'), findsOneWidget);
+  });
+
+  testWidgets('sin ningún aviso no queda una pantalla vacía', (tester) async {
+    await pumpApp(tester, overrides: allFine, prefs: only({}));
+    await openNotifications(tester);
+    expect(find.text('Todo en orden'), findsOneWidget);
+    expect(find.text('Novedades'), findsNothing);
+  });
+
+  testWidgets('si falla una fuente se puede reintentar', (tester) async {
+    var works = false;
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        budgetsProvider.overrideWith(
+          (ref) => works
+              ? Stream.value(const [])
+              : Stream.error(Exception('sin respuesta')),
+        ),
+      ],
+    );
+    unawaited(container.read(routerProvider).push<void>(Routes.notifications));
     await tester.pumpAndSettle();
-    expect(find.text('F-0041'), findsWidgets);
+    expect(find.text('No pudimos cargar tus avisos'), findsOneWidget);
+    works = true;
+    await tapText(tester, 'Reintentar');
+    expect(find.text('Reconecta Davivienda'), findsOneWidget);
   });
 
   testWidgets('apagar un tipo de aviso lo quita', (tester) async {
@@ -109,13 +221,30 @@ void main() {
 
   group('Capturas y accesibilidad', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('notificaciones (${mode.name})', (tester) async {
+      testWidgets('avisos (${mode.name})', (tester) async {
         final handle = tester.ensureSemantics();
-        await pumpApp(tester, mode: mode, size: const Size(390, 1500));
+        await pumpApp(tester, mode: mode, size: const Size(390, 1900));
         await openNotifications(tester);
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/notifications_${mode.name}.png'),
+        );
+        await expectAccessible(tester);
+        handle.dispose();
+      });
+
+      testWidgets('todo en orden (${mode.name})', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpApp(
+          tester,
+          mode: mode,
+          overrides: allFine,
+          prefs: only({NoticeKind.bigMovements}),
+        );
+        await openNotifications(tester);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/all_clear_${mode.name}.png'),
         );
         await expectAccessible(tester);
         handle.dispose();

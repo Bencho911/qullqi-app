@@ -129,13 +129,7 @@ List<Reminder> buildReminders({
       final title = p.kind == PaymentKind.card
           ? 'Paga tu ${lowerFirst(p.title)}'
           : p.title;
-      final route = switch (p.kind) {
-        PaymentKind.card when p.accountId != null => Routes.account(
-          p.accountId!,
-        ),
-        PaymentKind.tax => Routes.iva,
-        _ => Routes.payments,
-      };
+      final route = p.route ?? Routes.payments;
       final body = p.minimum == null
           ? Cop.format(p.amount)
           : '${Cop.format(p.amount)} · mínimo ${Cop.format(p.minimum!)}';

@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
 
-/// Un bloque del paisaje: va desde la izquierda hasta [reach] y ocupa la
-/// franja entre [top] y [bottom].
+/// Un bloque del paisaje: va desde la izquierda (o desde [from]) hasta [reach]
+/// y ocupa la franja entre [top] y [bottom].
 ///
-/// Medidas en fracciones: [reach] de 0 a 1 del ancho; [top] y [bottom] de 0
-/// (abajo) a 1 (arriba) del alto útil.
+/// Medidas en fracciones: [from] y [reach] de 0 a 1 del ancho; [top] y
+/// [bottom] de 0 (abajo) a 1 (arriba) del alto útil.
 @immutable
 class Terrace {
   const Terrace({
@@ -18,8 +18,11 @@ class Terrace {
     required this.top,
     required this.bottom,
     required this.color,
+    this.from,
   });
 
+  /// Dónde empieza. `null`: en el borde de la pantalla.
+  final double? from;
   final double reach;
   final double top;
   final double bottom;
@@ -28,13 +31,14 @@ class Terrace {
   @override
   bool operator ==(Object other) =>
       other is Terrace &&
+      other.from == from &&
       other.reach == reach &&
       other.top == top &&
       other.bottom == bottom &&
       other.color == color;
 
   @override
-  int get hashCode => Object.hash(reach, top, bottom, color);
+  int get hashCode => Object.hash(from, reach, top, bottom, color);
 }
 
 /// Lo que el pintor necesita, ya resuelto (sin `BuildContext`).
@@ -154,10 +158,16 @@ class LandscapePainter extends CustomPainter {
       ..restore();
 
     for (final t in s.terraces) {
-      final width = size.width * t.reach * s.reveal;
+      final from = t.from ?? 0;
+      final end = size.width * (from + (t.reach - from) * s.reveal);
       // Medio píxel de más: sin rendijas entre bloques vecinos.
       canvas.drawRect(
-        Rect.fromLTRB(left, y(t.top), width, y(t.bottom) + 0.5),
+        Rect.fromLTRB(
+          t.from == null ? left : size.width * from,
+          y(t.top),
+          end,
+          y(t.bottom) + 0.5,
+        ),
         _paint..color = t.color,
       );
     }

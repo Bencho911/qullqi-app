@@ -15,6 +15,7 @@ import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 const _tall = Size(390, 1700);
@@ -176,40 +177,39 @@ void main() {
       ], (id) => 'Nequi');
       final lines = csv.split('\n');
       expect(lines.first, transactionsCsvHeader);
-      expect(lines[1], startsWith('2026-10-20,Pago,Nequi'));
+      // Punto y coma: con comas, Excel en español lo pone todo en una columna.
+      expect(lines[1], startsWith('2026-10-20;Pago;Nequi'));
       expect(lines[2], contains('"Café, ""El Sol"""'));
     });
 
-    testWidgets('qué guardamos y copiar con confirmación', (tester) async {
+    testWidgets('dice qué guarda y pide confirmar antes de sacar la copia', (
+      tester,
+    ) async {
       await openRoute(tester, Routes.myData);
-      expect(find.text('Qué guardamos de ti'), findsOneWidget);
+      expect(find.text('Qué guardamos'), findsOneWidget);
+      await tapText(tester, 'Lo que has registrado');
       expect(find.text('Movimientos'), findsOneWidget);
       expect(find.text('25'), findsOneWidget);
-      await tester.tap(find.text('Copiar todo (JSON)'));
-      await tester.pumpAndSettle();
+      await closeSheet(tester);
+      await tapText(tester, 'Todo, para otra app');
       expect(find.text('Confirma que eres tú'), findsOneWidget);
-      await tester.tap(find.text('Usar huella o Face ID'));
-      await tester.pumpAndSettle();
-      expect(find.text('Copiamos tus datos (51 registros)'), findsOneWidget);
     });
 
     testWidgets('eliminar la cuenta pide confirmar', (tester) async {
       await openRoute(tester, Routes.myData);
-      await scrollIntoView(tester, find.text('Eliminar mi cuenta'));
-      await tester.tap(find.text('Eliminar mi cuenta'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Eliminar mi cuenta de Inti');
       expect(find.text('¿Eliminar tu cuenta de Inti?'), findsOneWidget);
-      await tester.tap(find.text('Conservar mi cuenta'));
-      await tester.pumpAndSettle();
-      expect(find.text('Mis datos'), findsWidgets);
+      // Dice qué se pierde y qué no.
+      expect(find.textContaining('No se puede deshacer'), findsOneWidget);
+      expect(find.textContaining('en los bancos siguen igual'), findsWidgets);
+      await tapText(tester, 'Conservar mi cuenta');
+      expect(find.text('Tu información en Inti'), findsWidgets);
     });
 
     testWidgets('desde Perfil se llega', (tester) async {
       await openRoute(tester, Routes.profile);
-      await scrollIntoView(tester, find.text('Mis datos'));
-      await tester.tap(find.text('Mis datos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Llévate una copia'), findsOneWidget);
+      await tapText(tester, 'Tu información en Inti');
+      expect(find.text('Saca una copia'), findsOneWidget);
     });
   });
 
@@ -239,31 +239,45 @@ void main() {
       tester,
     ) async {
       final container = await openRoute(tester, Routes.notificationSettings);
-      expect(find.text('No molestar'), findsNothing);
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      expect(find.text('¿Recibir avisos en tu teléfono?'), findsOneWidget);
-      await tester.tap(find.text('Permitir avisos'));
-      await tester.pumpAndSettle();
-      expect(find.text('No molestar'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, '10 p. m. a 7 a. m.'));
-      await tester.pumpAndSettle();
+      expect(find.text('Horas de silencio'), findsNothing);
+      await tapText(tester, 'Avisos en este teléfono');
+      expect(find.text('¿Te avisamos en el teléfono?'), findsOneWidget);
+      await tapText(tester, 'Permitir avisos');
+      expect(find.text('Horas de silencio'), findsOneWidget);
+      await tapText(tester, '10 p. m. a 7 a. m.');
       final prefs = container.read(pushPrefsProvider);
       expect(prefs.enabled, isTrue);
       expect(prefs.quiet, QuietHours.night);
-      await tester.tap(find.text('Enviarme una notificación de prueba'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('notificación de prueba.'), findsOneWidget);
+      expect(find.textContaining('esperan hasta las 7'), findsOneWidget);
+      await tapText(tester, 'Enviar un aviso de prueba');
+      expect(find.text('Te enviamos un aviso de prueba'), findsOneWidget);
     });
 
     testWidgets('"Ahora no" deja los avisos apagados', (tester) async {
       final container = await openRoute(tester, Routes.notificationSettings);
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ahora no'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Avisos en este teléfono');
+      await tapText(tester, 'Ahora no');
       expect(container.read(pushPrefsProvider).enabled, isFalse);
-      expect(find.text('No molestar'), findsNothing);
+      expect(find.text('Horas de silencio'), findsNothing);
+    });
+
+    testWidgets('separa lo que suena en el teléfono de lo de la campana', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.notificationSettings);
+      final bell = tester.getTopLeft(find.text('Solo en la campana')).dy;
+      for (final (title, onPhone) in [
+        ('Pagos próximos', true),
+        ('Fechas de impuestos', true),
+        ('Presupuestos', false),
+        ('Movimientos grandes', false),
+      ]) {
+        expect(
+          tester.getTopLeft(find.text(title)).dy < bell,
+          onPhone,
+          reason: title,
+        );
+      }
     });
   });
 

@@ -54,6 +54,7 @@ class _PlanningPageState extends ConsumerState<PlanningPage> {
     };
     return TabPage(
       title: 'Planes',
+      compactScope: true,
       onRefresh: () => refreshAccounts(context, ref),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

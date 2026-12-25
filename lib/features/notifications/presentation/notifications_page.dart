@@ -3,24 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/legacy/legacy.dart';
+import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/home/presentation/widgets/pending_section.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
+import 'package:inti/features/notifications/presentation/notice_row.dart';
 
-/// Rutas de pestaña: se abren con `go` (no se apilan encima).
-const Set<String> _tabRoutes = {
-  Routes.home,
-  Routes.transactions,
-  Routes.planning,
-  Routes.accounts,
-};
-
-/// Centro de avisos. Al abrirlo, la campana queda en cero; lo que era nuevo
-/// en esta visita se muestra arriba, en "Nuevos".
+/// Avisos: primero lo que hay que resolver, con lo que se hace en cada caso, y
+/// después las novedades. Un aviso se va cuando se resuelve su causa, no por
+/// haberlo mirado.
 class NotificationsPage extends ConsumerStatefulWidget {
   const NotificationsPage({super.key});
 
@@ -29,153 +27,185 @@ class NotificationsPage extends ConsumerStatefulWidget {
 }
 
 class _NotificationsPageState extends ConsumerState<NotificationsPage> {
-  /// Los avisos que no se habían visto al abrir la página.
-  Set<String>? _fresh;
+  /// Lo que ya se había visto antes de esta visita: el resto es nuevo.
+  late final Set<String> _seenBefore;
 
-  void _open(Notice n) {
-    if (_tabRoutes.contains(n.route)) {
-      context.go(n.route);
-    } else {
-      unawaited(context.push(n.route));
-    }
+  @override
+  void initState() {
+    super.initState();
+    // Aquí y no al dibujar la primera novedad: si hay que bajar para verla, ya
+    // estaría marcada como vista.
+    _seenBefore = ref.read(seenNoticesProvider);
+  }
+
+  void _markSeen(List<Notice> notices) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(seenNoticesProvider.notifier)
+            .markSeen(notices.map((n) => n.id)),
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final notices = ref.watch(noticesProvider);
-    if (notices case AsyncData(:final value) when _fresh == null) {
-      final seen = ref.read(seenNoticesProvider);
-      _fresh = {
-        for (final n in value)
-          if (!seen.contains(n.id)) n.id,
-      };
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(
-          ref
-              .read(seenNoticesProvider.notifier)
-              .markSeen(value.map((n) => n.id)),
-        );
-      });
-    }
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notificaciones'),
-        actions: [
-          IconButton(
-            tooltip: 'Elegir qué avisos recibir',
-            onPressed: () => context.push(Routes.notificationSettings),
-            icon: const Icon(Icons.tune_rounded),
-          ),
-        ],
+    final list = notices.value;
+    if (list != null) _markSeen(list);
+    final pending = [...?list?.where((n) => n.actionable)];
+    final news = [...?list?.where((n) => !n.actionable)];
+    final actions = [
+      CircleButton(
+        icon: AppIcons.filter,
+        tooltip: 'Elegir qué avisos recibir',
+        onTap: () => unawaited(context.push(Routes.notificationSettings)),
       ),
-      body: switch (notices) {
-        AsyncData(value: final list) when list.isEmpty => const MessageBody(
-          child: EmptyState(
-            icon: Icons.notifications_none_rounded,
-            title: 'Todo al día',
-            message:
-                'Cuando haya un pago próximo, un cobro o algo de '
-                'seguridad, te avisamos aquí.',
+    ];
+    final newsSlivers = [
+      if (news.isNotEmpty) ...[
+        const SliverToBoxAdapter(
+          child: Section(title: 'Novedades', children: []),
+        ),
+        SliverList.separated(
+          itemCount: news.length,
+          separatorBuilder: (_, _) => const RowDivider(),
+          itemBuilder: (context, i) =>
+              _NewsRow(news[i], isNew: !_seenBefore.contains(news[i].id)),
+        ),
+      ],
+      const SliverToBoxAdapter(child: _Foot()),
+    ];
+
+    // Nada por resolver: el cielo despejado y el sol arriba.
+    if (list != null && pending.isEmpty) {
+      return AppPage.sky(
+        title: 'Avisos',
+        actions: actions,
+        header: const _AllClear(),
+        slivers: newsSlivers,
+      );
+    }
+    return AppPage(
+      title: 'Avisos',
+      actions: actions,
+      slivers: [
+        if (list == null)
+          SliverToBoxAdapter(
+            child: AsyncView(
+              value: notices,
+              what: 'tus avisos',
+              onRetry: () => retryAll(ref, noticeSources),
+              loading: const SkeletonRows(count: 6),
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          )
+        else ...[
+          SliverToBoxAdapter(
+            child: Section(
+              title: 'Por resolver',
+              count: pending.length,
+              first: true,
+              children: const [],
+            ),
           ),
-        ),
-        AsyncData(value: final list) => _NoticeList(
-          notices: list,
-          fresh: _fresh ?? const {},
-          onOpen: _open,
-        ),
-        AsyncError() => MessageBody(
-          child: EmptyState(
-            icon: Icons.cloud_off_rounded,
-            title: 'No pudimos cargar tus avisos',
-            message: 'Revisa tu conexión a internet e inténtalo de nuevo.',
-            actionLabel: 'Reintentar',
-            onAction: () => noticeSources.forEach(ref.invalidate),
+          SliverList.separated(
+            itemCount: pending.length,
+            separatorBuilder: (_, _) => const RowDivider(),
+            itemBuilder: (context, i) => NoticeRow(
+              pending[i],
+              onTap: () => openNotice(context, pending[i]),
+            ),
           ),
-        ),
-        _ => const PageSkeleton(label: 'Cargando tus avisos'),
-      },
+          ...newsSlivers,
+        ],
+      ],
     );
   }
 }
 
-class _NoticeList extends StatelessWidget {
-  const _NoticeList({
-    required this.notices,
-    required this.fresh,
-    required this.onOpen,
-  });
+/// Una novedad: informa y lleva al detalle. Lo que no se había visto lleva la
+/// etiqueta "Nuevo".
+class _NewsRow extends StatelessWidget {
+  const _NewsRow(this.notice, {required this.isNew});
 
-  final List<Notice> notices;
-  final Set<String> fresh;
-  final ValueChanged<Notice> onOpen;
+  final Notice notice;
+  final bool isNew;
 
   @override
   Widget build(BuildContext context) {
-    final news = notices.where((n) => fresh.contains(n.id)).toList();
-    final before = notices.where((n) => !fresh.contains(n.id)).toList();
-    Widget group(String title, List<Notice> items) => Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SectionHeader(title),
-          const SizedBox(height: AppSpace.xs),
-          QCard(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: Column(
-              children: [
-                for (final (i, n) in items.indexed) ...[
-                  if (i > 0) const Divider(),
-                  _NoticeRow(n, onTap: () => onOpen(n)),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.gutter,
-          AppSpace.xs,
-          AppSpace.gutter,
-          AppSpace.xl,
-        ),
-        children: [
-          if (news.isNotEmpty) group('Nuevos', news),
-          if (before.isNotEmpty)
-            group(news.isEmpty ? 'Pendientes' : 'Anteriores', before),
-          const TrustNote(
-            'Los avisos de seguridad y de conexión con tus bancos siempre '
-            'llegan.',
-          ),
-        ],
-      ),
+    const tag = Tag('Nuevo', tone: TagTone.info);
+    final beside = NoticeRow.fitsBeside(context);
+    return RowTile(
+      leading: LeadingIcon(notice.icon, tint: noticeTint(context, notice)),
+      title: notice.title,
+      titleMaxLines: 5,
+      subtitle: notice.body,
+      tags: [if (isNew && !beside) tag],
+      trailing: isNew && beside ? tag : null,
+      semanticLabel: noticeSpoken(notice, before: isNew ? 'Nuevo.' : null),
+      onTap: () => openNotice(context, notice),
     );
   }
 }
 
-class _NoticeRow extends StatelessWidget {
-  const _NoticeRow(this.n, {required this.onTap});
-
-  final Notice n;
-  final VoidCallback onTap;
+/// Cuando no queda nada por resolver. El sol sube al llegar y se queda arriba.
+class _AllClear extends StatelessWidget {
+  const _AllClear();
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final (bg, fg) = switch (n.tone) {
-      NoticeTone.danger => (c.dangerContainer, c.onDangerContainer),
-      NoticeTone.warning => (c.warningContainer, c.warning),
-      NoticeTone.info => (c.primaryContainer, c.onPrimaryContainer),
-    };
-    return SettingsRow(
-      leading: IconTile(icon: n.icon, background: bg, foreground: fg),
-      title: n.title,
-      subtitle: n.body,
-      onTap: onTap,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: AppSpace.side,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Avisos',
+                style: AppTypography.strong.copyWith(color: c.ink),
+              ),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Todo en orden',
+                  style: AppTypography.figure.copyWith(color: c.ink),
+                ),
+              ),
+              const SizedBox(height: AppSpace.xxs),
+              Text(
+                'No tienes nada por resolver.',
+                style: AppTypography.body.copyWith(color: c.onSkyMuted),
+              ),
+            ],
+          ),
+        ),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.2, end: 0.72),
+          duration: AppMotion.of(context, AppMotion.reveal),
+          curve: AppMotion.enter,
+          builder: (context, level, _) =>
+              Landscape(sunLevel: level, height: 160),
+        ),
+      ],
     );
   }
+}
+
+class _Foot extends StatelessWidget {
+  const _Foot();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(top: AppSpace.xl),
+    child: TrustNote(
+      'Cuando vence el permiso de un banco te lo decimos siempre aquí, aunque '
+      'apagues los demás avisos.',
+      icon: AppIcons.bell,
+    ),
+  );
 }
