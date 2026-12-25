@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -34,6 +35,17 @@ class UpcomingPayment {
 
   /// Pago mínimo de la tarjeta, si aplica.
   final int? minimum;
+
+  /// Dónde se resuelve: la tarjeta, los pagos a proveedores o el IVA. `null` si
+  /// es un pago fijo: Inti solo lo tiene anotado.
+  ///
+  /// El Inicio, la campana y los avisos del teléfono llevan al mismo sitio.
+  String? get route => switch (kind) {
+    PaymentKind.card when accountId != null => Routes.account(accountId!),
+    PaymentKind.tax => Routes.iva,
+    PaymentKind.bill when id.startsWith('bill:') => Routes.bills,
+    _ => null,
+  };
 }
 
 /// Lo que hay que pagar pronto, en orden de vencimiento.

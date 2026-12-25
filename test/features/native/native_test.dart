@@ -169,6 +169,47 @@ void main() {
       expect(nu.last.when, DateTime(2026, 11, 20, dueDayHour));
     });
 
+    test('cada pago lleva a donde se resuelve', () {
+      String routeFor(UpcomingPayment p) => buildReminders(
+        now: now,
+        payments: [p],
+        invoices: const [],
+        investments: const [],
+        recurring: const [],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+      ).first.route;
+      UpcomingPayment payment(
+        String id,
+        PaymentKind kind, {
+        String? accountId,
+      }) => UpcomingPayment(
+        id: id,
+        title: 'Un pago',
+        amount: 100000,
+        due: now.add(const Duration(days: 10)),
+        ownership: Ownership.business,
+        kind: kind,
+        accountId: accountId,
+      );
+      // A un proveedor se le paga desde su lista, igual que en la campana.
+      expect(
+        routeFor(payment('bill:papeleria', PaymentKind.bill)),
+        '/cuentas-por-pagar',
+      );
+      expect(routeFor(payment('iva', PaymentKind.tax)), '/iva');
+      expect(
+        routeFor(payment('card-visa', PaymentKind.card, accountId: 'visa')),
+        '/cuenta/visa',
+      );
+      // Un pago fijo solo está anotado: se ve con los demás.
+      expect(
+        routeFor(payment('arriendo', PaymentKind.bill)),
+        '/planes?seccion=pagos',
+      );
+    });
+
     test('apagar un tipo de aviso quita sus recordatorios', () {
       final without = buildReminders(
         now: now,
