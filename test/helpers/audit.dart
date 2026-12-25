@@ -51,16 +51,32 @@ Iterable<String> _controls(WidgetTester tester) sync* {
   }
 
   walk(root);
+
+  // Ventanas por las que se ve el contenido: la pantalla y cada lista.
+  final windows = [
+    screen,
+    for (final e in find.byType(Scrollable).evaluate())
+      if (e.renderObject case final RenderBox box when box.hasSize)
+        MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        ),
+  ];
   for (final n in nodes) {
     final d = n.getSemanticsData();
     final f = d.flagsCollection;
     if (f.isHidden) continue;
     final rect = _rectOf(n, ratio);
     if (rect.isEmpty || !screen.overlaps(rect)) continue;
-    // Lo que se asoma a medias por un borde (una lista que se desliza) solo se
-    // puede medir en el otro sentido.
-    final cutX = rect.left < 0.5 || rect.right > screen.right - 0.5;
-    final cutY = rect.top < 0.5 || rect.bottom > screen.bottom - 0.5;
+    // Lo que se asoma a medias por el borde de una lista (o de la pantalla)
+    // solo se puede medir en el otro sentido.
+    bool near(double a, double b) => (a - b).abs() < 0.6;
+    final cutX = windows.any(
+      (w) => near(rect.left, w.left) || near(rect.right, w.right),
+    );
+    final cutY = windows.any(
+      (w) => near(rect.top, w.top) || near(rect.bottom, w.bottom),
+    );
     final small = (!cutX && rect.width < 47.5) || (!cutY && rect.height < 47.5);
     final name = [
       d.label,
@@ -124,6 +140,8 @@ Iterable<String> _texts(WidgetTester tester, {required bool truncation}) sync* {
       textHeightBehavior: ro.textHeightBehavior,
     )..layout(maxWidth: ro.size.width + 0.5);
     var at = 0;
+    // Sin salto de línea no hay nada que se parta.
+    if (!ro.softWrap) at = plain.length;
     while (at < plain.length) {
       final end = painter.getLineBoundary(TextPosition(offset: at)).end;
       if (end <= at) break;
