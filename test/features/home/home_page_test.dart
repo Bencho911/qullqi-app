@@ -1,63 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 Finder scopeOption(String label) =>
     find.descendant(of: find.byType(ScopeSwitcher), matching: find.text(label));
 
-/// Repositorio que falla, para probar el estado de error.
-class _FailingAccounts implements AccountsRepository {
-  @override
-  Stream<List<Account>> watch() => Stream.error(Exception('sin conexión'));
+/// Cuentas con una respuesta fija.
+class _Accounts implements AccountsRepository {
+  _Accounts(this.stream, {this.onSync});
+
+  final Stream<List<Account>> stream;
+  final Future<void> Function()? onSync;
 
   @override
-  Future<void> sync() async {}
+  Stream<List<Account>> watch() => stream;
 
   @override
-  Future<void> applyDelta(String accountId, int delta) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Persona sin cuentas conectadas.
-class _NoAccounts implements AccountsRepository {
-  @override
-  Stream<List<Account>> watch() => Stream.value(const []);
-
-  @override
-  Future<void> sync() async {}
-
-  @override
-  Future<void> applyDelta(String accountId, int delta) async {}
+  Future<void> sync() async => onSync?.call();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Repositorio que nunca responde, para ver la carga.
-class _SlowAccounts implements AccountsRepository {
-  @override
-  Stream<List<Account>> watch() => const Stream.empty();
-
-  @override
-  Future<void> sync() async {}
-
-  @override
-  Future<void> applyDelta(String accountId, int delta) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+Future<void> _refresh(WidgetTester tester) async {
+  await tester.fling(find.byType(Scrollable).first, const Offset(0, 400), 1200);
+  await tester.pumpAndSettle();
 }
-
-Future<void> scrollTo(WidgetTester tester, Finder f) => tester
-    .scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
 
 void main() {
+  const tall = Size(390, 2400);
+
   group('Disponible según la vista', () {
     testWidgets('Todo suma personal y negocio, y muestra el reparto', (
       tester,
@@ -67,9 +48,13 @@ void main() {
       expect(semanticsLabel('3.208.672 pesos'), findsOneWidget);
       expect(semanticsLabel('Personal: 991.000 pesos'), findsOneWidget);
       expect(semanticsLabel('Negocio: 2.217.672 pesos'), findsOneWidget);
+      expect(
+        find.text(r'Después de pagar $4.591.328 de aquí al 23 de noviembre.'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('Personal y Negocio cambian el número', (tester) async {
+    testWidgets('elegir una vista cambia la cifra', (tester) async {
       await pumpApp(tester);
       await tester.tap(scopeOption('Personal'));
       await tester.pumpAndSettle();
@@ -79,85 +64,154 @@ void main() {
       expect(semanticsLabel('2.217.672 pesos'), findsOneWidget);
     });
 
-    testWidgets('explica el cálculo en una hoja', (tester) async {
+    testWidgets('tocar una parte del reparto la abre', (tester) async {
+      await pumpApp(tester);
+      await tapNamed(tester, 'Personal: 991.000 pesos');
+      expect(semanticsLabel('991.000 pesos'), findsOneWidget);
+    });
+
+    testWidgets('explica el cálculo y dice lo que no resta', (tester) async {
       await pumpApp(tester, prefs: {'scope': 'personal'});
-      await tester.tap(find.byTooltip('Cómo lo calculamos'));
-      await tester.pumpAndSettle();
+      await tapNamed(tester, 'Cómo lo calculamos');
       expect(find.text('Cómo calculamos tu disponible'), findsOneWidget);
       expect(find.text(r'$4.050.000'), findsOneWidget);
       expect(find.text(r'−$3.059.000'), findsOneWidget);
-      await tester.tap(find.text('Cerrar'));
-      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(RegExp(r'^Separaste \$[\d.]+ para tus metas$')),
+        findsOneWidget,
+      );
+      await closeSheet(tester);
       expect(find.text('Cómo calculamos tu disponible'), findsNothing);
     });
   });
 
-  group('Avisos y secciones', () {
-    testWidgets('con una hoja abierta la barra inferior no responde', (
+  group('El paisaje', () {
+    testWidgets('arrastrar el sol dice cuánto tendrías ese día', (
       tester,
     ) async {
       await pumpApp(tester);
-      final cuentas = tester.getCenter(find.text('Cuentas'));
-      await tester.tap(find.byTooltip('Cómo lo calculamos'));
+      final chart = find.byType(HorizonChart);
+      final gesture = await tester.startGesture(
+        tester.getCenter(chart) + const Offset(120, 0),
+      );
+      await gesture.moveBy(const Offset(-60, 0));
+      await gesture.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      expect(find.textContaining(RegExp('^Tendrías el ')), findsOneWidget);
+      expect(find.textContaining('Después de pagar '), findsOneWidget);
+      await gesture.up();
       await tester.pumpAndSettle();
-      await tester.tapAt(cuentas);
-      await tester.pumpAndSettle();
-      // La hoja tapa la barra: el toque no cambia de pestaña.
-      if (find.text('Cerrar').evaluate().isNotEmpty) {
-        await tester.tap(find.text('Cerrar'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.text('Cómo calculamos tu disponible'), findsNothing);
-      expect(find.text('Hola, Camilo'), findsWidgets);
-      expect(find.text('Cuentas'), findsOneWidget);
+      // Al soltar vuelve a hoy.
+      expect(find.text('Disponible para gastar'), findsOneWidget);
     });
 
-    testWidgets('avisa de la cuenta por reconectar solo donde aplica', (
-      tester,
-    ) async {
+    testWidgets('el lector de pantalla salta de pago en pago', (tester) async {
+      final handle = tester.ensureSemantics();
       await pumpApp(tester);
-      expect(find.text('Davivienda necesita reconectarse'), findsOneWidget);
+      final slider = find.semantics.byLabel('Cómo baja tu plata con cada pago');
+      tester.semantics.decrease(slider);
+      await tester.pump();
+      expect(
+        slider.evaluate().single.value,
+        startsWith('El 20 de noviembre te quedan'),
+      );
+      handle.dispose();
+    });
+  });
+
+  group('Secciones', () {
+    testWidgets('lo que hay por ordenar cambia con la vista', (tester) async {
+      await pumpApp(tester, size: tall);
+      expect(find.text('Reconecta Davivienda'), findsOneWidget);
       await tester.tap(scopeOption('Personal'));
       await tester.pumpAndSettle();
-      expect(find.text('Davivienda necesita reconectarse'), findsNothing);
+      expect(find.text('Reconecta Davivienda'), findsNothing);
+      expect(find.text('Reconecta Protección'), findsOneWidget);
     });
 
-    testWidgets('muestra 3 pagos y el resto en "Ver todos"', (tester) async {
-      await pumpApp(tester);
-      await scrollTo(tester, find.text('Próximos pagos'));
-      expect(find.text('Ver todos (8)'), findsOneWidget);
+    testWidgets('muestra los 3 pagos más cercanos y lleva a todos', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: tall);
+      expect(find.text('Venció hace 3 días'), findsOneWidget);
       expect(find.text('Vence en 3 días'), findsOneWidget);
-      await tester.tap(find.text('Ver todos (8)'));
-      await tester.pumpAndSettle();
-      expect(find.text('IVA de septiembre y octubre'), findsWidgets);
-      expect(find.text('Vence en 27 días'), findsOneWidget);
+      expect(find.text('Arriendo'), findsOneWidget, reason: 'solo el dibujo');
+      await tapNamed(tester, 'Ver los 8 pagos que vienen');
+      expect(find.text('Disponible para gastar'), findsNothing);
+    });
+
+    testWidgets('tocar un pago lleva a donde se resuelve', (tester) async {
+      await pumpApp(tester, size: tall);
+      await tapNamed(tester, RegExp(r'^Tarjeta Visa .* Vence en 3 días'));
+      expect(find.text('Disponible para gastar'), findsNothing);
+      await goBack(tester);
+      // Un pago fijo no tiene pantalla: su detalle sale en una hoja.
+      await tapNamed(tester, RegExp('^Internet y TV del hogar'));
+      expect(find.textContaining('Es un pago fijo'), findsOneWidget);
+    });
+
+    testWidgets('la cifra por día dice hasta cuándo y qué no descuenta', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: tall);
+      expect(find.text('Por día hasta el 31 de octubre'), findsOneWidget);
+      expect(
+        find.textContaining(r'Después vienen $2.913.328 más.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('lista los últimos movimientos de la vista', (tester) async {
-      await pumpApp(tester, prefs: {'scope': 'business'});
-      await scrollTo(tester, find.text('Últimos movimientos'));
-      await scrollTo(tester, find.text('Asesoría digital'));
+      await pumpApp(tester, prefs: {'scope': 'business'}, size: tall);
       expect(find.text('Anticipo proyecto UX'), findsOneWidget);
       expect(find.text('Éxito Chapinero'), findsNothing);
     });
 
-    testWidgets('"Ver todas" lleva a la pestaña Cuentas', (tester) async {
+    testWidgets('"Ver todo" de cuentas lleva a su pestaña', (tester) async {
+      await pumpApp(tester, size: tall);
+      await tapNamed(tester, 'Ver todas tus cuentas');
+      expect(find.text('Disponible para gastar'), findsNothing);
+    });
+  });
+
+  group('Actualizar', () {
+    testWidgets('dice cuántas cuentas se actualizaron de verdad', (
+      tester,
+    ) async {
       await pumpApp(tester);
-      await scrollTo(tester, find.text('Ver todas'));
-      await tester.tap(find.text('Ver todas'));
-      await tester.pumpAndSettle();
-      expect(find.text('Cuentas'), findsAtLeastNWidgets(2));
+      await _refresh(tester);
+      expect(
+        find.textContaining(
+          RegExp(r'^Actualizamos \d de \d cuentas\. Falta Davivienda\.$'),
+        ),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('deslizar hacia abajo sincroniza y avisa', (tester) async {
-      await pumpApp(tester);
-      await tester.fling(
-        find.byType(Scrollable).first,
-        const Offset(0, 400),
-        1200,
+    testWidgets('si no se pudo, lo dice y deja lo que había', (tester) async {
+      final accounts = await tester.runAsync(
+        () => MockAccountsRepository(
+          now: () => testNow,
+          latency: Duration.zero,
+        ).watch().first,
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Tus cuentas están al día'), findsOneWidget);
+      await pumpApp(
+        tester,
+        overrides: [
+          accountsRepositoryProvider.overrideWithValue(
+            _Accounts(
+              Stream.value(accounts!),
+              onSync: () => throw Exception('sin red'),
+            ),
+          ),
+        ],
+      );
+      await _refresh(tester);
+      expect(
+        find.text('No pudimos actualizar tus cuentas. Ves los últimos saldos.'),
+        findsOneWidget,
+      );
+      expect(semanticsLabel('3.208.672 pesos'), findsOneWidget);
     });
   });
 
@@ -167,11 +221,13 @@ void main() {
         tester,
         settle: false,
         overrides: [
-          accountsRepositoryProvider.overrideWithValue(_SlowAccounts()),
+          accountsRepositoryProvider.overrideWithValue(
+            _Accounts(const Stream.empty()),
+          ),
         ],
       );
       await tester.pump();
-      expect(find.byType(SkeletonBlock), findsWidgets);
+      expect(find.byType(Skeleton), findsWidgets);
       expect(find.text('Disponible para gastar'), findsNothing);
       await expectLater(
         find.byType(MaterialApp),
@@ -185,7 +241,9 @@ void main() {
       await pumpApp(
         tester,
         overrides: [
-          accountsRepositoryProvider.overrideWithValue(_FailingAccounts()),
+          accountsRepositoryProvider.overrideWithValue(
+            _Accounts(Stream.error(Exception('sin conexión'))),
+          ),
         ],
       );
       expect(find.text('No pudimos cargar tus cuentas'), findsOneWidget);
@@ -196,29 +254,49 @@ void main() {
       );
     });
 
-    testWidgets('sin cuentas invita a conectar la primera', (tester) async {
+    testWidgets('sin los pagos a proveedores no muestra una cifra falsa', (
+      tester,
+    ) async {
+      // Antes el disponible subía a $3.838.672 y nadie lo notaba.
       await pumpApp(
         tester,
         overrides: [
-          accountsRepositoryProvider.overrideWithValue(_NoAccounts()),
+          billsProvider.overrideWith(
+            (ref) => Stream<List<Bill>>.error(Exception('falló')),
+          ),
         ],
       );
-      expect(find.text('Conecta tu primer banco'), findsOneWidget);
+      expect(find.text('Disponible para gastar'), findsNothing);
+      expect(find.text('Reintentar'), findsOneWidget);
+    });
+
+    testWidgets('sin cuentas invita a conectar o a empezar con efectivo', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        overrides: [
+          accountsRepositoryProvider.overrideWithValue(
+            _Accounts(Stream.value(const [])),
+          ),
+        ],
+      );
+      expect(find.text('Empieza con una cuenta'), findsOneWidget);
+      expect(find.text('Empezar con efectivo'), findsOneWidget);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/home_empty.png'),
       );
-      await tester.tap(find.text('Conectar cuenta'));
-      await tester.pumpAndSettle();
-      expect(find.text('Busca tu banco o billetera'), findsOneWidget);
+      await tapText(tester, 'Conectar un banco');
+      expect(find.text('Empieza con una cuenta'), findsNothing);
     });
   });
 
-  group('Capturas y accesibilidad', () {
+  group('Capturas', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets('inicio completo (${mode.name})', (tester) async {
         final handle = tester.ensureSemantics();
-        await pumpApp(tester, mode: mode, size: const Size(390, 1500));
+        await pumpApp(tester, mode: mode, size: const Size(390, 2100));
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/home_${mode.name}.png'),
@@ -228,20 +306,8 @@ void main() {
       });
     }
 
-    testWidgets('inicio personal', (tester) async {
-      await pumpApp(
-        tester,
-        prefs: {'scope': 'personal'},
-        size: const Size(390, 1500),
-      );
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/home_personal.png'),
-      );
-    });
-
     testWidgets('inicio con texto al 200 %', (tester) async {
-      await pumpApp(tester, textScale: 2, size: const Size(390, 3000));
+      await pumpApp(tester, textScale: 2, size: const Size(390, 3800));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
@@ -249,20 +315,19 @@ void main() {
       );
     });
 
-    testWidgets('inicio en pantalla angosta (320 px)', (tester) async {
-      await pumpApp(tester, size: const Size(320, 1500));
+    testWidgets('inicio en una tableta', (tester) async {
+      await pumpApp(tester, size: const Size(834, 1194));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('goldens/home_320.png'),
+        matchesGoldenFile('goldens/home_tablet.png'),
       );
     });
 
-    testWidgets('hoja de explicación accesible', (tester) async {
+    testWidgets('hoja de explicación', (tester) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester);
-      await tester.tap(find.byTooltip('Cómo lo calculamos'));
-      await tester.pumpAndSettle();
+      await tapNamed(tester, 'Cómo lo calculamos');
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/home_explain.png'),

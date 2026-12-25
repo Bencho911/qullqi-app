@@ -26,6 +26,7 @@ class TabPage extends ConsumerStatefulWidget {
     this.children = const [],
     this.slivers = const [],
     this.onRefresh,
+    this.compactScope = false,
   });
 
   /// Nombre de la pestaña. Se ve en la barra cuando no hay selector de vista
@@ -40,6 +41,10 @@ class TabPage extends ConsumerStatefulWidget {
   /// Deslizar hacia abajo para actualizar.
   final Future<void> Function()? onRefresh;
 
+  /// La vista en una sola cápsula ("Todo ⌄"). Para la pestaña que ya trae su
+  /// propio selector debajo: dos filas de opciones rellenas compiten.
+  final bool compactScope;
+
   @override
   ConsumerState<TabPage> createState() => _TabPageState();
 }
@@ -51,9 +56,7 @@ class _TabPageState extends ConsumerState<TabPage> {
     if (AppMotion.reduced(context)) {
       scroll.jumpTo(0);
     } else {
-      unawaited(
-        scroll.animateTo(0, duration: AppMotion.reveal, curve: AppMotion.enter),
-      );
+      scroll.animateTo(0, duration: AppMotion.reveal, curve: AppMotion.enter);
     }
   }
 
@@ -80,6 +83,7 @@ class _TabPageState extends ConsumerState<TabPage> {
                     explicitChildNodes: true,
                     child: ScopeSwitcher(
                       value: ref.watch(scopeProvider),
+                      compact: widget.compactScope,
                       onChanged: (s) =>
                           unawaited(ref.read(scopeProvider.notifier).select(s)),
                     ),

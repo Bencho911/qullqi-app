@@ -43,14 +43,40 @@ CategoryRule? ruleFor(String title, List<CategoryRule> rules) {
   return hits.firstOrNull;
 }
 
-/// Movimientos que la regla cambiaría de categoría. Los traslados no se
-/// tocan: no son gastos ni ingresos.
-List<Transaction> affectedBy(CategoryRule rule, List<Transaction> all) => all
+/// Movimientos de los comercios que nombra la regla. Los traslados no cuentan:
+/// no son gastos ni ingresos.
+List<Transaction> coveredBy(CategoryRule rule, List<Transaction> all) => all
     .where(
       (t) =>
           t.kind != TransactionKind.transfer &&
           !t.needsReview &&
-          rule.matches(t.title) &&
-          t.categoryId != rule.categoryId,
+          rule.matches(t.title),
     )
     .toList();
+
+/// Los que la regla cambiaría de categoría.
+List<Transaction> affectedBy(CategoryRule rule, List<Transaction> all) =>
+    coveredBy(rule, all).where((t) => t.categoryId != rule.categoryId).toList();
+
+/// Un comercio que se repite sin clasificar.
+typedef UnsortedMerchant = ({String title, int count});
+
+/// Comercios que siguen en "Otros" y aparecen más de una vez: los que más
+/// ayuda da una regla. Los que ya cubre una no salen.
+List<UnsortedMerchant> unsortedMerchants(
+  List<Transaction> all,
+  List<CategoryRule> rules,
+) {
+  final found = <String, UnsortedMerchant>{};
+  for (final t in all) {
+    if (t.kind == TransactionKind.transfer ||
+        t.categoryId != Categories.other.id ||
+        ruleFor(t.title, rules) != null) {
+      continue;
+    }
+    final key = normalizeForSearch(t.title);
+    found[key] = (title: t.title, count: (found[key]?.count ?? 0) + 1);
+  }
+  return found.values.where((m) => m.count > 1).toList()
+    ..sort((a, b) => b.count.compareTo(a.count));
+}

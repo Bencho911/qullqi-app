@@ -350,6 +350,8 @@ List<Notice> buildNotices({
             route: switch (p.kind) {
               PaymentKind.card => Routes.account(p.accountId!),
               PaymentKind.tax => Routes.iva,
+              // A un proveedor se le paga desde su lista.
+              PaymentKind.bill when p.id.startsWith('bill:') => Routes.bills,
               PaymentKind.bill => Routes.payments,
             },
             ownership: p.ownership,
@@ -404,7 +406,9 @@ List<Notice> buildNotices({
         if (visible(t.ownership) &&
             t.kind != TransactionKind.transfer &&
             t.amount >= bigMovementAmount &&
-            daysBetween(t.date, now) <= bigMovementDays)
+            daysBetween(t.date, now) <= bigMovementDays &&
+            // Ya se pregunta por él en los pagos por confirmar.
+            !reconcile.any((s) => s.deposit.id == t.id))
           Notice(
             id: 'big:${t.id}',
             kind: NoticeKind.bigMovements,

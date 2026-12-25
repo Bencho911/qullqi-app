@@ -118,17 +118,18 @@ enum QColor {
         })
     }
 
-    /// Verde profundo del bloque destacado.
-    static let hero = dynamic(light: 0x0B2A1F, dark: 0x17372C)
-    static let heroMuted = dynamic(light: 0xB7CBC1, dark: 0xC3D3CB)
-    static let accent = dynamic(light: 0x7FE3B8, dark: 0x9BDDBE)
-    static let warning = dynamic(light: 0xF2C25B, dark: 0xEBC070)
-    static let danger = dynamic(light: 0xFF9D95, dark: 0xEE8F88)
+    /// Los mismos tonos de la app (lib/core/theme/palette.dart): la tierra de
+    /// día y el cielo de noche, con el sol como acento.
+    static let hero = dynamic(light: 0x0B4650, dark: 0x0E2B33)
+    static let heroMuted = dynamic(light: 0xBBD9DF, dark: 0xA9C0C4)
+    static let accent = dynamic(light: 0xFFB968, dark: 0xFFB968)
+    static let warning = dynamic(light: 0xFFC27D, dark: 0xFFC27D)
+    static let danger = dynamic(light: 0xFFB3A5, dark: 0xFFB3A5)
 
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x1C1F1E)
-    static let ink = dynamic(light: 0x12201A, dark: 0xF3F5F4)
-    static let inkMuted = dynamic(light: 0x43524B, dark: 0xBFC7C3)
-    static let primary = dynamic(light: 0x0B7554, dark: 0x56BE94)
+    static let surface = dynamic(light: 0xFFFFFF, dark: 0x11292F)
+    static let ink = dynamic(light: 0x0B2E36, dark: 0xEFF6F5)
+    static let inkMuted = dynamic(light: 0x456067, dark: 0xA6BDC0)
+    static let primary = dynamic(light: 0x0B4650, dark: 0xCFE6EA)
 }
 
 // MARK: - Enlaces (abren la app en una pantalla)

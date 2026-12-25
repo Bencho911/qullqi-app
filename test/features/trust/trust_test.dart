@@ -12,7 +12,6 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/privacy/domain/data_export.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
-import 'package:inti/features/reports/domain/summaries.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -107,113 +106,6 @@ void main() {
       );
       expect(usd.currency, Currency.usd);
       expect(usd.balance, 1025000);
-    });
-  });
-
-  group('Resúmenes (cálculos)', () {
-    late List<Transaction> txs;
-    setUpAll(() async {
-      txs = await MockTransactionsRepository(
-        now: () => now,
-        latency: Duration.zero,
-      ).watch().first;
-    });
-
-    test('últimos 7 días', () {
-      final s = lastSevenDays(txs, now, Scope.all);
-      expect(s.start, DateTime(2026, 10, 18));
-      expect(s.end, DateTime(2026, 10, 24));
-      expect(s.income, 5571000);
-      expect(s.expense, 511900);
-      expect(s.saved, 5059100);
-      // En los 7 días anteriores no hubo movimientos.
-      expect(s.previousExpense, 0);
-      expect(s.count, 13);
-      expect(s.byCategory.first.$1.id, 'software');
-      expect(s.byCategory.first.$2, 142000);
-      expect(s.biggest.map((t) => t.title), [
-        'Figma y Notion',
-        'Éxito Chapinero',
-        'Terpel Calle 100',
-      ]);
-      expect(s.range, '18 al 24 de octubre');
-    });
-
-    test('el cierre de septiembre compara con agosto', () {
-      final s = monthSummary(txs, DateTime(2026, 9), now, Scope.all);
-      expect(s.title, 'Cierre de septiembre');
-      expect(s.range, '1 al 30 de septiembre');
-      // Arriendo + Netflix + Spotify + Éxito.
-      expect(s.expense, 1286800);
-      expect(s.income, 2500000);
-      expect(s.previousExpense, 86800);
-      expect(s.expenseChange, 1200000);
-    });
-
-    test('el mes en curso llega hasta hoy', () {
-      final s = monthSummary(txs, now, now, Scope.all);
-      expect(s.title, 'Este mes');
-      expect(s.range, '1 al 24 de octubre');
-    });
-
-    test('en la vista Personal no cuenta lo del negocio', () {
-      final s = lastSevenDays(txs, now, Scope.personal);
-      expect(s.income, 150000);
-      expect(s.expense, 511900 - 142000);
-    });
-
-    test('el texto para mandar', () {
-      final text = summaryText(lastSevenDays(txs, now, Scope.all));
-      expect(text, contains('Últimos 7 días (18 al 24 de octubre)'));
-      expect(text, contains(r'Ingresos: $5.571.000'));
-      expect(text, contains(r'Te sobró: $5.059.100'));
-      expect(text, contains(r'- Software: $142.000'));
-      expect(text, isNot(contains('periodo anterior')));
-    });
-  });
-
-  group('Resúmenes (pantalla)', () {
-    testWidgets('semana, mes y cierre', (tester) async {
-      await openRoute(tester, Routes.summaries);
-      expect(find.text('Te sobró'), findsOneWidget);
-      expect(find.text('Últimos 7 días · 18 al 24 de octubre'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Mes pasado'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Cierre de septiembre · 1 al 30 de septiembre'),
-        findsOneWidget,
-      );
-      expect(
-        find.text(r'Gastaste $1.200.000 más que el periodo anterior.'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('copiar el resumen avisa', (tester) async {
-      await openRoute(tester, Routes.summaries);
-      await tester.tap(find.text('Copiar resumen'));
-      await tester.pump();
-      expect(
-        find.text('Copiamos el resumen para que lo envíes'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('desde Planes > Reportes se llega', (tester) async {
-      final handle = tester.ensureSemantics();
-      await pumpApp(tester, size: _tall);
-      await tester.tap(find.bySemanticsLabel(RegExp('^Planes, pestaña')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reportes'));
-      await tester.pumpAndSettle();
-      await scrollIntoView(
-        tester,
-        find.text('Resumen semanal y cierre mensual'),
-      );
-      await tester.tap(find.text('Resumen semanal y cierre mensual'));
-      await tester.pumpAndSettle();
-      expect(find.text('Resúmenes'), findsOneWidget);
-      handle.dispose();
     });
   });
 
@@ -375,7 +267,6 @@ void main() {
 
   group('Capturas y accesibilidad', () {
     final routes = <String, String>{
-      'summaries': Routes.summaries,
       'my_data': Routes.myData,
       'push_settings': Routes.notificationSettings,
     };

@@ -46,7 +46,8 @@ class TabReselectedNotifier extends Notifier<int> {
   void ping() => state++;
 }
 
-/// Marco de las pestañas: contenido + barra inferior.
+/// Marco de las pestañas: contenido y barra, abajo en el teléfono y al lado en
+/// tabletas y en horizontal.
 ///
 /// - Cada pestaña conserva su lista y su historial, y se ve al instante: se
 ///   cambia decenas de veces al día, cualquier fundido sería demora.
@@ -71,6 +72,22 @@ class AppShell extends ConsumerWidget {
       navigationShell.goBranch(i, initialLocation: i == index);
     }
 
+    void add() => showAddSheet(context, ref);
+
+    final side = AppSideBar.fits(context);
+    final pages = IndexedStack(
+      index: index,
+      sizing: StackFit.expand,
+      children: [
+        for (final (i, child) in children.indexed)
+          // Las pestañas ocultas no reciben foco ni gastan batería.
+          ExcludeFocus(
+            excluding: i != index,
+            child: TickerMode(enabled: i == index, child: child),
+          ),
+      ],
+    );
+
     return PopScope(
       canPop: index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -78,32 +95,39 @@ class AppShell extends ConsumerWidget {
       },
       child: Scaffold(
         // En iOS la barra flota y el contenido pasa por debajo.
-        extendBody: context.isApple,
-        body: Column(
+        extendBody: context.isApple && !side,
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (side)
+              AppSideBar(
+                destinations: _destinations,
+                selectedIndex: index,
+                onSelect: select,
+                onAdd: add,
+              ),
             Expanded(
-              child: IndexedStack(
-                index: index,
-                sizing: StackFit.expand,
-                children: [
-                  for (final (i, child) in children.indexed)
-                    // Las pestañas ocultas no reciben foco ni gastan batería.
-                    ExcludeFocus(
-                      excluding: i != index,
-                      child: TickerMode(enabled: i == index, child: child),
-                    ),
-                ],
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: side,
+                child: Column(
+                  children: [
+                    Expanded(child: pages),
+                    if (!ref.watch(onlineProvider)) _OfflineNote(side: side),
+                  ],
+                ),
               ),
             ),
-            if (!ref.watch(onlineProvider)) const _OfflineNote(),
           ],
         ),
-        bottomNavigationBar: AppBottomBar(
-          destinations: _destinations,
-          selectedIndex: index,
-          onSelect: select,
-          onAdd: () => showAddSheet(context, ref),
-        ),
+        bottomNavigationBar: side
+            ? null
+            : AppBottomBar(
+                destinations: _destinations,
+                selectedIndex: index,
+                onSelect: select,
+                onAdd: add,
+              ),
       ),
     );
   }
@@ -112,7 +136,10 @@ class AppShell extends ConsumerWidget {
 /// Franja discreta sobre la barra mientras no hay internet. No tapa nada: lo
 /// guardado sigue a la vista.
 class _OfflineNote extends StatelessWidget {
-  const _OfflineNote();
+  const _OfflineNote({required this.side});
+
+  /// Con la barra al lado, la franja llega hasta el borde de abajo.
+  final bool side;
 
   @override
   Widget build(BuildContext context) {
@@ -128,7 +155,9 @@ class _OfflineNote extends StatelessWidget {
             AppSpace.xs,
             AppSpace.gutter,
             AppSpace.xs +
-                (context.isApple ? MediaQuery.paddingOf(context).bottom : 0),
+                (context.isApple || side
+                    ? MediaQuery.paddingOf(context).bottom
+                    : 0),
           ),
           child: Row(
             children: [

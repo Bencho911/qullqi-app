@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mismo cielo que la app (lib/core/theme/palette.dart): del arranque a la
+     primera pantalla no cambia el color. -->
+<resources>
+    <color name="inti_sky">#CFE6EA</color>
+    <color name="ic_launcher_background">#CFE6EA</color>
+    <color name="inti_action">#0B4650</color>
+</resources>

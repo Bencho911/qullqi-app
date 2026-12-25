@@ -95,6 +95,14 @@ abstract final class Routes {
   /// Resumen semanal y cierre mensual.
   static const summaries = '/resumenes';
 
+  /// Los gastos de una categoría entre dos días, ambos incluidos.
+  static const categoryExpensesPattern = '/resumenes/categoria/:id';
+  static String categoryExpenses(String id, DateTime from, DateTime to) =>
+      '/resumenes/categoria/$id?desde=${_day(from)}&hasta=${_day(to)}';
+
+  /// "2026-10-24".
+  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
+
   /// Qué guardamos, copia y borrado de los datos.
   static const myData = '/mis-datos';
 

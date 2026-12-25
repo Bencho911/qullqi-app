@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -44,12 +45,39 @@ class TaxDocument {
     return two == 0 ? 100 : two;
   }
 
+  String get _last4 => number.substring(number.length - 4);
+
   /// "Cédula •••• 4821".
-  String get masked =>
-      '${type.label} •••• ${number.substring(number.length - 4)}';
+  String get masked => '${type.label} •••• $_last4';
+
+  /// Lo mismo para el lector de pantalla: "Cédula terminada en 4821".
+  String get spoken => type == TaxDocumentType.cedula
+      ? '${type.label} terminada en $_last4'
+      : '${type.label} terminado en $_last4';
 
   Map<String, dynamic> toJson() => {'type': type.name, 'number': number};
 }
+
+/// Números que tiene un NIT sin el dígito de verificación.
+const int nitLength = 9;
+
+/// El dígito de verificación de un NIT: el que va después del guion. Sirve
+/// para que la persona lo compare con el de su RUT y sepa que escribió bien.
+int verificationDigit(String nit) {
+  // Los pesos que fija la DIAN, de derecha a izquierda.
+  const weights = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+  var sum = 0;
+  for (var i = 0; i < nit.length && i < weights.length; i++) {
+    sum += int.parse(nit[nit.length - 1 - i]) * weights[i];
+  }
+  final rest = sum % 11;
+  return rest < 2 ? rest : 11 - rest;
+}
+
+/// Si parece que se escribió el NIT con el dígito de verificación pegado.
+bool includesVerificationDigit(String nit) =>
+    nit.length == nitLength + 1 &&
+    verificationDigit(nit.substring(0, nitLength)) == int.parse(nit[nitLength]);
 
 enum ObligationKind { renta, retencion, pila, prima, cesantias, intereses }
 
@@ -144,7 +172,8 @@ List<Obligation> buildTaxCalendar({
           Obligation(
             kind: ObligationKind.retencion,
             title: 'Retención en la fuente',
-            detail: 'Mes anterior',
+            detail:
+                'Lo retenido en ${Dates.month(DateTime(m.year, m.month - 1))}',
             due: retention,
           ),
         );
@@ -222,9 +251,19 @@ List<Obligation> buildTaxCalendar({
 /// Tarifa del gravamen a los movimientos financieros: 4 por mil.
 const int gmfPerThousand = 4;
 
+/// Unidad de Valor Tributario en pesos (Resolución DIAN 000238 de 2025). Cambia
+/// cada enero: hay que agregar la del año nuevo.
+const Map<int, int> uvtByYear = {2026: 52374};
+
+/// Lo que una cuenta marcada como exenta puede mover al mes sin 4x1000, en
+/// millones de pesos. En UVT (son 350) no le dice nada a nadie.
+int gmfExemptMillions(int year) {
+  final uvt = uvtByYear[year] ?? uvtByYear.values.last;
+  return 350 * uvt ~/ 1000000;
+}
+
 /// Cuánto se estima que pagaste del 4x1000 en el mes. Sin descontar la cuenta
-/// exenta (hasta 350 UVT al mes), que depende de que la hayas marcado en tu
-/// banco.
+/// exenta, que depende de que la hayas marcado en tu banco.
 @immutable
 class GmfEstimate {
   const GmfEstimate({required this.base, required this.estimated});

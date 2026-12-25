@@ -39,6 +39,25 @@ abstract final class Cop {
     return '${pesos < 0 ? 'menos ' : ''}$n pesos';
   }
 
+  static final RegExp _inText = RegExp(
+    r'([−-]?)\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)( mil\b| M\b)?',
+  );
+
+  /// Una frase con sus montos en palabras, para el lector de pantalla: "Aquí
+  /// sueles gastar $35.000." -> "Aquí sueles gastar 35.000 pesos.". `null` si
+  /// no trae montos: se lee como está escrita.
+  static String? spokenIn(String text) {
+    if (!text.contains(r'$')) return null;
+    return text.replaceAllMapped(_inText, (m) {
+      final unit = switch (m[3]) {
+        ' mil' => ' mil pesos',
+        ' M' => ' millones de pesos',
+        _ => ' pesos',
+      };
+      return '${m[1]!.isEmpty ? '' : 'menos '}${m[2]}$unit';
+    });
+  }
+
   /// Porcentaje con coma decimal: 3.7 -> "3,7 %".
   static String percent(double value, {int decimals = 0}) =>
       '${value.toStringAsFixed(decimals).replaceAll('.', ',')} %';
