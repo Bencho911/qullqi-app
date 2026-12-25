@@ -471,11 +471,11 @@ class _BanknoteKey extends StatelessWidget {
 /// Pantalla de monto: la cifra arriba sobre el cielo, los datos en el medio y
 /// el teclado y el botón fijos abajo.
 ///
-/// Al abrirla se ven la cifra, el teclado completo y el botón. Si no queda lugar
-/// para los datos (un nombre largo, texto muy grande), la cifra se desliza con
-/// ellos y el teclado se queda; solo en una pantalla muy baja se desliza todo.
-/// En horizontal, la cifra y los datos van a la izquierda y el teclado a la
-/// derecha.
+/// Al abrirla se ven la cifra, el teclado completo y el botón. Si no queda
+/// lugar para los datos (un nombre largo, texto muy grande), la cifra se
+/// desliza con ellos y el teclado se queda; solo en una pantalla muy baja se
+/// desliza todo. En horizontal, la cifra y los datos van a la izquierda y el
+/// teclado a la derecha.
 class KeypadPage extends StatelessWidget {
   const KeypadPage({
     required this.title,
