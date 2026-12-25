@@ -123,12 +123,12 @@ class AccountCard extends StatelessWidget {
         color: c.soft,
         shape: _cardShape,
         semanticLabel: [
-          a.institution,
-          a.detail,
+          a.spokenName,
+          if (!a.isCard) a.spokenDetail,
           if (a.isCard)
-            'Deuda ${Cop.spoken(a.debt)}'
+            'Debes ${Cop.spoken(a.debt)}'
           else
-            Cop.spoken(a.balance),
+            'Tienes ${Cop.spoken(a.balance)}',
           if (business) 'Negocio',
           if (reconnect) 'Permiso vencido',
         ].join('. '),
