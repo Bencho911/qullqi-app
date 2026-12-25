@@ -60,6 +60,7 @@ Future<ProviderContainer> pumpApp(
   bool settle = true,
   bool signedIn = true,
   bool lockOnStart = false,
+  DateTime Function()? clock,
 }) async {
   await loadAppFonts();
   _setView(tester, size);
@@ -78,7 +79,7 @@ Future<ProviderContainer> pumpApp(
       identityVerifierProvider.overrideWithValue(
         MockIdentityVerifier(latency: Duration.zero),
       ),
-      clockProvider.overrideWithValue(() => testNow),
+      clockProvider.overrideWithValue(clock ?? () => testNow),
       mockLatencyProvider.overrideWithValue(Duration.zero),
       ...overrides,
     ],

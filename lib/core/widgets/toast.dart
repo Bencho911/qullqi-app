@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/feel/haptics.dart';
@@ -41,23 +43,43 @@ void showToast(
   final c = context.colors;
   final assisted = MediaQuery.accessibleNavigationOf(context);
   final hasAction = actionLabel != null;
-  ScaffoldMessenger.of(context)
+  final messenger = ScaffoldMessenger.of(context);
+  final text = Text(
+    message,
+    style: AppTypography.strong.copyWith(color: c.page),
+  );
+  final action = !hasAction
+      ? null
+      : TextButton(
+          style: TextButton.styleFrom(foregroundColor: c.page),
+          onPressed: () {
+            messenger.hideCurrentSnackBar();
+            onAction?.call();
+          },
+          child: Text(actionLabel),
+        );
+  // Con texto grande la acción baja a su propia línea en vez de apretar el
+  // mensaje.
+  final stacked = action != null && isLargeText(context);
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        // Con texto grande la acción baja a su propia línea.
-        actionOverflowThreshold: 0.4,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
-          vertical: AppSpace.xs,
+        width: math.min(
+          MediaQuery.sizeOf(context).width - AppSpace.xl,
+          AppSize.contentMax,
         ),
-        duration: Duration(seconds: assisted ? 30 : (hasAction ? 10 : 4)),
-        // Flutter deja fijo todo aviso con acción; aquí se va solo.
-        persist: false,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.md,
+          AppSpace.xs,
+          AppSpace.xs,
+          AppSpace.xs,
+        ),
+        duration: Duration(seconds: assisted ? 30 : (hasAction ? 8 : 4)),
         showCloseIcon: assisted,
         closeIconColor: c.page,
         content: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSpace.xl),
+          constraints: const BoxConstraints(minHeight: AppSize.touch),
           child: Row(
             children: [
               ExcludeSemantics(
@@ -73,17 +95,24 @@ void showToast(
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
-                child: Text(
-                  message,
-                  style: AppTypography.strong.copyWith(color: c.page),
-                ),
+                child: stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: AppSpace.xs),
+                          text,
+                          Transform.translate(
+                            offset: const Offset(-AppSpace.sm, 0),
+                            child: action,
+                          ),
+                        ],
+                      )
+                    : text,
               ),
+              if (action != null && !stacked) action,
             ],
           ),
         ),
-        action: hasAction
-            ? SnackBarAction(label: actionLabel, onPressed: onAction ?? () {})
-            : null,
       ),
     );
 }

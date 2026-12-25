@@ -3,13 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/dev/gallery_page.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
+import '../helpers/actions.dart';
+import '../helpers/audit.dart';
 import '../helpers/pump.dart';
 
 Future<void> pumpGallery(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
-  double height = 4600,
+  double height = 4200,
 }) => pumpScreen(
   tester,
   const GalleryPage(),
@@ -19,82 +21,75 @@ Future<void> pumpGallery(
 );
 
 void main() {
-  testWidgets('galería en tema claro', (tester) async {
-    await pumpGallery(tester);
-    expect(find.byType(GalleryPage), findsOneWidget);
-    await expectLater(
-      find.byType(GalleryPage),
-      matchesGoldenFile('goldens/gallery_light.png'),
-    );
-  });
-
-  testWidgets('galería en tema oscuro', (tester) async {
-    await pumpGallery(tester, mode: ThemeMode.dark);
-    await expectLater(
-      find.byType(GalleryPage),
-      matchesGoldenFile('goldens/gallery_dark.png'),
-    );
-  });
-
-  testWidgets('galería con texto al 200 % no se rompe', (tester) async {
-    await pumpGallery(tester, textScale: 2, height: 9000);
-    expect(tester.takeException(), isNull);
-    await expectLater(
-      find.byType(GalleryPage),
-      matchesGoldenFile('goldens/gallery_text200.png'),
-    );
-  });
-
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('cumple las guías de accesibilidad (${mode.name})', (
-      tester,
-    ) async {
+    testWidgets('galería (${mode.name})', (tester) async {
       final handle = tester.ensureSemantics();
       await pumpGallery(tester, mode: mode);
+      await expectLater(
+        find.byType(GalleryPage),
+        matchesGoldenFile('goldens/gallery_${mode.name}.png'),
+      );
+      final problems = auditScreen(tester, truncation: true);
+      expect(problems, isEmpty, reason: problems.join('\n'));
       await expectAccessible(tester);
       handle.dispose();
     });
   }
 
-  testWidgets('el selector de vista cambia el disponible', (tester) async {
+  testWidgets('con texto al 200 % nada se parte ni se corta', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpGallery(tester, textScale: 2, height: 8000);
+    expect(tester.takeException(), isNull);
+    final problems = auditScreen(tester, truncation: false);
+    expect(problems, isEmpty, reason: problems.join('\n'));
+    await expectLater(
+      find.byType(GalleryPage),
+      matchesGoldenFile('goldens/gallery_text200.png'),
+    );
+    handle.dispose();
+  });
+
+  testWidgets('el teclado escribe, borra y suma billetes', (tester) async {
     await pumpGallery(tester);
-    expect(semanticsLabel('3.240.000 pesos'), findsOneWidget);
-    await tester.tap(find.text('Negocio').first);
+    String digits() =>
+        tester.widget<AmountDisplay>(find.byType(AmountDisplay)).digits;
+    expect(digits(), '85400');
+    await tapNamed(tester, RegExp('^Borrar último dígito'));
+    expect(digits(), '8540');
+    await tapNamed(tester, 'Tres ceros');
+    expect(digits(), '8540000');
+    await tapNamed(tester, 'Sumar 50.000 pesos');
+    expect(digits(), '8590000');
+  });
+
+  testWidgets('dos teclas en el mismo cuadro no se pierden', (tester) async {
+    await pumpGallery(tester);
+    Finder key(String k) =>
+        find.descendant(of: find.byType(NumberPad), matching: find.text(k));
+    // Sin dibujar entre una y otra, como en un teléfono lento.
+    await tester.tap(key('5'));
+    await tester.tap(key('3'));
     await tester.pumpAndSettle();
-    expect(semanticsLabel('1.330.000 pesos'), findsOneWidget);
+    expect(
+      tester.widget<AmountDisplay>(find.byType(AmountDisplay)).digits,
+      '8540053',
+    );
   });
 
-  testWidgets('el teclado escribe y borra', (tester) async {
-    await pumpGallery(tester);
-    expect(find.text(r'$85.400'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel(RegExp('^Borrar último dígito')));
-    await tester.pump();
-    expect(find.text(r'$8.540'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Tres ceros'));
-    await tester.pump();
-    expect(find.text(r'$8.540.000'), findsOneWidget);
-  });
-
-  testWidgets('la hoja de selección devuelve la opción elegida', (
+  testWidgets('el botón muestra el avance y luego el aviso, que se va solo', (
     tester,
   ) async {
     await pumpGallery(tester);
-    await tester.tap(find.text('Elegir cuenta'));
-    await tester.pumpAndSettle();
-    expect(find.text('Desde qué cuenta'), findsOneWidget);
-    await tester.tap(find.text('Nequi'));
-    await tester.pumpAndSettle();
-    expect(find.text('Desde qué cuenta'), findsNothing);
-  });
-
-  testWidgets('el botón muestra la carga y luego el aviso', (tester) async {
-    await pumpGallery(tester);
-    await tester.tap(find.text('Mover plata'));
+    await tester.tap(find.text('Guardar gasto'));
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.text('Guardando…'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1100));
     await tester.pump();
-    expect(find.text(r'Listo: moviste $300.000 a Nequi'), findsOneWidget);
-    expect(find.byType(QButton), findsWidgets);
+    expect(find.text('Gasto guardado'), findsOneWidget);
+    // Un aviso con botón no puede quedarse tapando la pantalla.
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpAndSettle();
+    expect(find.text('Gasto guardado'), findsNothing);
   });
 }

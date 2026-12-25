@@ -11,6 +11,9 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/theme/palette.dart';
 import 'package:inti/core/widgets/fields.dart';
+import 'package:inti/core/widgets/landscape.dart';
+import 'package:inti/core/widgets/page.dart';
+import 'package:inti/core/widgets/page_bleed.dart';
 import 'package:inti/core/widgets/pressable.dart';
 
 /// Monto que se está escribiendo, sobre el cielo. El sol es el cursor: marca
@@ -479,7 +482,7 @@ class KeypadPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final scaler = MediaQuery.textScalerOf(context);
-    final sky = ColoredBox(
+    final sky = BleedBox(
       color: c.sky,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -497,14 +500,27 @@ class KeypadPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
       child: keypad,
     );
-    final cta = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.sm,
+    // En su propio lugar del marco: los avisos breves salen encima y nunca lo
+    // tapan.
+    final cta = AboveKeyboard(
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.gutter,
+                AppSpace.xs,
+                AppSpace.gutter,
+                AppSpace.sm,
+              ),
+              child: action,
+            ),
+          ),
+        ),
       ),
-      child: action,
     );
     final size = MediaQuery.sizeOf(context);
     final bar = AppBar(
@@ -516,8 +532,10 @@ class KeypadPage extends StatelessWidget {
     if (size.height < _short && size.width > size.height) {
       return Scaffold(
         appBar: bar,
+        bottomNavigationBar: cta,
         body: SafeArea(
           top: false,
+          bottom: false,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -533,12 +551,7 @@ class KeypadPage extends StatelessWidget {
               ),
               SizedBox(
                 width: math.min(size.width * 0.42, 340),
-                child: Column(
-                  children: [
-                    Expanded(child: SingleChildScrollView(child: pad)),
-                    cta,
-                  ],
-                ),
+                child: SingleChildScrollView(child: pad),
               ),
             ],
           ),
@@ -547,59 +560,51 @@ class KeypadPage extends StatelessWidget {
     }
     return Scaffold(
       appBar: bar,
+      bottomNavigationBar: cta,
       body: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final skyHeight =
-                    scaler.scale(22) +
-                    math.min(scaler.scale(56), 84) +
-                    AppSpace.lg +
-                    (belowAmount == null ? 0 : AppSize.touch + AppSpace.md);
-                final room =
-                    box.maxHeight -
-                    skyHeight -
-                    NumberPad.heightOf(context) -
-                    (scaler.scale(22) + AppSpace.xxl);
-                if (room >= _minFields) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      sky,
-                      Expanded(
-                        child: ListView(
-                          padding: const EdgeInsets.only(top: AppSpace.xs),
-                          children: fields,
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // En tabletas el contenido no se estira; el cielo sí.
+            final gutter = EdgeInsets.symmetric(
+              horizontal: math.max(0, (box.maxWidth - AppSize.contentMax) / 2),
+            );
+
+            final skyHeight =
+                scaler.scale(22) +
+                math.min(scaler.scale(56), 84) +
+                AppSpace.lg +
+                (belowAmount == null ? 0 : AppSize.touch + AppSpace.md);
+            final room =
+                box.maxHeight - skyHeight - NumberPad.heightOf(context);
+            return PageBleed(
+              insets: gutter,
+              child: room >= _minFields
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(padding: gutter, child: sky),
+                        Expanded(
+                          child: ListView(
+                            padding: gutter.copyWith(top: AppSpace.xs),
+                            children: fields,
+                          ),
                         ),
-                      ),
-                      pad,
-                      cta,
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: ListView(
-                        padding: EdgeInsets.zero,
-                        children: [
-                          sky,
-                          pad,
-                          const SizedBox(height: AppSpace.xs),
-                          ...fields,
-                        ],
-                      ),
+                        Padding(padding: gutter, child: pad),
+                      ],
+                    )
+                  : ListView(
+                      padding: gutter,
+                      children: [
+                        sky,
+                        pad,
+                        const SizedBox(height: AppSpace.xs),
+                        ...fields,
+                      ],
                     ),
-                    cta,
-                  ],
-                );
-              },
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
