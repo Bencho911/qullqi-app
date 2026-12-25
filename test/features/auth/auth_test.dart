@@ -669,16 +669,25 @@ void main() {
       expect(find.text('Hola de nuevo'), findsOneWidget);
     });
 
-    testWidgets('la hora y la batería se leen de día y de noche', (
+    testWidgets('la hora y los botones de Android se leen de día y de noche', (
       tester,
     ) async {
-      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      for (final (mode, ink, onGround) in [
+        (ThemeMode.light, Brightness.dark, Brightness.light),
+        (ThemeMode.dark, Brightness.light, Brightness.dark),
+      ]) {
         await pumpApp(tester, mode: mode, lockOnStart: true);
         await tester.pump();
-        expect(
-          SystemChrome.latestStyle?.statusBarIconBrightness,
-          mode == ThemeMode.light ? Brightness.dark : Brightness.light,
-        );
+        var style = SystemChrome.latestStyle!;
+        expect(style.statusBarIconBrightness, ink);
+        expect(style.systemNavigationBarIconBrightness, ink);
+        await tester.pumpWidget(const SizedBox());
+        // En la bienvenida los botones quedan sobre la tierra, al revés.
+        await pumpApp(tester, mode: mode, signedIn: false);
+        await tester.pump();
+        style = SystemChrome.latestStyle!;
+        expect(style.statusBarIconBrightness, ink);
+        expect(style.systemNavigationBarIconBrightness, onGround);
         await tester.pumpWidget(const SizedBox());
       }
     });
