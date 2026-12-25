@@ -91,6 +91,10 @@ class AppField extends StatelessWidget {
               children: [
                 Text(
                   label,
+                  // "Celular, +57". El signo pesos ya lo dice la pregunta.
+                  semanticsLabel: prefix == null || prefix == r'$'
+                      ? null
+                      : '$label, $prefix',
                   style: AppTypography.label.copyWith(
                     color: error == null ? c.inkMuted : c.danger,
                   ),
@@ -125,10 +129,18 @@ class AppField extends StatelessWidget {
                     ),
                     // El color de error sin repetir el mensaje.
                     error: error == null ? null : const SizedBox.shrink(),
-                    prefixText: prefix == null ? null : '$prefix ',
-                    prefixStyle: style.copyWith(color: c.inkMuted),
-                    // El signo pesos se ve siempre, no solo al escribir.
-                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    // Como ícono y no como `prefixText`: así el "$" se ve
+                    // siempre, y no solo al enfocar. Tampoco entra y sale del
+                    // árbol del lector, que dentro de `MergeSemantics` falla.
+                    prefixIcon: prefix == null
+                        ? null
+                        : ExcludeSemantics(
+                            child: Text(
+                              prefix!,
+                              style: style.copyWith(color: c.inkMuted),
+                            ),
+                          ),
+                    prefixIconConstraints: const BoxConstraints(),
                     suffixIcon: suffix,
                     suffixIconConstraints: const BoxConstraints(
                       minWidth: AppSize.touch,
@@ -181,7 +193,11 @@ class FieldMessage extends StatelessWidget {
         ? (warning!, c.warning, AppIcons.info)
         : (help, c.inkMuted, null);
     return AnimatedSize(
-      duration: AppMotion.of(context, AppMotion.fast),
+      // Con duración cero termina mientras se está midiendo y Flutter lo
+      // rechaza: sin movimiento dura un instante.
+      duration: AppMotion.reduced(context)
+          ? const Duration(microseconds: 1)
+          : AppMotion.fast,
       curve: AppMotion.enter,
       alignment: Alignment.topCenter,
       child: text == null
