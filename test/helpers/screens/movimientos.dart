@@ -1,11 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/one_step.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../actions.dart';
 import 'app_screen.dart';
@@ -13,6 +19,73 @@ import 'app_screen.dart';
 /// Movimientos, registrar, importar, reglas y resúmenes.
 final List<AppScreen> transactionScreens = [
   const AppScreen('16-movimientos', Routes.transactions),
+  AppScreen(
+    '16b-movimientos-explicacion',
+    Routes.transactions,
+    overrides: [_transactionsAre(_toReview)],
+    act: (t) => tapNamed(t, 'Cómo lo calculamos'),
+  ),
+  AppScreen(
+    '16c-movimientos-mas',
+    Routes.transactions,
+    act: (t) => tapNamed(t, 'Más opciones'),
+  ),
+  AppScreen(
+    '16d-movimientos-filtrados',
+    Routes.transactions,
+    act: (t) async {
+      await tapOn(t, find.text('Filtros'));
+      await tapOn(t, find.text('Todo el historial'));
+      await tapOn(t, find.text('Davivienda, negocio'));
+      await tapOn(t, find.text('Nequi'));
+      await tapOn(t, find.text('Suscripciones'));
+      await tapOn(t, find.text('Mercado'));
+      await tapOn(t, find.textContaining(RegExp(r'^Ver \d')));
+    },
+  ),
+  AppScreen(
+    '16e-movimientos-por-revisar',
+    Routes.transactions,
+    overrides: [_transactionsAre(_toReview)],
+  ),
+  AppScreen(
+    '16f-movimientos-otra-vista',
+    Routes.transactions,
+    scope: 'personal',
+    act: (t) => _search(t, 'figma'),
+  ),
+  AppScreen(
+    '16g-movimientos-sin-resultados',
+    Routes.transactions,
+    act: (t) => _search(t, 'zzz'),
+  ),
+  AppScreen(
+    '16h-movimientos-buscar',
+    Routes.transactions,
+    act: (t) => _search(t, 'nequi'),
+  ),
+  AppScreen(
+    '16i-movimientos-vacio',
+    Routes.transactions,
+    overrides: [_transactionsAre(const [])],
+  ),
+  AppScreen(
+    '16j-movimientos-falla',
+    Routes.transactions,
+    overrides: [_transactionsFail],
+  ),
+  AppScreen(
+    '16k-movimientos-carga',
+    Routes.transactions,
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
+  AppScreen(
+    '16l-movimientos-viejos',
+    Routes.transactions,
+    overrides: [_transactionsStale],
+  ),
   const AppScreen('21-gasto', Routes.addExpense),
   const AppScreen('22-ingreso', Routes.addIncome),
   const AppScreen('24-escanear', Routes.scanReceipt),
@@ -86,9 +159,89 @@ final List<AppScreen> transactionScreens = [
     '30b-cuenta-movimientos',
     Routes.accountTransactions('bancolombia'),
   ),
+  AppScreen(
+    '30b-cuenta-movimientos-historial',
+    Routes.accountTransactions('visa'),
+    act: (t) async {
+      await _search(t, 'spotify');
+      await _search(t, 'netflix');
+      await tapOn(t, find.text('Ver todas las fechas'));
+    },
+  ),
+  AppScreen('30b-cuenta-movimientos-vacia', Routes.accountTransactions('nu')),
+  AppScreen(
+    '30b-cuenta-movimientos-ya-no-esta',
+    Routes.accountTransactions('otra'),
+  ),
+  AppScreen(
+    '30b-cuenta-movimientos-carga',
+    Routes.accountTransactions('nequi'),
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
   AppScreen('35-movimiento', Routes.transaction('t1')),
+  AppScreen(
+    '35b-movimiento-categoria',
+    Routes.transaction('t1'),
+    act: (t) => tapOn(t, find.text('Categoría')),
+  ),
+  AppScreen(
+    '35c-movimiento-propio',
+    Routes.transaction('a'),
+    overrides: [_transactionsAre(_toReview)],
+  ),
+  AppScreen('35d-movimiento-ingreso', Routes.transaction('t9')),
+  AppScreen('35e-movimiento-ya-no-esta', Routes.transaction('no')),
+  AppScreen(
+    '35f-movimiento-carga',
+    Routes.transaction('t1'),
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
+  AppScreen(
+    '35g-movimiento-falla',
+    Routes.transaction('t1'),
+    overrides: [_transactionsFail],
+  ),
+  AppScreen(
+    '35h-movimiento-viejo',
+    Routes.transaction('t4'),
+    overrides: [_transactionsStale],
+  ),
   AppScreen('36-movimiento-traslado', Routes.transaction('t7')),
+  AppScreen(
+    '36b-movimiento-traslado-cuenta',
+    Routes.transaction('t4'),
+    act: (t) => tapOn(t, find.text('Fue un traslado entre tus cuentas')),
+  ),
   const AppScreen('37-traslados', Routes.reviewTransfers),
+  AppScreen(
+    '37b-traslados-listo',
+    Routes.reviewTransfers,
+    act: (t) async {
+      await tapOn(t, find.text('Sí, es un traslado'));
+      await tapOn(t, find.text('Sí, es un traslado'));
+    },
+  ),
+  AppScreen(
+    '37c-traslados-ninguno',
+    Routes.reviewTransfers,
+    overrides: [_transactionsAre(const [])],
+  ),
+  AppScreen(
+    '37d-traslados-carga',
+    Routes.reviewTransfers,
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
+  AppScreen(
+    '37e-traslados-desconocido',
+    Routes.reviewTransfers,
+    overrides: [_transactionsAre(_toReview)],
+  ),
   AppScreen(
     '38-filtros',
     Routes.transactions,
@@ -106,6 +259,71 @@ final List<AppScreen> transactionScreens = [
     ),
   ),
 ];
+
+/// Una pantalla que carga no se queda quieta: hay que darle tiempo de llegar.
+Future<void> _appear(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
+Future<void> _search(WidgetTester tester, String text) async {
+  await tester.enterText(find.byType(TextField), text);
+  await tester.pumpAndSettle();
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+}
+
+/// Lo que trajo un extracto: dos que parecen traslados y no cuentan, y un gasto
+/// anotado a mano con su nota.
+final List<Transaction> _toReview = [
+  Transaction(
+    id: 'a',
+    title: 'Restaurante Andrés',
+    amount: 80000,
+    kind: TransactionKind.expense,
+    accountId: 'nequi',
+    categoryId: 'salidas',
+    ownership: Ownership.personal,
+    date: DateTime(2026, 10, 21, 20, 5),
+    note: 'Cumpleaños de Laura',
+    source: TransactionSource.manual,
+  ),
+  for (final (id, title, amount) in [
+    ('b', 'Pago tarjeta de crédito Fundación Alameda', 900000),
+    ('c', 'Traslado a Nequi', 250000),
+  ])
+    Transaction(
+      id: id,
+      title: title,
+      amount: amount,
+      kind: TransactionKind.expense,
+      accountId: 'bancolombia',
+      categoryId: 'otros',
+      ownership: Ownership.personal,
+      date: DateTime(2026, 10, 20),
+      needsReview: true,
+      source: TransactionSource.imported,
+    ),
+];
+
+Override _transactionsAre(List<Transaction> list) =>
+    transactionsProvider.overrideWith((ref) => Stream.value(list));
+
+final Override _transactionsFail = transactionsProvider.overrideWith(
+  (ref) => Stream.error(Exception('sin red')),
+);
+
+final Override _transactionsWait = transactionsProvider.overrideWith(
+  (ref) => Stream.fromFuture(Completer<List<Transaction>>().future),
+);
+
+/// Ya habían cargado y la siguiente actualización falló.
+final Override _transactionsStale = transactionsProvider.overrideWith((
+  ref,
+) async* {
+  yield await currentOf(ref.watch(transactionsRepositoryProvider).watch());
+  throw Exception('sin red');
+});
 
 /// Un extracto con un repetido, un traslado y un renglón ilegible.
 const String _statement = '''

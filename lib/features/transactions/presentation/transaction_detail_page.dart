@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -15,6 +17,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
 import 'package:inti/features/anomalies/presentation/anomaly_notice.dart';
@@ -52,6 +55,7 @@ class TransactionDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tx = ref.watch(transactionByIdProvider(id));
+    void retry() => retryAll(ref, [transactionsProvider]);
     return switch (tx) {
       AsyncValue(value: final t?) => _Detail(t: t),
       AsyncValue(hasValue: true) => AppPage.sky(
@@ -68,14 +72,19 @@ class TransactionDetailPage extends ConsumerWidget {
           ),
         ],
       ),
+      // La carga tiene la forma de lo que llega: la cifra arriba y sus datos.
       _ => AppPage.sky(
         title: 'Movimiento',
-        header: const SizedBox.shrink(),
+        header: tx.hasError ? const SizedBox.shrink() : const SkySkeleton(),
         children: [
           AsyncView(
             value: tx,
             what: 'el movimiento',
-            onRetry: () => ref.invalidate(transactionsProvider),
+            onRetry: retry,
+            loading: Padding(
+              padding: const EdgeInsets.only(top: AppSpace.xs),
+              child: SkeletonRows(count: 3, onRetry: retry),
+            ),
             builder: (_) => const SizedBox.shrink(),
           ),
         ],
@@ -276,8 +285,17 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   @override
   Widget build(BuildContext context) {
     final t = _t;
-    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
-    final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
+    final all = ref.watch(accountsProvider).value ?? const <Account>[];
+    final account = all.where((a) => a.id == t.accountId).firstOrNull;
+    // La otra cuenta de un traslado se busca entre las que se pueden ver: con
+    // el negocio oculto, lo que se muestra es lo mismo que se guarda.
+    final visible =
+        ref.watch(visibleAccountsProvider).value ?? const <Account>[];
+    final accounts = [
+      ?account,
+      for (final a in visible)
+        if (a.id != t.accountId) a,
+    ];
     final anomaly = (ref.watch(anomaliesProvider).value ?? const [])
         .where((a) => a.transaction.id == t.id)
         .firstOrNull;
@@ -314,6 +332,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
             : null,
         children: [
           if (history != null) MerchantGround(history: history),
+          FreshnessNotice(accountSources),
           if (anomaly != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.md),
