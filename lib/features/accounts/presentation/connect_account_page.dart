@@ -83,7 +83,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   /// se puede dar por nueva.
   Set<String>? _before;
 
-  /// Por qué falló, si se sabe.
+  /// Por qué falló, si se sabe. Sin eso tampoco se sabe si alcanzó a quedar.
   String? _reason;
   String? _connectedId;
 
@@ -281,9 +281,12 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         state: StateView(
           mood: StateMood.error,
           title: 'No pudimos conectar ${bank!.name}',
-          message:
-              '${_reason ?? 'Puede ser tu internet o una falla nuestra.'} '
-              'No se guardó nada.',
+          message: switch (_reason) {
+            final reason? => '$reason No se guardó nada.',
+            null =>
+              'Puede ser tu internet o una falla nuestra. Si lo intentas otra '
+                  'vez, no queda repetida.',
+          },
           actionLabel: 'Reintentar',
           onAction: () => _connect(bank.name),
           secondaryLabel: 'Agregarla a mano',
@@ -302,7 +305,14 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   VoidCallback? get _use =>
       _request == null ? null : () => context.finish(_connectedId);
 
-  /// Con un formulario a medias debajo no se va a Cuentas: se perdería.
+  /// A dónde ir a mirar cómo quedó. Con un formulario a medias debajo no se va
+  /// a Cuentas: se perdería.
+  String get _checkLabel =>
+      _request == null ? 'Ver tus cuentas' : 'Volver a lo que hacías';
+
+  void _check() =>
+      _request == null ? context.go(Routes.accounts) : context.finish();
+
   Widget _unknown(
     String name, {
     required String check,
@@ -311,8 +321,8 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
     final waiting = _request != null;
     return ConnectUnknown(
       message: '$name no alcanzó a responder. ${waiting ? checkInForm : check}',
-      checkLabel: waiting ? 'Volver a lo que hacías' : 'Ver tus cuentas',
-      onCheck: () => waiting ? context.finish() : context.go(Routes.accounts),
+      checkLabel: _checkLabel,
+      onCheck: _check,
       onRetry: () => _connect(name),
       retryFirst: waiting,
     );
@@ -348,8 +358,8 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
               mood: StateMood.nothing,
               title: 'Esta cuenta ya no está en Inti',
               message: 'Puede que la hayas quitado.',
-              actionLabel: 'Ver tus cuentas',
-              onAction: () => context.go(Routes.accounts),
+              actionLabel: _checkLabel,
+              onAction: _check,
             ),
           ),
         ],

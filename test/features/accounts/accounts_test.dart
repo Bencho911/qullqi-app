@@ -825,9 +825,11 @@ void main() {
       await accept(tester);
       await tester.tap(find.text('Conectar BBVA').last);
       await tester.pumpAndSettle();
+      // Tampoco dice que no se guardó nada: no se sabe.
       expect(
         find.text(
-          'Puede ser tu internet o una falla nuestra. No se guardó nada.',
+          'Puede ser tu internet o una falla nuestra. Si lo intentas otra vez, '
+          'no queda repetida.',
         ),
         findsOneWidget,
       );

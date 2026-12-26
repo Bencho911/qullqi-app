@@ -66,7 +66,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   /// las que se estaban esperando. `null` si no se sabía cuáles había.
   Set<String>? _before;
 
-  /// Por qué falló, si se sabe.
+  /// Por qué falló, si se sabe. Sin eso tampoco se sabe si alcanzó a quedar.
   String? _reason;
   List<Investment> _created = const [];
 
@@ -237,9 +237,12 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
         state: StateView(
           mood: StateMood.error,
           title: 'No pudimos conectar $name',
-          message:
-              '${_reason ?? 'Puede ser tu internet o una falla nuestra.'} '
-              'No se guardó nada.',
+          message: switch (_reason) {
+            final reason? => '$reason No se guardó nada.',
+            null =>
+              'Puede ser tu internet o una falla nuestra. Si lo intentas otra '
+                  'vez, no queda repetida.',
+          },
           actionLabel: 'Reintentar',
           onAction: _connect,
           secondaryLabel: 'Agregarla a mano',

@@ -9,6 +9,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/account_request.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 
 import '../../helpers/actions.dart';
@@ -155,6 +156,26 @@ void main() {
     expect(find.text('No sabemos si quedó conectada'), findsWidgets);
     // Ir a Cuentas borraría el gasto que está debajo: no se ofrece.
     expect(find.text('Ver tus cuentas'), findsNothing);
+    await tapText(tester, 'Volver a lo que hacías');
+    expect(open(container), [Routes.home, Routes.addExpense]);
+    expect(find.text(r'$45.000'), findsOneWidget);
+  });
+
+  testWidgets('si la cuenta por reconectar ya no está, vuelve al formulario', (
+    tester,
+  ) async {
+    final container = await openAt(tester, Routes.addExpense);
+    await typeAmount(tester, '45000');
+    unawaited(
+      container
+          .read(routerProvider)
+          .push<String>(
+            Routes.reconnect('ya-no-esta'),
+            extra: const AccountRequest(),
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Esta cuenta ya no está en Inti'), findsOneWidget);
     await tapText(tester, 'Volver a lo que hacías');
     expect(open(container), [Routes.home, Routes.addExpense]);
     expect(find.text(r'$45.000'), findsOneWidget);
