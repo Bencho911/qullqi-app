@@ -43,6 +43,32 @@ class AmountDisplay extends StatelessWidget {
   /// Dato de apoyo mientras no hay error ("Tienes $3.200.000").
   final String? note;
 
+  /// Cuánto alto pide en [width]: la pregunta puede llevar un nombre largo.
+  double heightIn(BuildContext context, double width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double heightOf(String text, TextStyle style, double width) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout(maxWidth: math.max(0, width));
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    final room = width - AppSpace.side.horizontal;
+    final message = error ?? warning ?? note;
+    return heightOf(label, AppTypography.strong, room) +
+        scaler.scale(56) +
+        AppSpace.md +
+        (message == null
+            ? 0
+            : AppSpace.xs +
+                  // Un error lleva su ícono al lado.
+                  heightOf(message, AppTypography.label, room - AppSpace.lg));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -301,12 +327,17 @@ class _KeyState extends State<_Key> {
             alignment: Alignment.center,
             child: isDelete
                 ? Icon(AppIcons.backspace, color: c.ink, size: AppSize.iconLg)
-                : Text(
-                    w.label,
-                    style: AppTypography.title.copyWith(
-                      color: w.onTap == null ? c.inkMuted : c.ink,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0,
+                // En una pantalla baja la tecla no puede crecer con la letra:
+                // el número se ajusta en vez de cortarse.
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      w.label,
+                      style: AppTypography.title.copyWith(
+                        color: w.onTap == null ? c.inkMuted : c.ink,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0,
+                      ),
                     ),
                   ),
           ),
@@ -440,10 +471,11 @@ class _BanknoteKey extends StatelessWidget {
 /// Pantalla de monto: la cifra arriba sobre el cielo, los datos en el medio y
 /// el teclado y el botón fijos abajo.
 ///
-/// La cifra, el teclado completo y el botón siempre están a la vista. Si no
-/// queda lugar para los datos (pantallas bajas o texto muy grande), el teclado
-/// sube junto a la cifra y los datos se desplazan debajo. En horizontal, la
-/// cifra y los datos van a la izquierda y el teclado a la derecha.
+/// Al abrirla se ven la cifra, el teclado completo y el botón. Si no queda
+/// lugar para los datos (un nombre largo, texto muy grande), la cifra se
+/// desliza con ellos y el teclado se queda; solo en una pantalla muy baja se
+/// desliza todo. En horizontal, la cifra y los datos van a la izquierda y el
+/// teclado a la derecha.
 class KeypadPage extends StatelessWidget {
   const KeypadPage({
     required this.title,
@@ -578,24 +610,44 @@ class KeypadPage extends StatelessWidget {
                 ),
               );
 
-              final skyHeight =
+              // Lo que deja el teclado para el cielo y los datos.
+              final rest = box.maxHeight - NumberPad.heightOf(context);
+              final below = belowAmount == null
+                  ? 0
+                  : AppSize.touch + AppSpace.md;
+              final figure =
                   scaler.scale(22) +
                   math.min(scaler.scale(56), 84) +
                   AppSpace.lg +
-                  (belowAmount == null ? 0 : AppSize.touch + AppSpace.md);
-              final room =
-                  box.maxHeight - skyHeight - NumberPad.heightOf(context);
+                  below;
+              // Un nombre largo o la letra grande hacen crecer el cielo. Si ya
+              // no deja ver los datos, se desliza con ellos.
+              final skyHeight = switch (amount) {
+                final AmountDisplay a =>
+                  a.heightIn(context, box.maxWidth - gutter.horizontal) + below,
+                _ => figure,
+              };
+              final fixedSky = rest - skyHeight >= _minFields;
               return PageBleed(
                 insets: gutter,
-                child: room >= _minFields
+                // El teclado se queda abajo mientras deje ver la cifra.
+                child: rest >= figure + AppSize.touch
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Padding(padding: gutter, child: sky),
+                          if (fixedSky) Padding(padding: gutter, child: sky),
                           Expanded(
                             child: _FieldList(
-                              padding: gutter.copyWith(top: AppSpace.xs),
-                              children: fields,
+                              padding: gutter.copyWith(
+                                top: fixedSky ? AppSpace.xs : 0,
+                              ),
+                              children: [
+                                if (!fixedSky) ...[
+                                  sky,
+                                  const SizedBox(height: AppSpace.xs),
+                                ],
+                                ...fields,
+                              ],
                             ),
                           ),
                           Padding(padding: gutter, child: pad),

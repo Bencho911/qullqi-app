@@ -1,6 +1,7 @@
 export 'app_button.dart';
 export 'async_view.dart';
 export 'busy.dart';
+export 'celebration.dart';
 export 'chips.dart';
 export 'fields.dart';
 export 'form_errors.dart';
