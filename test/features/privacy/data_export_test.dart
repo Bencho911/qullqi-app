@@ -82,6 +82,7 @@ final Map<String, dynamic> copy = jsonDecode(
         due: day(4),
         ownership: Ownership.business,
         kind: CommitmentKind.tax,
+        payDay: 31,
       ),
     ],
     budgets: const [
@@ -340,6 +341,7 @@ saved = {
       'due': shown(4),
       'ownership': 'Negocio',
       'kind': 'Impuesto',
+      'payDay': 31,
     },
   ),
   'Budget': (

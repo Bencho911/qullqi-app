@@ -34,12 +34,11 @@ class AppUser {
 
   String get firstName => fullName.split(' ').first;
 
-  String get initials => fullName
-      .split(' ')
-      .where((p) => p.isNotEmpty)
-      .take(2)
-      .map((p) => p[0].toUpperCase())
-      .join();
+  /// Las de sus dos primeros nombres. Un emoji no es una inicial.
+  String get initials => RegExp(
+    r'(?<!\S)[\p{L}\p{N}]',
+    unicode: true,
+  ).allMatches(fullName).take(2).map((m) => m[0]!.toUpperCase()).join();
 
   AppUser copyWith({String? fullName, String? phone, bool? hasBusiness}) =>
       AppUser(

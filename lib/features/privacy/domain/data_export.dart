@@ -144,6 +144,7 @@ DataExport buildDataExport({
           'tipo': p.kind == CommitmentKind.tax ? 'Impuesto' : 'Pago fijo',
           'valor': p.amount,
           'vence': _date(p.due),
+          'dia_de_pago': p.payDay ?? p.due.day,
           'ambito': p.ownership.label,
         },
     ],

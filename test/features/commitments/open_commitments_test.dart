@@ -116,6 +116,8 @@ void main() {
       expect(c.inMonths(1).due, DateTime(2026, 2, 28));
       expect(c.inMonths(2).due, DateTime(2026, 3, 31));
       expect(c.inMonths(12).due, DateTime(2027, 1, 31));
+      // También contando desde el mes corto.
+      expect(c.inMonths(1).inMonths(1).due, DateTime(2026, 3, 31));
     });
   });
 

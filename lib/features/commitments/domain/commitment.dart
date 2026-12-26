@@ -22,6 +22,7 @@ class Commitment {
     required this.due,
     required this.ownership,
     required this.kind,
+    this.payDay,
   });
 
   final String id;
@@ -31,17 +32,22 @@ class Commitment {
   final Ownership ownership;
   final CommitmentKind kind;
 
+  /// El día en que vence, si [due] cae antes porque el mes es más corto.
+  final int? payDay;
+
   /// El mismo pago, [months] meses después. Lo que vence el 31 cae en el
   /// último día de los meses más cortos.
   Commitment inMonths(int months) {
+    final day = payDay ?? due.day;
     final last = DateTime(due.year, due.month + months + 1, 0);
     return Commitment(
       id: id,
       title: title,
       amount: amount,
-      due: DateTime(last.year, last.month, math.min(due.day, last.day)),
+      due: DateTime(last.year, last.month, math.min(day, last.day)),
       ownership: ownership,
       kind: kind,
+      payDay: day > last.day ? day : null,
     );
   }
 }
