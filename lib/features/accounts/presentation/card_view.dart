@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -31,7 +32,7 @@ class CardView extends ConsumerWidget {
 
   final Account card;
 
-  /// Ya se desconectó: hay que salir de aquí.
+  /// Ya se quitó: hay que salir de aquí.
   final VoidCallback onRemoved;
 
   @override
@@ -96,11 +97,12 @@ class CardView extends ConsumerWidget {
               ),
             ),
       children: [
+        FreshnessNotice(accountSources),
         if (a.status == ConnectionStatus.needsReconnect)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
             child: InlineNotice(
-              tone: MessageTone.warning,
+              tone: MessageTone.danger,
               icon: AppIcons.disconnect,
               title: 'Venció el permiso de ${a.institution}',
               message: 'Ves el dato ${dataAge(a.lastSync, now)}.',
@@ -134,7 +136,8 @@ class CardView extends ConsumerWidget {
   }
 }
 
-/// Cuándo hay que pagar y cuánto: todo o lo mínimo.
+/// Cuándo hay que pagar y cuánto: todo o lo mínimo. Con el mínimo cubierto
+/// deja de pedirlo: dice qué falta para no pagar intereses.
 class _NextPayment extends StatelessWidget {
   const _NextPayment({required this.card, required this.now});
 
@@ -145,36 +148,63 @@ class _NextPayment extends StatelessWidget {
   Widget build(BuildContext context) {
     final due = card.paymentDue;
     final total = card.statementBalance ?? 0;
-    if (due == null || total == 0) {
-      return const Section(
-        title: 'Tu próximo pago',
-        first: true,
-        children: [SectionNote('Este mes ya no tienes que pagar nada.')],
-      );
-    }
-    final days = daysBetween(now, due);
+    final minimum = card.minimumPayment;
+    final days = due == null ? null : daysBetween(now, due);
     return Section(
       title: 'Tu próximo pago',
       first: true,
-      trailing: Tag(
-        Dates.dueLabel(due, now),
-        tone: days < 0
-            ? TagTone.danger
-            : days <= _urgentDays
-            ? TagTone.warning
-            : TagTone.neutral,
-      ),
+      trailing: days == null || total == 0 || card.minimumCovered
+          ? null
+          : Tag(
+              Dates.dueLabel(due!, now),
+              tone: days < 0
+                  ? TagTone.danger
+                  : days <= _urgentDays
+                  ? TagTone.warning
+                  : TagTone.neutral,
+            ),
       children: [
-        FactList(
-          children: [
-            FactRow('Paga hasta el', Dates.day(due, now)),
-            FactRow.money('Pago total', total, emphasis: true),
-            if (card.minimumPayment != null)
-              FactRow.money('Pago mínimo', card.minimumPayment!),
-          ],
-        ),
+        if (total == 0)
+          const SectionNote('Este mes ya no tienes que pagar nada.')
+        else if (card.minimumCovered)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: InlineNotice(
+              icon: AppIcons.success,
+              title: 'Ya cubriste el mínimo',
+              message: _whatIsLeft(total, due, now),
+            ),
+          )
+        else
+          FactList(
+            children: [
+              if (due != null) FactRow('Paga hasta el', Dates.day(due, now)),
+              FactRow.money('Pago total', total, emphasis: true),
+              if (minimum != null)
+                FactRow.money(
+                  // Se pagó una parte: la cifra es lo que falta, no el mínimo.
+                  minimum == card.monthlyMinimum
+                      ? 'Pago mínimo'
+                      : 'Falta para el mínimo',
+                  minimum,
+                ),
+            ],
+          ),
       ],
     );
+  }
+
+  static String _whatIsLeft(int total, DateTime? due, DateTime now) {
+    final left = Cop.format(total);
+    if (due == null) {
+      return 'Paga los $left que faltan antes de la fecha límite y no te '
+          'cobran intereses.';
+    }
+    final day = Dates.day(due, now);
+    return daysBetween(now, due) < 0
+        ? 'Faltan $left, y ya cobran intereses: el plazo para no pagarlos era '
+              'el $day.'
+        : 'Paga los $left que faltan hasta el $day y no te cobran intereses.';
   }
 }
 

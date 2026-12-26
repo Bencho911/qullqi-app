@@ -99,7 +99,20 @@ class StrategyRow extends StatelessWidget {
     return RowTile(
       leading: selected
           ? LeadingIcon(AppIcons.check, tint: Tint(c.onAction, c.action))
-          : const LeadingText(''),
+          // Un aro, como una opción sin marcar: el círculo lleno y pálido
+          // parecía un ícono que no cargó.
+          : ExcludeSemantics(
+              child: SizedBox.square(
+                dimension: AppSize.leading,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: CircleBorder(
+                      side: BorderSide(color: c.lineStrong, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
       title: strategy.label,
       subtitle: !result.completed
           ? 'Con ese pago no terminas.'

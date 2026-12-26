@@ -25,6 +25,7 @@ class DebtInput {
     required this.annualRate,
     required this.minimum,
     this.rateAssumed = false,
+    this.minimumAssumed = false,
   });
 
   final String id;
@@ -41,6 +42,9 @@ class DebtInput {
 
   /// Pago mínimo mensual.
   final int minimum;
+
+  /// La tarjeta no trae su mínimo: [minimum] es un supuesto y hay que decirlo.
+  final bool minimumAssumed;
 }
 
 /// En qué mes queda en cero cada deuda.
