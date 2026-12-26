@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -54,6 +55,15 @@ class TransactionFilter {
     DateRange.all => true,
   };
 
+  /// `true` si [t] cumple todo lo que se eligió: las fechas, el tipo, las
+  /// cuentas y las categorías. Lo escrito en el buscador va aparte.
+  bool picks(Transaction t, DateTime now) =>
+      (kind == null || t.kind == kind) &&
+      covers(t.date, now) &&
+      // Un traslado también es de la cuenta a la que llegó.
+      (accountIds.isEmpty || accountIds.any(t.touches)) &&
+      (categoryIds.isEmpty || categoryIds.contains(t.categoryId));
+
   /// Cuántos filtros de la hoja hay puestos (no cuenta la búsqueda ni el tipo,
   /// que están a la vista).
   int get sheetCount =>
@@ -65,11 +75,11 @@ class TransactionFilter {
   bool get isDefault => !isPartial && range == DateRange.month;
 
   /// La lista es solo una parte del período: hay una búsqueda o un filtro.
-  bool get isPartial =>
-      query.isNotEmpty ||
-      kind != null ||
-      accountIds.isNotEmpty ||
-      categoryIds.isNotEmpty;
+  bool get isPartial => query.trim().isNotEmpty || narrows;
+
+  /// Hay un tipo, una cuenta o una categoría elegidos.
+  bool get narrows =>
+      kind != null || accountIds.isNotEmpty || categoryIds.isNotEmpty;
 
   /// El mismo filtro en otro mes. El actual se guarda como `null` para que siga
   /// siendo el actual cuando cambie.
@@ -115,9 +125,60 @@ String searchTextOf(Transaction t, String accountName) => normalizeForSearch(
   '${t.title} ${t.category.name} $accountName ${t.note ?? ''}',
 );
 
-/// Aplica la vista y los filtros. [accountName] da el nombre de la cuenta
-/// para que la búsqueda también la encuentre ("nequi"); [searchText] evita
-/// volver a prepararlo en cada letra.
+/// Lo que se escribió en el buscador, listo para comparar.
+///
+/// Encuentra las palabras en cualquier orden ("chapinero exito") y también el
+/// valor, escrito como sea: "85400", "85.400" o "$85.400,00". Es lo que se
+/// tiene a la mano cuando llega un mensaje del banco.
+@immutable
+class SearchQuery {
+  factory SearchQuery(String text) {
+    final plain = normalizeForSearch(text);
+    return SearchQuery._([
+      for (final w in plain.split(RegExp(r'\s+')))
+        // Un "$" suelto es el comienzo de un valor, no una palabra.
+        if (w.contains(RegExp('[a-z0-9]'))) (w, _amountOf(w)),
+    ], _amountOf(plain));
+  }
+
+  const SearchQuery._(this._words, this._whole);
+
+  /// Cada palabra y, si es un valor, sus cifras.
+  final List<(String, String?)> _words;
+
+  /// Lo escrito es solo un valor ("$ 85.400").
+  final String? _whole;
+
+  bool get isEmpty => _words.isEmpty;
+
+  static final RegExp _figure = RegExp(r'^\$?[\d.\s]+(?:,\d{0,2})?$');
+
+  /// Las cifras de un valor, sin el signo pesos ni los centavos. Los puntos se
+  /// quedan si los trae: con ellos ya se sabe que "85.400" no es el comienzo de
+  /// "854.000". `null` si no es un valor.
+  static String? _amountOf(String s) =>
+      _figure.hasMatch(s) && s.contains(RegExp(r'\d'))
+      ? s.split(',').first.replaceAll(RegExp(r'[$\s]'), '')
+      : null;
+
+  static bool _startsAs(int amount, String? typed) => switch (typed) {
+    null => false,
+    final t when t.contains('.') => Cop.format(
+      amount,
+    ).substring(1).startsWith(t),
+    final t => '$amount'.startsWith(t),
+  };
+
+  /// Si un movimiento con ese [text] (ver [searchTextOf]) y ese [amount] es lo
+  /// que se busca.
+  bool matches(String text, int amount) =>
+      _startsAs(amount, _whole) ||
+      _words.every((w) => text.contains(w.$1) || _startsAs(amount, w.$2));
+}
+
+/// Aplica la vista, los filtros y la búsqueda. [accountName] da el nombre de la
+/// cuenta para que la búsqueda también la encuentre ("nequi"); [searchText]
+/// evita volver a prepararlo en cada letra.
 List<Transaction> applyFilter(
   List<Transaction> all,
   TransactionFilter f, {
@@ -126,21 +187,13 @@ List<Transaction> applyFilter(
   required String Function(String accountId) accountName,
   String Function(Transaction t)? searchText,
 }) {
-  final q = normalizeForSearch(f.query);
+  final q = SearchQuery(f.query);
   return all.where((t) {
-    if (!t.ownership.visibleIn(scope)) return false;
-    if (f.kind != null && t.kind != f.kind) return false;
-    if (!f.covers(t.date, now)) return false;
-    if (f.accountIds.isNotEmpty && !f.accountIds.contains(t.accountId)) {
-      return false;
-    }
-    if (f.categoryIds.isNotEmpty && !f.categoryIds.contains(t.categoryId)) {
-      return false;
-    }
+    if (!t.ownership.visibleIn(scope) || !f.picks(t, now)) return false;
     if (q.isEmpty) return true;
     final text =
         searchText?.call(t) ?? searchTextOf(t, accountName(t.accountId));
-    return text.contains(q);
+    return q.matches(text, t.amount);
   }).toList();
 }
 

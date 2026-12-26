@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -17,6 +18,7 @@ Future<TransactionFilter?> showFilterSheet(
   required TransactionsSource source,
   required TransactionFilter filter,
   required List<Account> accounts,
+  bool showOwnership = false,
 }) {
   final draft = ValueNotifier(filter);
   return showAppSheet<TransactionFilter>(
@@ -28,6 +30,7 @@ Future<TransactionFilter?> showFilterSheet(
         filter: f,
         now: source.now,
         accounts: accounts,
+        showOwnership: showOwnership,
         onChanged: (next) => draft.value = next,
       ),
     ),
@@ -52,12 +55,16 @@ class _Options extends StatelessWidget {
     required this.filter,
     required this.now,
     required this.accounts,
+    required this.showOwnership,
     required this.onChanged,
   });
 
   final TransactionFilter filter;
   final DateTime now;
   final List<Account> accounts;
+
+  /// Marca las del negocio, cuando se ven junto a las personales.
+  final bool showOwnership;
   final ValueChanged<TransactionFilter> onChanged;
 
   @override
@@ -88,7 +95,15 @@ class _Options extends StatelessWidget {
             title: 'Cuentas',
             child: MultiChips<String>(
               selected: f.accountIds,
-              options: [for (final a in accounts) Choice(a.id, a.shortName)],
+              options: [
+                for (final a in accounts)
+                  Choice(
+                    a.id,
+                    showOwnership && a.ownership == Ownership.business
+                        ? '${a.shortName}, negocio'
+                        : a.shortName,
+                  ),
+              ],
               onChanged: (ids) => onChanged(f.copyWith(accountIds: ids)),
             ),
           ),

@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/money/money.dart';
-import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -15,9 +16,11 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
+import 'package:inti/features/add/domain/typed_amount.dart';
 import 'package:inti/features/add/presentation/widgets/add_fields.dart';
 import 'package:inti/features/add/presentation/widgets/day_field.dart';
 import 'package:inti/features/add/presentation/widgets/details_sheet.dart';
+import 'package:inti/features/add/presentation/widgets/whole_rows.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -47,7 +50,9 @@ class AddTransactionPage extends ConsumerStatefulWidget {
 class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
     with BusyAction {
   late TransactionKind _kind = widget.kind;
-  late String _digits = widget.prefill?.amount?.toString() ?? '';
+
+  /// El monto, en la moneda de la cuenta elegida.
+  late TypedAmount _amount = TypedAmount.pesos(widget.prefill?.amount);
   late Details _details = Details(
     title: widget.prefill?.title ?? '',
     note: widget.prefill?.note ?? '',
@@ -63,6 +68,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
   /// Día en que fue; `null` es hoy.
   DateTime? _day;
   bool _tried = false;
+  final RequestKey _request = RequestKey();
 
   @override
   void initState() {
@@ -72,11 +78,10 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
 
   bool get _expense => _kind == TransactionKind.expense;
   String get _noun => _expense ? 'gasto' : 'ingreso';
-  int get _amount => AmountInput.value(_digits);
 
   /// Hay algo que se perdería al cerrar.
   bool get _dirty =>
-      _digits.isNotEmpty ||
+      !_amount.isEmpty ||
       !_details.isEmpty ||
       _categoryId != null ||
       _accountId != widget.prefill?.accountId ||
@@ -100,14 +105,24 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
   }
 
   String? _overdraft(Account? a) {
-    if (!_expense || a == null || _amount == 0) return null;
-    if (a.isCard && _amount > a.availableCredit) {
+    final pesos = _amount.inPesos(a);
+    if (!_expense || a == null || pesos == 0) return null;
+    if (a.isCard && pesos > a.availableCredit) {
       return 'Es más que el cupo libre de tu tarjeta. Puedes guardarlo igual.';
     }
-    if (!a.isCard && _amount > a.balance) {
+    if (!a.isCard && pesos > a.balance) {
       return 'Es más de lo que hay en ${a.shortName}. Puedes guardarlo igual.';
     }
     return null;
+  }
+
+  /// En otra moneda, cuánto es en pesos: es como suma en los resúmenes.
+  String? _exchange(Account? a) {
+    if (a == null || !a.isForeign) return null;
+    final rate = 'a ${Cop.format(a.rate.round())} cada uno';
+    return _amount.isEmpty
+        ? 'En ${a.currency.label.toLowerCase()}, $rate.'
+        : 'Son ${Cop.format(_amount.inPesos(a))}, $rate.';
   }
 
   void _setKind(TransactionKind kind) => setState(() {
@@ -139,15 +154,15 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
         .where(seen.add)
         .take(6)
         .toList();
-    final result = await editDetails(
+    final written = await editDetails(
       context,
       details: _details,
       kind: _kind,
       recent: recent,
     );
-    if (result == null || !mounted) return;
+    if (written == _details || !mounted) return;
     setState(() {
-      _details = result;
+      _details = written;
       _suggest();
     });
   }
@@ -189,22 +204,38 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
       );
       return;
     }
-    if (_amount == 0 || account == null) return revealErrors(context);
+    final amount = _amount.inPesos(account);
+    if (amount == 0 || account == null) return revealErrors(context);
     // La pantalla se cierra; el aviso y "Deshacer" siguen en la de atrás.
     final lasting = lastingContext(context);
     final ledger = ref.read(ledgerProvider);
     final noun = _noun;
+    final categoryId = _categoryId ?? Categories.other.id;
+    final ownership = _ownership ?? account.ownership;
+    final title = _titleFor(account);
+    final note = _details.fullNote;
     late final Transaction saved;
     final ok = await runBusy(
       () async => saved = await ledger.record(
         kind: _kind,
-        amount: _amount,
+        amount: amount,
         accountId: account.id,
-        categoryId: _categoryId ?? Categories.other.id,
-        ownership: _ownership ?? account.ownership,
-        title: _titleFor(account),
-        note: _details.fullNote,
+        categoryId: categoryId,
+        ownership: ownership,
+        title: title,
+        note: note,
         date: _day,
+        // Si la respuesta se pierde, volver a tocar el botón no lo repite.
+        requestId: _request.of((
+          _kind,
+          amount,
+          account.id,
+          categoryId,
+          ownership,
+          title,
+          note,
+          _day,
+        )),
       ),
       failed: 'No pudimos guardar el $noun. Lo que escribiste sigue aquí.',
     );
@@ -222,7 +253,9 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider);
+    // Con el negocio oculto no se ofrecen sus cuentas: lo que se guardara ahí
+    // no saldría en ninguna pantalla.
+    final accounts = ref.watch(visibleAccountsProvider);
     return DiscardGuard(
       dirty: _dirty,
       busy: busy,
@@ -248,6 +281,8 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
   Widget _form(BuildContext context, AsyncValue<List<Account>> accounts) {
     final all = accounts.value ?? const <Account>[];
     final account = _account(all);
+    final currency = account?.currency ?? Currency.cop;
+    final digits = _amount.digitsIn(account);
     final large = isLargeText(context);
     final kindSwitch = Segmented<TransactionKind>(
       label: 'Qué vas a registrar',
@@ -260,7 +295,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
       selected: _kind,
       onSelected: _setKind,
     );
-    final scanned = widget.prefill != null;
+    final scanned = widget.prefill?.scanned ?? false;
     final detailsField = DetailsField(
       details: _details,
       expense: _expense,
@@ -270,75 +305,79 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
       title: 'Registrar $_noun',
       // Con texto grande no cabe en la barra y encabeza los datos.
       titleWidget: large ? null : SizedBox(width: 232, child: kindSwitch),
-      amount: Padding(
-        padding: const EdgeInsets.only(top: AppSpace.xs),
-        child: AmountDisplay(
-          label: _expense ? '¿Cuánto gastaste?' : '¿Cuánto recibiste?',
-          digits: _digits,
-          error: _tried && _amount == 0 ? 'Escribe cuánto fue.' : null,
-        ),
+      amount: AmountDisplay(
+        label: _expense ? '¿Cuánto gastaste?' : '¿Cuánto recibiste?',
+        digits: digits,
+        currency: currency,
+        note: _exchange(account),
+        error: _tried && _amount.inPesos(account) == 0
+            ? 'Escribe cuánto fue.'
+            : null,
       ),
-      belowAmount: account?.kind == AccountKind.cash
+      // Los billetes son pesos.
+      belowAmount: account?.kind == AccountKind.cash && currency.isHome
           ? BanknoteBar(
               onAdd: (v) {
-                final next = '${_amount + v}';
+                final next = '${AmountInput.value(digits) + v}';
                 if (next.length > AmountInput.maxDigits) return;
-                setState(() => _digits = next);
+                setState(() => _amount = TypedAmount.typed(next));
               },
             )
           : null,
       fields: [
-        if (large)
-          Padding(
-            padding: AppSpace.side.copyWith(bottom: AppSpace.sm),
-            child: kindSwitch,
-          ),
-        if (scanned)
-          const Padding(
-            padding: EdgeInsets.only(bottom: AppSpace.xs),
-            child: InlineNotice(
-              icon: AppIcons.scan,
-              title: 'Esto leímos de tu factura',
-              message: 'Mira que el valor y el comercio estén bien.',
+        WholeRows(
+          children: [
+            if (large)
+              Padding(
+                padding: AppSpace.side.copyWith(bottom: AppSpace.sm),
+                child: kindSwitch,
+              ),
+            if (scanned)
+              const Padding(
+                padding: EdgeInsets.only(bottom: AppSpace.xs),
+                child: InlineNotice(
+                  icon: AppIcons.scan,
+                  title: 'Esto leímos de tu factura',
+                  message: 'Mira que el valor y el comercio estén bien.',
+                ),
+              ),
+            // Lo leído de la factura va primero: es lo que hay que comprobar.
+            if (scanned) ...[detailsField, const RowDivider()],
+            PaidWithField(
+              accounts: accounts,
+              label: _expense ? 'Pagaste con' : 'Llegó a',
+              account: account,
+              missing: _tried && account == null,
+              warning: _overdraft(account),
+              onTap: () => _pickAccount(all, account),
             ),
-          ),
-        // Lo leído de la factura va primero: es lo que hay que comprobar.
-        if (scanned) ...[detailsField, const RowDivider()],
-        PaidWithField(
-          accounts: accounts,
-          label: _expense ? 'Pagaste con' : 'Llegó a',
-          account: account,
-          missing: _tried && account == null,
-          warning: _overdraft(account),
-          onTap: () => _pickAccount(all, account),
+            if (!scanned) ...[const RowDivider(), detailsField],
+            const SizedBox(height: AppSpace.xxs),
+            CategoryField(
+              quick: _expense ? _quickExpense : _quickIncome,
+              selected: _categoryId,
+              why: _why,
+              onSelected: _setCategory,
+              onMore: _moreCategories,
+            ),
+            DayField(
+              value: _day,
+              now: ref.watch(nowProvider),
+              onChanged: (d) => setState(() => _day = d),
+            ),
+            if (account != null)
+              OwnershipStrip(
+                value: _ownership ?? account.ownership,
+                onChanged: (o) => setState(() => _ownership = o),
+              ),
+            if (large) const SizedBox(height: AppSpace.md),
+          ],
         ),
-        if (!scanned) ...[const RowDivider(), detailsField],
-        const SizedBox(height: AppSpace.sm),
-        CategoryField(
-          quick: _expense ? _quickExpense : _quickIncome,
-          selected: _categoryId,
-          why: _why,
-          onSelected: _setCategory,
-          onMore: _moreCategories,
-        ),
-        const SizedBox(height: AppSpace.sm),
-        DayField(
-          value: _day,
-          now: ref.watch(nowProvider),
-          onChanged: (d) => setState(() => _day = d),
-        ),
-        if (account != null) ...[
-          const SizedBox(height: AppSpace.sm),
-          OwnershipField(
-            value: _ownership ?? account.ownership,
-            onChanged: (o) => setState(() => _ownership = o),
-          ),
-        ],
-        const SizedBox(height: AppSpace.lg),
       ],
       keypad: AmountKeypad(
-        digits: _digits,
-        onChanged: (d) => setState(() => _digits = d),
+        digits: digits,
+        currency: currency,
+        onChanged: (d) => setState(() => _amount = TypedAmount.typed(d)),
       ),
       action: AppButton(
         label: 'Registrar $_noun',

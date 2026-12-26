@@ -41,7 +41,17 @@ class TransactionsSearch extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: SearchField(hint: hint, value: value, onChanged: onChanged),
+            // Sin la ayuda flotante del botón de borrar: al desplazar la lista,
+            // Flutter lo dejaba al alcance del lector cuando ya no se ve. El
+            // lector dice igual cómo se llama.
+            child: TooltipVisibility(
+              visible: false,
+              child: SearchField(
+                hint: hint,
+                value: value,
+                onChanged: onChanged,
+              ),
+            ),
           ),
           ?trailing,
         ],

@@ -69,88 +69,80 @@ class _End extends StatelessWidget {
     final name = a?.shortName ?? end.unknown;
     final note = end.note;
     final onPick = end.onPick;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ExcludeSemantics(
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(
+          child: a == null
+              ? const LeadingIcon(AppIcons.wallet)
+              : AccountBadge(a),
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: linked ? AppSpace.lg : 0),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (a == null)
-                  const LeadingIcon(AppIcons.wallet)
-                else
-                  AccountBadge(a),
-                if (linked)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppSpace.xxs,
+                Semantics(
+                  container: true,
+                  label: Cop.spokenRow([
+                    '${end.label} ${a?.spokenName ?? name}',
+                    ?a?.spokenLine,
+                    ?note,
+                  ]),
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        end.label,
+                        style: AppTypography.small.copyWith(color: c.inkMuted),
                       ),
-                      child: SizedBox(
-                        width: 2,
-                        child: ColoredBox(color: c.lineStrong),
+                      TitleText(
+                        name,
+                        style: AppTypography.heading.copyWith(color: c.ink),
                       ),
+                      if (note != null)
+                        Text(
+                          note,
+                          style: AppTypography.body.copyWith(
+                            color: c.inkMuted,
+                            fontFeatures: AppTypography.tabular,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (onPick != null)
+                  Transform.translate(
+                    // El texto del botón se alinea con el nombre.
+                    offset: const Offset(-AppSpace.sm, 0),
+                    child: AppButton.text(
+                      label: a == null
+                          ? 'Elegir la cuenta'
+                          : 'No fue esa cuenta',
+                      onPressed: onPick,
                     ),
                   ),
               ],
             ),
           ),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: linked ? AppSpace.lg : 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    container: true,
-                    label: Cop.spokenRow([
-                      '${end.label} ${a?.spokenName ?? name}',
-                      ?a?.spokenLine,
-                      ?note,
-                    ]),
-                    excludeSemantics: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          end.label,
-                          style: AppTypography.small.copyWith(
-                            color: c.inkMuted,
-                          ),
-                        ),
-                        Text(
-                          name,
-                          style: AppTypography.heading.copyWith(color: c.ink),
-                        ),
-                        if (note != null)
-                          Text(
-                            note,
-                            style: AppTypography.body.copyWith(
-                              color: c.inkMuted,
-                              fontFeatures: AppTypography.tabular,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (onPick != null)
-                    Transform.translate(
-                      // El texto del botón se alinea con el nombre.
-                      offset: const Offset(-AppSpace.sm, 0),
-                      child: AppButton.text(
-                        label: a == null
-                            ? 'Elegir la cuenta'
-                            : 'No fue esa cuenta',
-                        onPressed: onPick,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
+    );
+    if (!linked) return row;
+    return Stack(
+      children: [
+        Positioned(
+          left: AppSize.leading / 2 - 1,
+          top: AppSize.leading + AppSpace.xxs,
+          bottom: AppSpace.xxs,
+          width: 2,
+          child: ColoredBox(color: c.lineStrong),
+        ),
+        row,
+      ],
     );
   }
 }

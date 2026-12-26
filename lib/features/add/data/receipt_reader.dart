@@ -44,7 +44,7 @@ class _SampleReceiptReader implements ReceiptReader {
   @override
   Future<AddPrefill?> read() async {
     await Future<void>.delayed(latency * 2);
-    return const AddPrefill(
+    return const AddPrefill.receipt(
       amount: 85400,
       title: 'Éxito Calle 80',
       categoryId: 'mercado',

@@ -23,12 +23,17 @@ abstract interface class TransactionsRepository {
   /// Borra un movimiento registrado a mano.
   Future<void> delete(String id);
 
+  /// Borra muchos en un solo envío (lo que trajo un extracto). Se borran todos
+  /// o ninguno.
+  Future<void> deleteAll(Set<String> ids);
+
   /// Agrega un movimiento nuevo (manual o de un traslado). Con un id que ya
   /// está, lo reemplaza: repetir el envío no lo duplica.
   Future<void> add(Transaction transaction);
 
-  /// Agrega muchos de una vez (un extracto). Entran todos o ninguno, así
-  /// reintentar no los repite. [onProgress] dice cuántos van.
+  /// Agrega muchos de una vez (un extracto). Entran todos o ninguno y, como en
+  /// [add], con un id que ya está lo reemplaza: reintentar no los repite.
+  /// [onProgress] dice cuántos van.
   Future<void> addAll(
     List<Transaction> transactions, {
     void Function(int done)? onProgress,
@@ -97,6 +102,18 @@ class MockTransactionsRepository implements TransactionsRepository {
   }
 
   @override
+  Future<void> deleteAll(Set<String> ids) async {
+    final targets = _items.where((t) => ids.contains(t.id));
+    if (targets.isEmpty) return;
+    if (targets.any((t) => !t.canDelete)) {
+      throw StateError('Los movimientos del banco no se pueden borrar.');
+    }
+    await Future<void>.delayed(latency ~/ 2);
+    _items = _items.where((t) => !ids.contains(t.id)).toList();
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  @override
   Future<void> add(Transaction transaction) async {
     await Future<void>.delayed(latency ~/ 2);
     _items = [
@@ -121,8 +138,12 @@ class MockTransactionsRepository implements TransactionsRepository {
     }
     // Un solo cambio al final: la app se recalcula una vez, no una por
     // renglón.
-    _items = [...transactions, ..._items]
-      ..sort((a, b) => b.date.compareTo(a.date));
+    final ids = {for (final t in transactions) t.id};
+    _items = [
+      ...transactions,
+      for (final t in _items)
+        if (!ids.contains(t.id)) t,
+    ]..sort((a, b) => b.date.compareTo(a.date));
     _changes.add(List.unmodifiable(_items));
   }
 

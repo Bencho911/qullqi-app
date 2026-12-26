@@ -134,6 +134,144 @@ void main() {
     });
   });
 
+  group('Reintentar sin duplicar', () {
+    Future<Transaction> send(_World w, String request, int amount) =>
+        w.ledger.record(
+          kind: TransactionKind.expense,
+          amount: amount,
+          accountId: 'nequi',
+          categoryId: Categories.other.id,
+          ownership: Ownership.personal,
+          title: 'Prueba',
+          requestId: request,
+        );
+
+    test('el mismo envío queda una vez y mueve la plata una vez', () async {
+      final w = _World();
+      final first = await send(w, 'a', 50000);
+      // La respuesta se perdió y la persona vuelve a tocar el botón.
+      final again = await send(w, 'a', 50000);
+      expect(again.id, first.id);
+      expect(await w.times(first.id), 1);
+      expect((await w.account('nequi')).balance, 800000);
+      // Otro gasto igual sí es otro gasto.
+      final other = await send(w, 'b', 50000);
+      expect(other.id, isNot(first.id));
+      expect((await w.account('nequi')).balance, 750000);
+    });
+
+    test('aunque el primero todavía vaya en camino', () async {
+      final w = _World();
+      final both = await Future.wait([
+        send(w, 'a', 50000),
+        send(w, 'a', 50000),
+      ]);
+      expect(both.first.id, both.last.id);
+      expect(await w.times(both.first.id), 1);
+      expect((await w.account('nequi')).balance, 800000);
+    });
+
+    test('si la primera vez no quedó, la segunda sí', () async {
+      final w = _World()..accounts.failures = 1;
+      await expectLater(send(w, 'a', 50000), throwsException);
+      final saved = await send(w, 'a', 50000);
+      expect(await w.times(saved.id), 1);
+      expect((await w.account('nequi')).balance, 800000);
+    });
+
+    test('un extracto enviado dos veces entra una', () async {
+      final w = _World();
+      final before = (await currentOf(w.transactions.watch())).length;
+      final lines = [
+        for (var i = 0; i < 3; i++)
+          Transaction(
+            id: 'x-1-$i',
+            title: 'Compra $i',
+            amount: 1000 + i,
+            kind: TransactionKind.expense,
+            accountId: 'nequi',
+            categoryId: Categories.other.id,
+            ownership: Ownership.personal,
+            date: DateTime(2026, 9, 3),
+            source: TransactionSource.imported,
+          ),
+      ];
+      await w.transactions.addAll(lines);
+      await w.transactions.addAll(lines);
+      expect(await currentOf(w.transactions.watch()), hasLength(before + 3));
+    });
+  });
+
+  group('Quitar muchos de una vez', () {
+    Transaction imported(String id, {String title = 'Compra'}) => Transaction(
+      id: id,
+      title: title,
+      amount: 30000,
+      kind: TransactionKind.expense,
+      accountId: 'nequi',
+      categoryId: Categories.other.id,
+      ownership: Ownership.personal,
+      date: DateTime(2026, 9, 3),
+      source: TransactionSource.imported,
+    );
+
+    test('salen todos en un solo cambio y nadie más se mueve', () async {
+      final w = _World();
+      final before = await w.money();
+      final all = [for (var i = 0; i < 120; i++) imported('x$i')];
+      await w.transactions.addAll(all);
+      var emitted = 0;
+      final sub = w.transactions.watch().listen((_) => emitted++);
+      await Future<void>.delayed(_latency * 3);
+      emitted = 0;
+      await w.ledger.removeAll(all.map((t) => t.id));
+      await Future<void>.delayed(_latency * 3);
+      expect(emitted, 1);
+      expect(
+        (await currentOf(w.transactions.watch()))
+            .where((t) => t.source == TransactionSource.imported),
+        isEmpty,
+      );
+      // Un extracto nunca movió los saldos, y quitarlo tampoco.
+      expect(await w.money(), before);
+      // Pedirlo otra vez no hace nada.
+      await w.ledger.removeAll(all.map((t) => t.id));
+      expect(await w.money(), before);
+      await sub.cancel();
+    });
+
+    test('lo que después se marcó como traslado devuelve su saldo', () async {
+      final w = _World();
+      final cash = await w.accounts.addManual(
+        name: 'Efectivo',
+        kind: AccountKind.cash,
+        balance: 20000,
+        ownership: Ownership.personal,
+      );
+      final a = imported('a');
+      await w.transactions.addAll([a, imported('b')]);
+      await w.ledger.change(
+        a,
+        resolveTransfer(a, isTransfer: true, other: cash),
+      );
+      expect((await w.account(cash.id)).balance, 50000);
+      // Con los ids basta: se quitan como están ahora, no como llegaron.
+      w.accounts.failures = 1;
+      await expectLater(w.ledger.removeAll(['a', 'b']), throwsException);
+      expect((await w.times('a'), await w.times('b')), (1, 1));
+      expect((await w.account(cash.id)).balance, 50000);
+      await w.ledger.removeAll(['a', 'b']);
+      expect((await w.times('a'), await w.times('b')), (0, 0));
+      expect((await w.account(cash.id)).balance, 20000);
+    });
+
+    test('lo que trajo el banco no se quita', () async {
+      final w = _World();
+      await expectLater(w.ledger.removeAll(['t1']), throwsStateError);
+      expect(await w.times('t1'), 1);
+    });
+  });
+
   group('Si algo falla no queda nada a medias', () {
     test('al anotar', () async {
       final w = _World()..accounts.failures = 1;

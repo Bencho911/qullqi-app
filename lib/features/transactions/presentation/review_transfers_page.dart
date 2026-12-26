@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
@@ -13,6 +13,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -65,7 +66,8 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
     _choice = isTransfer;
     final pause = AppMotion.of(context, AppMotion.standard);
     final last = (ref.read(transfersToReviewProvider).value?.length ?? 0) <= 1;
-    final accounts = ref.read(accountsProvider).value ?? const <Account>[];
+    final accounts =
+        ref.read(visibleAccountsProvider).value ?? const <Account>[];
     final after = resolveTransfer(
       t,
       isTransfer: isTransfer,
@@ -99,8 +101,11 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider);
+    // Las mismas que se guardan al responder: con el negocio oculto, ninguna de
+    // las suyas.
+    final accounts = ref.watch(visibleAccountsProvider);
     final review = ref.watch(transfersToReviewProvider);
+    void retry() => retryAll(ref, [transactionsProvider, accountsProvider]);
     final both = combineAsync([accounts, review], () => review.requireValue);
     // El siguiente aparece con un fundido: con la misma pregunta en el mismo
     // sitio, sin eso no se nota que es otro.
@@ -124,15 +129,15 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
           done: _done,
           onUndo: _done.isEmpty || busy ? null : () => unawaited(_undo()),
         ),
-        _ => AppPage(
+        _ => AppPage.sky(
           title: 'Traslados por revisar',
+          header: both.hasError ? const SizedBox.shrink() : const SkySkeleton(),
           children: [
             AsyncView(
               value: both,
               what: 'tus traslados',
-              onRetry: () =>
-                  retryAll(ref, [transactionsProvider, accountsProvider]),
-              loading: const SkeletonRows(count: 2),
+              onRetry: retry,
+              loading: _QuestionLoading(onRetry: retry),
               builder: (_) => const SizedBox.shrink(),
             ),
           ],
@@ -202,6 +207,7 @@ class _Question extends ConsumerWidget {
         onAnswer: onAnswer,
       ),
       children: [
+        FreshnessNotice(accountSources),
         TransferQuestion(
           transaction: t,
           accounts: accounts,
@@ -211,6 +217,32 @@ class _Question extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// La pregunta y las dos cuentas, mientras cargan.
+class _QuestionLoading extends StatelessWidget {
+  const _QuestionLoading({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: AppSpace.side.copyWith(top: AppSpace.lg, bottom: AppSpace.md),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: AppSpace.sm,
+          children: [
+            Skeleton(width: 280, height: 24),
+            Skeleton(width: 140, height: 24),
+          ],
+        ),
+      ),
+      SkeletonRows(count: 2, onRetry: onRetry),
+    ],
+  );
 }
 
 /// Cierre corto: qué quedó, y la salida.
@@ -229,7 +261,7 @@ class _Closing extends StatelessWidget {
       title: 'Traslados por revisar',
       header: const SizedBox.shrink(),
       footer: ActionBar(
-        primary: AppButton(label: 'Listo', onPressed: () => context.pop()),
+        primary: AppButton(label: 'Listo', onPressed: context.leave),
         secondary: done.isEmpty
             ? null
             : AppButton.text(
@@ -239,26 +271,25 @@ class _Closing extends StatelessWidget {
               ),
       ),
       children: [
-        Semantics(
-          liveRegion: true,
-          child: done.isEmpty
-              ? const StateView(
-                  mood: StateMood.nothing,
-                  title: 'No hay traslados por revisar',
-                  message:
-                      'Cuando veamos plata que pasa entre tus cuentas, te '
-                      'preguntamos aquí para que no cuente como gasto.',
-                )
-              : StateView(
-                  mood: StateMood.success,
-                  title: 'Todo en orden',
-                  message: moved > 0
-                      ? 'Los ${Cop.format(moved)} que pasaste entre tus '
-                            'cuentas no cuentan como gasto.'
-                      : 'Siguen contando. Cámbiales la categoría cuando '
-                            'quieras.',
-                ),
-        ),
+        // En los dos casos es una buena noticia: no queda nada pendiente.
+        if (done.isEmpty)
+          const StateView(
+            mood: StateMood.success,
+            title: 'No hay traslados por revisar',
+            message:
+                'Cuando veamos plata que pasa entre tus cuentas, te '
+                'preguntamos aquí para que no cuente como gasto.',
+          )
+        else
+          StateView(
+            mood: StateMood.success,
+            title: 'Todo en orden',
+            message: moved > 0
+                ? 'Los ${Cop.format(moved)} que pasaste entre tus cuentas no '
+                      'cuentan como gasto.'
+                : 'Siguen contando. Cámbiales la categoría cuando quieras.',
+          ),
+        FreshnessNotice(accountSources),
       ],
     );
   }

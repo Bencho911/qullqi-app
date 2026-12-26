@@ -1,19 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
+import 'package:inti/features/add/domain/typed_amount.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
+import '../../helpers/screens.dart';
+import '../../helpers/screens/app_screen.dart' show accountsAre;
 
 class FakeReader implements ReceiptReader {
   FakeReader(this.answers);
@@ -44,7 +51,87 @@ class SlowTransactions extends MockTransactionsRepository {
   }
 }
 
+/// Guarda, pero la respuesta de la primera vez se pierde.
+class LostReplyTransactions extends MockTransactionsRepository {
+  LostReplyTransactions() : super(now: () => testNow, latency: Duration.zero);
+
+  bool lost = true;
+
+  @override
+  Future<void> add(Transaction transaction) async {
+    await super.add(transaction);
+    if (!lost) return;
+    lost = false;
+    // Nunca contesta.
+    await Completer<void>().future;
+  }
+}
+
+/// Agrega una cuenta que se lleva a mano y espera a que se vea.
+Future<Account> addAccount(
+  WidgetTester tester,
+  ProviderContainer container, {
+  required String name,
+  required int balance,
+  AccountKind kind = AccountKind.savings,
+  Currency currency = Currency.cop,
+}) async {
+  final adding = container
+      .read(accountsRepositoryProvider)
+      .addManual(
+        name: name,
+        kind: kind,
+        balance: balance,
+        ownership: Ownership.personal,
+        currency: currency,
+      );
+  await tester.pumpAndSettle();
+  return await adding;
+}
+
 void main() {
+  group('El monto que se escribe', () {
+    Account account(Currency c) => Account(
+      id: c.name,
+      institution: c.label,
+      kind: AccountKind.savings,
+      last4: '',
+      ownership: Ownership.personal,
+      balance: 1230000,
+      status: ConnectionStatus.manual,
+      lastSync: testNow,
+      currency: c,
+      rate: ExchangeRates.of(c),
+    );
+    final cop = account(Currency.cop);
+    final usd = account(Currency.usd);
+
+    test('en dólares son dólares, con sus centavos', () {
+      const typed = TypedAmount.typed('20,5');
+      expect(typed.digitsIn(usd), '20,5');
+      expect(typed.inPesos(usd), 84050);
+      // Es el mismo número en otra cuenta, sin centavos.
+      expect(typed.digitsIn(cop), '20');
+      expect(typed.inPesos(cop), 20);
+    });
+
+    test('lo que se sabía en pesos no se lee como dólares', () {
+      const read = TypedAmount.pesos(85400);
+      expect((read.digitsIn(cop), read.inPesos(cop)), ('85400', 85400));
+      expect((read.digitsIn(usd), read.inPesos(usd)), ('20,83', 85400));
+      expect(read.digitsIn(null), '85400');
+    });
+
+    test('sin nada escrito no vale nada', () {
+      for (final a in [
+        const TypedAmount.pesos(null),
+        const TypedAmount.typed(''),
+      ]) {
+        expect((a.isEmpty, a.digitsIn(usd), a.inPesos(usd)), (true, '', 0));
+      }
+    });
+  });
+
   group('Registrar', () {
     testWidgets('con monto y cuenta basta, y baja el disponible', (
       tester,
@@ -160,6 +247,30 @@ void main() {
       expect(find.text('¿Descartar este gasto?'), findsOneWidget);
     });
 
+    testWidgets('si se pierde la respuesta, volver a tocar no lo repite', (
+      tester,
+    ) async {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        overrides: [
+          transactionsRepositoryProvider.overrideWithValue(
+            LostReplyTransactions(),
+          ),
+        ],
+      );
+      await typeAmount(tester, '50000');
+      await tester.tap(find.text('Registrar gasto'));
+      await tester.pump(busyLimit + const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      expect(manualOf(container), hasLength(1));
+      await tester.tap(find.text('Registrar gasto'));
+      await tester.pump(busyLimit + const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(manualOf(container), hasLength(1));
+    });
+
     testWidgets('un gasto mayor que el saldo avisa sin impedir', (
       tester,
     ) async {
@@ -200,6 +311,7 @@ void main() {
       await tapText(tester, 'Comercio y nota');
       await writeIn(tester, 'Comercio o persona', 'Netflix');
       await tapText(tester, 'Usar estos datos');
+      expect(find.text('Netflix'), findsOneWidget);
       expect(
         find.text('La misma de la última vez. Puedes cambiarla.'),
         findsOneWidget,
@@ -215,6 +327,69 @@ void main() {
       await tapText(tester, 'Éxito Chapinero');
       expect(find.text('Éxito Chapinero'), findsOneWidget);
       expect(find.text('¿Dónde fue?'), findsNothing);
+    });
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('como sea que se cierre la hoja, lo escrito queda '
+          '(${platform.name})', (tester) async {
+        final ways = <String, Future<void> Function()>{
+          'arrastrando': () async {
+            await tester.fling(
+              find.text('¿Dónde fue?'),
+              const Offset(0, 600),
+              3000,
+            );
+            await tester.pumpAndSettle();
+          },
+          'tocando fuera': () async {
+            await tester.tapAt(const Offset(195, 20));
+            await tester.pumpAndSettle();
+          },
+          'con la X': () => closeSheet(tester),
+          'con el atrás del teléfono': () async {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+          },
+        };
+        for (final MapEntry(key: way, value: close) in ways.entries) {
+          await openScreen(
+            tester,
+            const AppScreen('gasto', Routes.addExpense),
+            platform: platform,
+          );
+          try {
+            await tapText(tester, 'Comercio y nota');
+            await writeIn(tester, 'Comercio o persona', 'Panadería La Espiga');
+            await writeIn(tester, 'Nota (si quieres)', 'Onces');
+            await close();
+            expect(find.text('¿Dónde fue?'), findsNothing, reason: way);
+            expect(
+              find.text('Panadería La Espiga'),
+              findsOneWidget,
+              reason: way,
+            );
+            expect(find.text('Onces'), findsOneWidget, reason: way);
+            // Y no preguntó nada.
+            expect(
+              find.textContaining('¿Descartar'),
+              findsNothing,
+              reason: way,
+            );
+          } finally {
+            resetPlatform();
+          }
+        }
+      });
+    }
+
+    testWidgets('abrir la hoja y cerrarla no cuenta como algo escrito', (
+      tester,
+    ) async {
+      await openAt(tester, Routes.addExpense);
+      await tapText(tester, 'Comercio y nota');
+      await closeSheet(tester);
+      await closeTask(tester);
+      expect(find.text('¿Descartar este gasto?'), findsNothing);
     });
 
     testWidgets('la categoría elegida a mano no la cambia el comercio', (
@@ -262,6 +437,147 @@ void main() {
       await tapText(tester, 'Registrar gasto');
       final saved = manualOf(container).single;
       expect((saved.amount, saved.title), (55000, 'Gasto en efectivo'));
+    });
+
+    testWidgets('en una cuenta en dólares se escribe en dólares, y resta '
+        'dólares', (tester) async {
+      final container = await openAt(tester, Routes.home);
+      final wise = await addAccount(
+        tester,
+        container,
+        name: 'Wise',
+        balance: ExchangeRates.toCop(300, Currency.usd),
+        currency: Currency.usd,
+      );
+      await push(
+        tester,
+        container,
+        Routes.addExpense,
+        extra: AddPrefill(accountId: wise.id),
+      );
+      expect(find.text(r'En dólares, a $4.100 cada uno.'), findsOneWidget);
+      expect(find.text('Tienes USD 300'), findsOneWidget);
+      // Con centavos en vez de "000".
+      expect(find.text('000'), findsNothing);
+      for (final k in ['2', '0', 'Coma', '5']) {
+        await tester.tap(find.bySemanticsLabel(k).last);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('USD 20,5'), findsOneWidget);
+      expect(find.text(r'Son $84.050, a $4.100 cada uno.'), findsOneWidget);
+      await tapText(tester, 'Registrar gasto');
+      expect(find.text('Registramos el gasto en Wise'), findsOneWidget);
+      expect(manualOf(container).single.amount, 84050);
+      // USD 300 − USD 20,50.
+      expect(accountOf(container, wise.id).balance, 1145950);
+      await push(
+        tester,
+        container,
+        Routes.addExpense,
+        extra: AddPrefill(accountId: wise.id),
+      );
+      expect(find.text('Tienes USD 279,50'), findsOneWidget);
+    });
+
+    testWidgets('al pasar de dólares a pesos no se inventa plata', (
+      tester,
+    ) async {
+      final container = await openAt(tester, Routes.home);
+      final wise = await addAccount(
+        tester,
+        container,
+        name: 'Wise',
+        balance: 1230000,
+        currency: Currency.usd,
+      );
+      await push(
+        tester,
+        container,
+        Routes.addExpense,
+        extra: AddPrefill(accountId: wise.id),
+      );
+      await typeAmount(tester, '20');
+      await tapText(tester, 'Pagaste con');
+      await tapText(tester, 'Nequi');
+      expect(find.text(r'$20'), findsOneWidget);
+      expect(find.textContaining('cada uno'), findsNothing);
+      await tapText(tester, 'Registrar gasto');
+      expect(manualOf(container).single.amount, 20);
+    });
+
+    testWidgets('los billetes son pesos: en dólares no salen', (tester) async {
+      final container = await openAt(tester, Routes.home);
+      final cash = await addAccount(
+        tester,
+        container,
+        name: 'Dólares de viaje',
+        kind: AccountKind.cash,
+        balance: 410000,
+        currency: Currency.usd,
+      );
+      await push(
+        tester,
+        container,
+        Routes.addExpense,
+        extra: AddPrefill(accountId: cash.id),
+      );
+      expect(find.byType(BanknoteBar), findsNothing);
+    });
+
+    testWidgets('con el negocio oculto no se ofrecen sus cuentas', (
+      tester,
+    ) async {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        prefs: {
+          'session_user': jsonEncode({
+            ...testUser.toJson(),
+            'hasBusiness': false,
+          }),
+        },
+      );
+      await tapText(tester, 'Pagaste con');
+      expect(find.text('Nequi'), findsOneWidget);
+      expect(find.text('Davivienda'), findsNothing);
+      expect(find.text('Daviplata'), findsNothing);
+      await tapText(tester, 'Nequi');
+      // Ni llega puesta desde otra pantalla.
+      await closeTask(tester);
+      await tapText(tester, 'Descartar gasto');
+      await push(
+        tester,
+        container,
+        Routes.addExpense,
+        extra: const AddPrefill(accountId: 'davivienda'),
+      );
+      expect(find.text('Davivienda'), findsNothing);
+    });
+
+    testWidgets('venir con la cuenta puesta no es haber leído una factura', (
+      tester,
+    ) async {
+      final container = await openAt(tester, Routes.home);
+      final cash = await addAccount(
+        tester,
+        container,
+        name: 'Efectivo',
+        kind: AccountKind.cash,
+        balance: 200000,
+      );
+      for (final route in [
+        Routes.account(cash.id),
+        Routes.accountTransactions(cash.id),
+      ]) {
+        await push(tester, container, route);
+        await tapText(tester, 'Registrar gasto');
+        expect(find.text('¿Cuánto gastaste?'), findsOneWidget, reason: route);
+        expect(find.text('Esto leímos de tu factura'), findsNothing);
+        expect(find.text('Efectivo'), findsOneWidget);
+        await closeTask(tester);
+        await goBack(tester);
+      }
     });
 
     testWidgets('sin cuentas, crea el efectivo en un toque y sigue', (
@@ -364,6 +680,100 @@ void main() {
       );
       await tapText(tester, 'Abrir la cámara');
       expect(find.text('Abrir la cámara'), findsOneWidget);
+    });
+  });
+
+  /// Un control a medias sobre el teclado parece dañado, y la pregunta que no
+  /// se ve no se responde.
+  group('Al abrir, nada queda cortado sobre el teclado', () {
+    for (final (size, platform) in [
+      (const Size(360, 800), TargetPlatform.android),
+      (const Size(390, 844), TargetPlatform.android),
+      (const Size(390, 844), TargetPlatform.iOS),
+      (const Size(393, 852), TargetPlatform.iOS),
+      (const Size(375, 812), TargetPlatform.iOS),
+      (const Size(412, 915), TargetPlatform.android),
+      (const Size(375, 667), TargetPlatform.iOS),
+      (const Size(320, 640), TargetPlatform.android),
+    ]) {
+      final name = '${size.width.round()} × ${size.height.round()}';
+      testWidgets('$name en ${platform.name}', (tester) async {
+        final common = size.width >= 360 && size.height >= 800;
+        for (final cash in [false, true]) {
+          await openScreen(
+            tester,
+            AppScreen(
+              'gasto',
+              Routes.addExpense,
+              overrides: [
+                if (cash)
+                  accountsAre(
+                    () => Stream.value([
+                      Account(
+                        id: 'efectivo',
+                        institution: 'Efectivo',
+                        kind: AccountKind.cash,
+                        last4: '',
+                        ownership: Ownership.personal,
+                        balance: 200000,
+                        status: ConnectionStatus.manual,
+                        lastSync: testNow,
+                      ),
+                    ]),
+                  ),
+              ],
+            ),
+            size: size,
+            platform: platform,
+          );
+          try {
+            final keypad = tester.getTopLeft(find.byType(NumberPad)).dy;
+            for (final f in [find.byType(AppChip), find.byType(PickField)]) {
+              for (final e in f.evaluate()) {
+                final r = tester.getRect(find.byWidget(e.widget));
+                // Entero, o lo bastante para leerlo: de los 48 de un chip, 4
+                // son aire.
+                expect(
+                  r.top >= keypad || r.bottom <= keypad || keypad - r.top >= 44,
+                  isTrue,
+                  reason:
+                      '${e.widget} va de ${r.top} a ${r.bottom} y el '
+                      'teclado empieza en $keypad (efectivo: $cash)',
+                );
+              }
+            }
+            // En los teléfonos de siempre se ve hasta la última pregunta.
+            if (common && !cash) {
+              expect(
+                tester.getRect(find.text('Negocio')).bottom,
+                lessThan(keypad),
+              );
+            }
+          } finally {
+            resetPlatform();
+          }
+        }
+      });
+    }
+
+    testWidgets('lo que bajó se ve al deslizar, y se puede tocar', (
+      tester,
+    ) async {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        size: const Size(320, 640),
+      );
+      await typeAmount(tester, '9000');
+      await tapText(tester, 'Negocio');
+      await tapText(tester, 'Ayer');
+      await tapText(tester, 'Transporte');
+      await tapText(tester, 'Registrar gasto');
+      final saved = manualOf(container).single;
+      expect(
+        (saved.ownership, saved.categoryId, saved.date),
+        (Ownership.business, 'transporte', DateTime(2026, 10, 23)),
+      );
     });
   });
 

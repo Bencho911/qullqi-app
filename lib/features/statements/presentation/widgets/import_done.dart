@@ -8,8 +8,8 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
-import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/statements/presentation/line_selection.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 
 /// Qué pasó con cada renglón del extracto.
@@ -22,8 +22,7 @@ class ImportSummary {
     required this.toReview,
   });
 
-  factory ImportSummary.of(LineSelection lines) {
-    final chosen = lines.chosen;
+  factory ImportSummary.of(LineSelection lines, List<Transaction> added) {
     var alreadyThere = 0;
     var leftOut = 0;
     for (final (i, c) in lines.candidates.indexed) {
@@ -31,10 +30,10 @@ class ImportSummary {
       c.duplicate ? alreadyThere++ : leftOut++;
     }
     return ImportSummary(
-      imported: chosen.length,
+      imported: added.length,
       alreadyThere: alreadyThere,
       leftOut: leftOut,
-      toReview: chosen.where(looksLikeTransfer).length,
+      toReview: added.where((t) => t.needsReview).length,
     );
   }
 
@@ -46,22 +45,38 @@ class ImportSummary {
   /// Los quitó la persona.
   final int leftOut;
 
-  /// Parecen traslados entre sus cuentas.
+  /// Parecen traslados entre sus cuentas: no cuentan hasta que responda.
   final int toReview;
+
+  /// Qué parte de lo que llegó suma ya en las cifras.
+  String get counting => toReview == 0
+      ? 'Ya cuentan en tus resúmenes.'
+      : toReview == imported
+      ? 'No cuentan en tus resúmenes hasta que los revises.'
+      : toReview == 1
+      ? 'Ya cuentan en tus resúmenes, menos uno por revisar.'
+      : 'Ya cuentan en tus resúmenes, menos los $toReview por revisar.';
 }
 
-/// Cuántos entraron, cuántos no y por qué, y qué sigue.
+/// Cuántos trajimos, cuántos no y por qué, y qué sigue. Si algo quedó mal, se
+/// deshace todo de una vez.
 class ImportDone extends StatelessWidget {
   const ImportDone({
     required this.account,
     required this.summary,
+    required this.undoing,
     required this.onSee,
+    required this.onUndo,
     super.key,
   });
 
   final Account account;
   final ImportSummary summary;
+
+  /// Se están quitando los que se trajeron.
+  final bool undoing;
   final VoidCallback onSee;
+  final VoidCallback onUndo;
 
   @override
   Widget build(BuildContext context) {
@@ -72,25 +87,23 @@ class ImportDone extends StatelessWidget {
       modal: true,
       header: const SizedBox.shrink(),
       footer: ActionBar(
-        primary: AppButton(label: 'Ver movimientos', onPressed: onSee),
+        primary: AppButton(
+          label: 'Ver movimientos',
+          onPressed: undoing ? null : onSee,
+        ),
         secondary: AppButton.text(
           label: 'Listo',
           expand: true,
-          onPressed: () => context.pop(),
+          onPressed: undoing ? null : () => context.finish(),
         ),
       ),
       children: [
-        Semantics(
-          liveRegion: true,
-          child: StateView(
-            mood: StateMood.success,
-            title:
-                '${s.imported == 1 ? 'Entró' : 'Entraron'} '
-                '${movementsLabel(s.imported)}',
-            message:
-                'Quedaron en ${account.shortName}, cada uno con su categoría. '
-                'Ya cuentan en tus resúmenes.',
-          ),
+        StateView(
+          mood: StateMood.success,
+          title: 'Trajimos ${movementsLabel(s.imported)}',
+          message:
+              'Quedaron en ${account.shortName}, cada uno con su categoría. '
+              '${s.counting}',
         ),
         const SizedBox(height: AppSpace.md),
         if (s.alreadyThere + s.leftOut > 0)
@@ -114,9 +127,22 @@ class ImportDone extends StatelessWidget {
                   ? 'Uno parece un traslado'
                   : '${s.toReview} parecen traslados',
               subtitle: 'Dinos si esa plata pasó entre tus cuentas',
-              onTap: () => context.push(Routes.reviewTransfers),
+              onTap: undoing
+                  ? null
+                  : () => context.push(Routes.reviewTransfers),
             ),
           ),
+        const SizedBox(height: AppSpace.sm),
+        Center(
+          child: Semantics(
+            liveRegion: undoing,
+            child: AppButton.text(
+              label: undoing ? 'Quitándolos…' : 'Deshacer la importación',
+              icon: AppIcons.undo,
+              onPressed: undoing ? null : onUndo,
+            ),
+          ),
+        ),
       ],
     );
   }

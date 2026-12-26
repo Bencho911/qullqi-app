@@ -61,7 +61,7 @@ void main() {
       final flow = PeriodFlow.of(all, const TransactionFilter(), now);
       expect(flow.bars, hasLength(31));
       expect(flow.today, 23);
-      expect(flow.bars[23].spent, 85400);
+      expect(flow.bars[23].amount, 85400);
       expect(flow.highest, 299500);
       expect(flow.title, 'Gastaste en octubre');
       expect(flow.caption, r'Hasta hoy entraron $5.571.000.');
@@ -120,7 +120,134 @@ void main() {
 
     test('la cifra no cambia al buscar', () {
       const searching = TransactionFilter(query: 'rappi');
-      expect(PeriodFlow.of(all, searching, now).totals.expense, 511900);
+      expect(PeriodFlow.of(all, searching, now).value, 511900);
+    });
+  });
+
+  group('La cifra es de lo que se pidió ver', () {
+    String nameOf(String id) => switch (id) {
+      'nequi' => 'Nequi',
+      'davivienda' => 'Davivienda',
+      'visa' => 'Tarjeta Visa',
+      _ => id,
+    };
+    PeriodFlow of(TransactionFilter f) =>
+        PeriodFlow.of(all, f, now, accountName: nameOf);
+
+    test('una categoría', () {
+      final flow = of(const TransactionFilter(categoryIds: {'mercado'}));
+      expect(flow.title, 'Gastaste en Mercado en octubre');
+      expect(flow.value, 85400);
+      expect(flow.caption, 'Hasta hoy, en un gasto.');
+      // La gráfica es de lo mismo: solo hay gasto hoy.
+      expect(flow.bars.where((b) => b.amount > 0).single.amount, 85400);
+      expect(
+        flow.spoken,
+        'Gastaste un solo día. El más alto fue el 24 de octubre, con 85.400 '
+        'pesos.',
+      );
+    });
+
+    test('una cuenta: también dice lo que entró', () {
+      final flow = of(const TransactionFilter(accountIds: {'nequi'}));
+      expect(flow.title, 'Gastaste con Nequi en octubre');
+      expect(flow.value, 85400 + 32000 + 32000);
+      expect(flow.caption, r'Hasta hoy entraron $150.000.');
+      expect(flow.place, 'Nequi');
+    });
+
+    test('todo junto, con cualquier fecha', () {
+      final flow = of(
+        const TransactionFilter(
+          range: DateRange.all,
+          accountIds: {'nequi'},
+          categoryIds: {'mercado'},
+        ),
+      );
+      expect(flow.title, 'Gastaste en Mercado con Nequi desde julio');
+      expect(flow.value, 85400 + 35000 * 3);
+      expect(flow.bars, hasLength(4));
+      expect(
+        of(const TransactionFilter(range: DateRange.last30)).title,
+        'Gastaste en los últimos 30 días',
+      );
+    });
+
+    test('los ingresos son lo que entró, y los traslados, lo que pasaste', () {
+      final income = of(
+        const TransactionFilter(
+          kind: TransactionKind.income,
+          accountIds: {'nequi'},
+        ),
+      );
+      expect(income.title, 'Entraron a Nequi en octubre');
+      expect((income.value, income.count), (150000, 1));
+      expect(income.caption, 'Hasta hoy, en un ingreso.');
+      final moved = of(const TransactionFilter(kind: TransactionKind.transfer));
+      expect(moved.title, 'Pasaste entre tus cuentas en octubre');
+      expect((moved.value, moved.count), (420000, 2));
+      expect(moved.caption, 'Hasta hoy, en 2 traslados.');
+      expect(
+        of(
+          const TransactionFilter(
+            kind: TransactionKind.transfer,
+            accountIds: {'nequi'},
+          ),
+        ).title,
+        'Pasaste entre Nequi y tus otras cuentas en octubre',
+      );
+    });
+
+    test('en una categoría donde solo entra plata, dice cuánta entró', () {
+      final flow = of(const TransactionFilter(categoryIds: {'honorarios'}));
+      expect(flow.title, 'Entraron por Honorarios en octubre');
+      expect(flow.value, 5421000);
+    });
+
+    test('con muchos, los nombres no caben en el título', () {
+      expect(
+        of(const TransactionFilter(categoryIds: {'mercado', 'salud'})).title,
+        'Gastaste en Mercado y Salud en octubre',
+      );
+      expect(
+        of(
+          const TransactionFilter(
+            categoryIds: {'mercado', 'salud', 'hogar'},
+            accountIds: {'nequi', 'visa'},
+          ),
+        ).title,
+        'Gastaste en 3 categorías con Nequi y Tarjeta Visa en octubre',
+      );
+      // "Cafés y salidas y Salud" se enreda.
+      expect(
+        of(const TransactionFilter(categoryIds: {'salidas', 'salud'})).title,
+        'Gastaste en 2 categorías en octubre',
+      );
+    });
+
+    test('lo que está por revisar no suma, y se dice cuántos son', () {
+      final list = [
+        tx('Pago tarjeta', 900000, now, review: true),
+        tx('Traslado a Nequi', 250000, now, review: true),
+        tx('Restaurante', 80000, now),
+      ];
+      final flow = PeriodFlow.of(list, const TransactionFilter(), now);
+      expect(flow.value, 80000);
+      expect(
+        flow.caption,
+        'Hasta hoy no ha entrado plata. Sin contar 2 por revisar.',
+      );
+      // Los que ya vienen como traslado nunca sumaron: no se mencionan.
+      expect(
+        PeriodFlow.of(all, const TransactionFilter(), now).caption,
+        isNot(contains('por revisar')),
+      );
+    });
+
+    test('sin nada que contar no inventa', () {
+      final flow = of(const TransactionFilter(categoryIds: {'hogar'}));
+      expect((flow.value, flow.caption), (0, 'Hasta hoy no hay nada.'));
+      expect(flow.spoken, 'Sin gastos en octubre.');
     });
   });
 

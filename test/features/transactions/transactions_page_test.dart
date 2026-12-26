@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,8 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
@@ -15,6 +18,7 @@ import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/transactions_search.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -91,6 +95,23 @@ class FakeTransactions extends MockTransactionsRepository {
     }
     return items == null ? super.watch() : Stream.value(items!);
   }
+}
+
+/// Movimientos que ya cargaron y cuya siguiente actualización falla.
+class LiveTransactions {
+  late StreamController<List<Transaction>> _out;
+
+  late final Override override = transactionsProvider.overrideWith((ref) {
+    final out = _out = StreamController<List<Transaction>>();
+    final sub = ref
+        .watch(transactionsRepositoryProvider)
+        .watch()
+        .listen(out.add);
+    ref.onDispose(sub.cancel);
+    return out.stream;
+  });
+
+  void fail() => _out.addError(Exception('sin red'));
 }
 
 /// Guarda cuando la prueba lo dice, para ver qué pasa mientras tanto.
@@ -171,12 +192,85 @@ void main() {
       expect(find.text(r'$511.900'), findsOneWidget);
     });
 
-    testWidgets('sin resultados ofrece quitar los filtros', (tester) async {
+    testWidgets('sin resultados ofrece borrar la búsqueda, no filtros que '
+        'no hay', (tester) async {
       await openTransactions(tester);
       await search(tester, 'zzz');
-      expect(find.text('Nada coincide con “zzz”'), findsOneWidget);
+      expect(find.text('Nada coincide con «zzz»'), findsOneWidget);
+      expect(find.text('Quitar filtros'), findsNothing);
+      await tapText(tester, 'Borrar búsqueda');
+      expect(find.text('Éxito Chapinero'), findsOneWidget);
+      // Con un filtro puesto, sí.
+      await tapSeen(tester, 'Ingresos');
+      await search(tester, 'zzz');
       await tapText(tester, 'Quitar filtros');
       expect(find.text('Éxito Chapinero'), findsOneWidget);
+    });
+
+    testWidgets('encuentra por el valor que llegó en un mensaje del banco', (
+      tester,
+    ) async {
+      await openTransactions(tester);
+      expect(find.text('Comercio, cuenta o valor'), findsOneWidget);
+      await search(tester, r'$85.400');
+      expect(find.text('Éxito Chapinero'), findsOneWidget);
+      expect(find.text('Starbucks Torre 72'), findsNothing);
+    });
+
+    testWidgets('lo que está por revisar no suma, y se dice', (tester) async {
+      Transaction t(String id, String title, int amount, {bool pay = false}) =>
+          Transaction(
+            id: id,
+            title: title,
+            amount: amount,
+            kind: TransactionKind.expense,
+            accountId: 'nequi',
+            categoryId: 'otros',
+            ownership: Ownership.personal,
+            date: DateTime(2026, 10, pay ? 20 : 21),
+            needsReview: pay,
+            source: TransactionSource.imported,
+          );
+      await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+        overrides: [
+          using(
+            FakeTransactions(
+              items: [
+                t('a', 'Pago tarjeta Visa', 900000, pay: true),
+                t('b', 'Traslado a Nequi', 250000, pay: true),
+                t('c', 'Restaurante', 80000),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(headline('80.000 pesos'), findsOneWidget);
+      expect(
+        find.text('Hasta hoy no ha entrado plata. Sin contar 2 por revisar.'),
+        findsOneWidget,
+      );
+      // El día que solo trae de esos no dice "Pasaste $0".
+      expect(find.text(r'Por revisar $1.150.000'), findsOneWidget);
+      expect(find.textContaining(r'$0'), findsNothing);
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(
+        find.textContaining(r'Tampoco sumamos $1.150.000 de 2 movimientos'),
+        findsOneWidget,
+      );
+      await closeSheet(tester);
+      // Buscar solo de esos tampoco se queda sin qué decir.
+      await search(tester, 'pago');
+      expect(
+        find.text(r'1 movimiento por revisar, por $900.000.'),
+        findsOneWidget,
+      );
+      await search(tester, 'a');
+      expect(
+        find.text(r'3 movimientos: gastaste $80.000 y quedan 2 por revisar.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('si está en otro mes, lo dice y lleva', (tester) async {
@@ -190,11 +284,100 @@ void main() {
       expect(find.text('Arriendo septiembre'), findsOneWidget);
     });
 
-    testWidgets('el tipo se cambia a un toque', (tester) async {
+    testWidgets('el tipo se cambia a un toque, y la cifra también', (
+      tester,
+    ) async {
       await openTransactions(tester, size: const Size(390, 1600));
       await tapSeen(tester, 'Ingresos');
       expect(find.text('Anticipo proyecto UX'), findsOneWidget);
       expect(find.text('Éxito Chapinero'), findsNothing);
+      expect(find.text('Entraron en octubre'), findsOneWidget);
+      expect(headline('5.571.000 pesos'), findsOneWidget);
+      await tapText(tester, 'Traslados');
+      expect(find.text('Pasaste entre tus cuentas en octubre'), findsOneWidget);
+      expect(headline('420.000 pesos'), findsOneWidget);
+    });
+
+    testWidgets('«Ver en qué se fue» abre el resumen del mes que se mira', (
+      tester,
+    ) async {
+      await openTransactions(tester);
+      await tapNamed(tester, 'Ver septiembre');
+      await tapNamed(tester, 'Cómo lo calculamos');
+      await tapText(tester, 'Ver en qué se fue');
+      expect(find.text('Del 1 al 30 de septiembre.'), findsOneWidget);
+    });
+
+    testWidgets('si está en la otra parte de la plata, lo dice y lleva', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        prefs: {'scope': 'personal'},
+      );
+      await search(tester, 'figma');
+      expect(
+        find.text('En Personal no hay nada que diga «figma»'),
+        findsOneWidget,
+      );
+      expect(find.text('En Todo hay 1: es del negocio.'), findsOneWidget);
+      expect(find.text('Borrar búsqueda'), findsOneWidget);
+      await tapText(tester, 'Ver Todo');
+      expect(container.read(scopeProvider), Scope.all);
+      // La búsqueda sigue puesta y ya hay qué ver.
+      expect(find.text('Figma y Notion'), findsOneWidget);
+    });
+
+    testWidgets('con el negocio oculto no nombra lo que hay en él', (
+      tester,
+    ) async {
+      await openTransactions(
+        tester,
+        prefs: {
+          'session_user': jsonEncode({
+            ...testUser.toJson(),
+            'hasBusiness': false,
+          }),
+        },
+      );
+      await search(tester, 'figma');
+      expect(find.text('Nada coincide con «figma»'), findsOneWidget);
+      expect(find.textContaining('En Todo hay'), findsNothing);
+    });
+
+    testWidgets('si falla una actualización, sigue lo que había y lo dice', (
+      tester,
+    ) async {
+      final live = LiveTransactions();
+      final container = await openTransactions(
+        tester,
+        overrides: [live.override],
+      );
+      for (final (route, seen) in [
+        (null, 'Gastaste en octubre'),
+        (
+          Routes.accountTransactions('bancolombia'),
+          'Gastaste con Bancolombia en octubre',
+        ),
+        (Routes.transaction('t1'), 'Éxito Chapinero'),
+        (Routes.reviewTransfers, '1 de 2'),
+      ]) {
+        if (route != null) await open(tester, container, route);
+        expect(find.text(seen), findsWidgets);
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        live.fail();
+        await tester.pumpAndSettle();
+        expect(find.text(seen), findsWidgets, reason: '$route');
+        expect(
+          find.text('No pudimos actualizar tus movimientos'),
+          findsOneWidget,
+          reason: '$route',
+        );
+        // Reintentar los vuelve a pedir y el aviso se va.
+        await tapText(tester, 'Reintentar');
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        if (route != null) await goBack(tester);
+      }
     });
 
     testWidgets('un mes que apenas empieza ofrece el anterior', (tester) async {
@@ -312,8 +495,30 @@ void main() {
       await tapText(tester, 'Mercado');
       await applyFilters(tester);
       expect(find.text('Filtros 2'), findsOneWidget);
-      expect(find.text('Gastaste desde julio'), findsOneWidget);
+      // La cifra es de lo que se pidió, y no se repite en gris.
+      expect(find.text('Gastaste en Mercado desde julio'), findsOneWidget);
+      expect(headline('190.400 pesos'), findsOneWidget);
+      expect(find.textContaining('4 movimientos'), findsNothing);
       expect(find.text('Éxito Chapinero'), findsNWidgets(4));
+    });
+
+    testWidgets('las cuentas del negocio llevan su nombre', (tester) async {
+      await openTransactions(tester, size: const Size(390, 1600));
+      await tapSeen(tester, 'Filtros');
+      expect(find.text('Davivienda, negocio'), findsOneWidget);
+      expect(find.text('Nequi'), findsOneWidget);
+      await tapText(tester, 'Davivienda, negocio');
+      await applyFilters(tester);
+      expect(find.text('Gastaste con Davivienda en octubre'), findsOneWidget);
+      // La cuenta sigue al ver Negocio, y se suelta en Personal.
+      await tapSeen(tester, 'Negocio');
+      expect(find.text('Filtros 1'), findsOneWidget);
+      await tapSeen(tester, 'Personal');
+      expect(find.text('Filtros'), findsOneWidget);
+      // Donde todas son del negocio no hace falta decirlo.
+      await tapSeen(tester, 'Negocio');
+      await tapSeen(tester, 'Filtros');
+      expect(find.text('Davivienda'), findsOneWidget);
     });
 
     testWidgets('cada uno se quita con su propio toque', (tester) async {
@@ -350,6 +555,88 @@ void main() {
     });
   });
 
+  group('Mientras carga', () {
+    /// Dónde empieza lo que va debajo de la cifra.
+    Future<double> topOf(
+      WidgetTester tester,
+      String? route,
+      Finder content, {
+      required bool loading,
+      double textScale = 1,
+    }) async {
+      final container = await pumpApp(
+        tester,
+        textScale: textScale,
+        size: const Size(390, 1600),
+        settle: !loading,
+        overrides: [
+          if (loading)
+            transactionsProvider.overrideWith(
+              (ref) => Stream.fromFuture(Completer<List<Transaction>>().future),
+            ),
+        ],
+      );
+      final router = container.read(routerProvider);
+      if (route == null) {
+        router.go(Routes.transactions);
+      } else {
+        unawaited(router.push<void>(route));
+      }
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      if (!loading) await tester.pumpAndSettle();
+      final top = tester.getTopLeft(content.first).dy;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+      return top;
+    }
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('nada salta cuando llegan los datos (letra x$scale)', (
+        tester,
+      ) async {
+        for (final (name, route, content) in [
+          ('Movimientos', null, find.byType(TransactionsSearch)),
+          (
+            'cuenta',
+            // El nombre de la tarjeta ocupa más renglones que el de una cuenta.
+            Routes.accountTransactions('nequi'),
+            find.byType(TransactionsSearch),
+          ),
+          ('movimiento', Routes.transaction('t4'), find.byType(PickField)),
+          (
+            'traslados',
+            Routes.reviewTransfers,
+            find.text('¿Pasaste esta plata entre tus cuentas?'),
+          ),
+        ]) {
+          final before = await topOf(
+            tester,
+            route,
+            name == 'traslados'
+                // La primera línea de la pregunta.
+                ? find.byWidgetPredicate(
+                    (w) => w is Skeleton && w.width == 280 && w.height == 24,
+                  )
+                : find.byType(SkeletonRows),
+            loading: true,
+            textScale: scale,
+          );
+          final after = await topOf(
+            tester,
+            route,
+            content,
+            loading: false,
+            textScale: scale,
+          );
+          // Las filas de carga traen su aire arriba. Antes todo se corría de 66
+          // a 195 puntos.
+          expect(before, closeTo(after, 28), reason: name);
+        }
+      });
+    }
+  });
+
   group('Una sola cuenta', () {
     testWidgets('muestra la suya sin tocar los filtros de la pestaña', (
       tester,
@@ -369,6 +656,27 @@ void main() {
       expect(container.read(transactionFilterProvider).isDefault, isTrue);
       await goBack(tester);
       expect(find.text('Gastaste en octubre'), findsOneWidget);
+    });
+
+    testWidgets('explica solo lo de esa cuenta, y buscar en todas las fechas '
+        'se puede quitar', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.accountTransactions('bancolombia'));
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(find.text('Bancolombia en octubre'), findsOneWidget);
+      expect(find.text('Ver el resumen de todas tus cuentas'), findsOneWidget);
+      await closeSheet(tester);
+      await search(tester, 'arriendo');
+      await tapText(tester, 'Buscar en todas las fechas');
+      expect(
+        find.text('Gastaste con Bancolombia desde septiembre'),
+        findsOneWidget,
+      );
+      await tapNamed(tester, 'Quitar el filtro Todo el historial');
+      expect(find.text('Gastaste con Bancolombia en octubre'), findsOneWidget);
     });
 
     testWidgets('en una tarjeta cuenta los gastos, no lo que entró', (
