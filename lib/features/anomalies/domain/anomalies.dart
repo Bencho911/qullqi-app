@@ -69,12 +69,23 @@ int _median(List<int> values) {
 List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
   final expenses = all.where((t) => t.isExpense).toList();
   final found = <Anomaly>[];
+  // El nombre de cada comercio se saca una sola vez: por cada par de
+  // movimientos, con un año de datos la pantalla se queda quieta.
+  final keys = <String, String>{};
+  String keyOf(Transaction t) => keys[t.title] ??= recurringKey(t.title);
+  late final byKey = () {
+    final groups = <String, List<Transaction>>{};
+    for (final t in expenses) {
+      (groups[keyOf(t)] ??= []).add(t);
+    }
+    return groups;
+  }();
   for (final t in expenses) {
     // Lo que anotó la persona no es un cobro: nadie se lo cobró dos veces.
     if (t.source == TransactionSource.manual) continue;
     final age = daysBetween(t.date, now);
-    if (age < 0) continue;
-    final key = recurringKey(t.title);
+    if (age < 0 || age > bankFeeRecentDays) continue;
+    final key = keyOf(t);
 
     final isFee = _feeWords.any(normalizeForSearch(t.title).contains);
     if (isFee && age <= bankFeeRecentDays) {
@@ -83,9 +94,7 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
     }
     if (age > anomalyRecentDays || key.isEmpty) continue;
 
-    final others = expenses.where(
-      (u) => u.id != t.id && recurringKey(u.title) == key,
-    );
+    final others = (byKey[key] ?? const []).where((u) => u.id != t.id);
     final twin = others
         .where(
           (u) =>

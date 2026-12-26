@@ -433,4 +433,25 @@ void main() {
     expect(found.kind, AnomalyKind.duplicate);
     expect(found.twin!.date.hour, 9);
   });
+
+  test('con varios años de movimientos los avisos salen enseguida', () {
+    final now = DateTime(2026, 10, 24, 14);
+    final years = [
+      for (var i = 0; i < 5000; i++)
+        Transaction(
+          id: 'v$i',
+          title: 'Tienda ${i % 90} Calle ${i % 7}',
+          amount: 10000 + i % 500,
+          kind: TransactionKind.expense,
+          accountId: 'bancolombia',
+          categoryId: Categories.groceries.id,
+          ownership: Ownership.personal,
+          date: now.subtract(Duration(hours: i * 2)),
+        ),
+    ];
+    final watch = Stopwatch()..start();
+    detectAnomalies(years, now);
+    // Antes comparaba cada gasto con todos los demás: más de cuatro segundos.
+    expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+  });
 }
