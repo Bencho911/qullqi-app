@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 
@@ -51,6 +52,41 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('una ya pagada no dice que todavía te deben', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.personDebts);
+      expect(
+        find.bySemanticsLabel(
+          'Juan Pérez. Te debía 150.000 pesos. Préstamo. Te pagó el 12 de '
+          'octubre',
+        ),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Juan Pérez');
+      expect(
+        find.text(
+          'Préstamo, desde el 14 de septiembre. Te pagó el 12 de octubre.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('todo pagado es buena noticia: el sol está arriba', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.personDebts);
+      await tapText(tester, 'Andrés');
+      await tapText(tester, 'Ya me pagó');
+      expect(find.byType(Landscape), findsNothing);
+      await tapText(tester, 'Laura');
+      await tapText(tester, 'Ya le pagué');
+      expect(find.text('Estás a mano'), findsOneWidget);
+      final art = tester.widget<Landscape>(find.byType(Landscape));
+      expect(art.showSun, isTrue);
+      expect(art.sunLevel, greaterThan(0.5));
+    });
+
     testWidgets('marcar una deuda como pagada se puede deshacer', (
       tester,
     ) async {
@@ -67,7 +103,7 @@ void main() {
       await openRoute(tester, Routes.personDebts);
       await tapText(tester, 'Laura');
       expect(find.text('Ya le pagué'), findsOneWidget);
-      await tapText(tester, 'Eliminar');
+      await tapText(tester, 'Eliminar deuda');
       expect(find.text('Eliminamos la deuda'), findsOneWidget);
       expect(find.text('Laura'), findsNothing);
       await tapText(tester, 'Deshacer');
@@ -122,7 +158,7 @@ void main() {
         overrides: [TestDebts(initial: const []).asOverride],
       );
       expect(find.text('Que no se te olvide nadie'), findsOneWidget);
-      await tapText(tester, 'Anotar una deuda');
+      await tapText(tester, 'Anotar deuda');
       expect(find.text('¿Cuánto te deben?'), findsOneWidget);
     });
   });

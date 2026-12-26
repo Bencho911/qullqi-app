@@ -124,7 +124,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     final large = isLargeText(context);
     final since = _date == null ? 'hoy' : dayOf(_date!, now);
     final side = Segmented<DebtDirection>(
-      label: 'De qué lado',
+      label: '¿Quién le debe a quién?',
       onSky: !large,
       dense: !large,
       options: [for (final d in DebtDirection.values) Choice(d, d.label)],
