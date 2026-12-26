@@ -290,6 +290,21 @@ void main() {
       expect(find.text('Agrega tu cédula o NIT'), findsNothing);
     });
 
+    testWidgets('"Ver mis fechas" las muestra desde la primera', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      unawaited(container.read(routerProvider).push<void>(Routes.taxes));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await writeIn(tester, 'Número de cédula', '1032454242');
+      await tapText(tester, 'Ver mis fechas');
+      expect(
+        find.text('Sigue Seguridad social (PILA)').hitTestable(),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('con el NIT ayuda a comprobar el dígito de verificación', (
       tester,
     ) async {
