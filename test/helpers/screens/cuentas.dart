@@ -159,7 +159,21 @@ final List<AppScreen> accountScreens = [
     '33e-conectar-no-se-sabe',
     Routes.connectAccount,
     overrides: [_accounts(SilentBank.new)],
-    act: (t) => _connect(t, 'BBVA', giveUp: true),
+    act: (t) async {
+      await _connect(t, 'BBVA', wait: connectTimeout);
+      await t.pumpAndSettle();
+    },
+  ),
+  AppScreen(
+    '33f-conectar-tarda',
+    Routes.connectAccount,
+    settle: false,
+    overrides: [_accounts(SilentBank.new)],
+    // Pasados unos segundos ofrece dejar de esperar.
+    act: (t) async {
+      await t.pumpAndSettle();
+      await _connect(t, 'BBVA', wait: const Duration(seconds: 10));
+    },
   ),
   const AppScreen('34-cuenta-manual', Routes.manualAccount),
   const AppScreen('50-patrimonio', Routes.netWorth),
@@ -209,7 +223,10 @@ final List<AppScreen> accountScreens = [
     overrides: [
       investmentsRepositoryProvider.overrideWith((_) => _SilentFund()),
     ],
-    act: (t) => _connect(t, 'Davivienda', giveUp: true),
+    act: (t) async {
+      await _connect(t, 'Davivienda', wait: connectTimeout);
+      await t.pumpAndSettle();
+    },
   ),
   const AppScreen('60-simulador', Routes.simulator),
   AppScreen('60b-simulador-meta', Routes.simulatorForGoal('g-emergencia')),
@@ -338,19 +355,18 @@ Future<void> _pin(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Elige el banco [name], autoriza y conecta. Con [giveUp] el banco no contesta
-/// y se acaba el tiempo.
+/// Elige el banco [name], autoriza y conecta. Con [wait], el banco no contesta
+/// y se mira cómo va pasado ese tiempo.
 Future<void> _connect(
   WidgetTester tester,
   String name, {
-  bool giveUp = false,
+  Duration? wait,
 }) async {
   await tapOn(tester, find.text(name));
   await tapOn(tester, find.byType(CheckMark));
   final button = find.widgetWithText(AppButton, 'Conectar $name');
-  if (!giveUp) return await tapOn(tester, button);
+  if (wait == null) return await tapOn(tester, button);
   await tester.tap(button.hitTestable().first);
   await tester.pump();
-  await tester.pump(connectTimeout);
-  await tester.pumpAndSettle();
+  await tester.pump(wait);
 }
