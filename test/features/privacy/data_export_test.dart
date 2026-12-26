@@ -593,10 +593,12 @@ void main() {
               '$name cambió de campos: ponlos en buildDataExport y en esta '
               'prueba',
         );
-        final said = valuesIn(first(section)).toSet();
+        // Cada valor se gasta al encontrarlo: dos casillas en "sí" piden dos.
+        final said = valuesIn(first(section)).toList();
         for (final e in fields.entries) {
           if (e.value == null) continue;
           expect(said, contains(e.value), reason: '$name.${e.key}');
+          said.remove(e.value);
         }
       });
     }
@@ -628,7 +630,7 @@ void main() {
       for (final f in Directory('lib/features').listSync(recursive: true)) {
         if (f is! File || !f.path.endsWith('.dart')) continue;
         for (final m in RegExp(
-          r'final (\w+) = (?:Stream|Future)Provider<',
+          r'final (\w+) = (?:Stream|Future)Provider<\s*List<',
         ).allMatches(source(f.path))) {
           sources.add(m.group(1)!);
         }
