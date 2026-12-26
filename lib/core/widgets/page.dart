@@ -8,6 +8,19 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
 
+/// Margen que deja el contenido centrado en tabletas y en horizontal, sin que
+/// lo tapen la cámara o la isla. [width] es el ancho disponible.
+///
+/// Lo usan la página y su barra de acción, para que queden en la misma línea.
+EdgeInsets contentGutter(BuildContext context, double width) {
+  final safe = MediaQuery.paddingOf(context);
+  final spare = math.max(0, (width - AppSize.contentMax) / 2).toDouble();
+  return EdgeInsets.only(
+    left: math.max(safe.left, spare),
+    right: math.max(safe.right, spare),
+  );
+}
+
 /// Marco de toda pantalla de Inti.
 ///
 /// Dos formas, según si la pantalla tiene una cifra protagonista:
@@ -138,16 +151,6 @@ class _AppPageState extends State<AppPage> {
 
     final safe = MediaQuery.paddingOf(context);
 
-    // En tabletas y en horizontal el contenido no se estira de lado a lado, y
-    // la cámara o la isla no lo tapan.
-    EdgeInsets gutterFor(double width) {
-      final spare = math.max(0, (width - AppSize.contentMax) / 2).toDouble();
-      return EdgeInsets.only(
-        left: math.max(safe.left, spare),
-        right: math.max(safe.right, spare),
-      );
-    }
-
     Widget scrollFor(EdgeInsets gutter) => CustomScrollView(
       primary: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -237,7 +240,7 @@ class _AppPageState extends State<AppPage> {
 
     final scroll = LayoutBuilder(
       builder: (context, box) {
-        final gutter = gutterFor(box.maxWidth);
+        final gutter = contentGutter(context, box.maxWidth);
         return PageBleed(insets: gutter, child: scrollFor(gutter));
       },
     );
@@ -393,7 +396,8 @@ class ActionBar extends StatelessWidget {
 
   final Widget primary;
 
-  /// Alternativa (va debajo; nunca al lado, para no partir los textos).
+  /// Alternativa. Va debajo, para no partir los textos; solo en horizontal,
+  /// donde sobra ancho y falta alto, van lado a lado.
   final Widget? secondary;
 
   /// Por qué no se puede seguir todavía, o qué va a pasar.
@@ -402,15 +406,17 @@ class ActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final wide = isShortLandscape(context);
     return ColoredBox(
       color: c.page,
       child: SafeArea(
         top: false,
+        left: false,
+        right: false,
         minimum: const EdgeInsets.only(bottom: AppSpace.sm),
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
+        child: LayoutBuilder(
+          builder: (context, box) => Padding(
+            padding: contentGutter(context, box.maxWidth),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.gutter,
@@ -426,10 +432,20 @@ class ActionBar extends StatelessWidget {
                     note!,
                     const SizedBox(height: AppSpace.sm),
                   ],
-                  primary,
-                  if (secondary != null) ...[
-                    const SizedBox(height: AppSpace.xs),
-                    secondary!,
+                  if (wide && secondary != null)
+                    Row(
+                      spacing: AppSpace.sm,
+                      children: [
+                        Expanded(child: secondary!),
+                        Expanded(child: primary),
+                      ],
+                    )
+                  else ...[
+                    primary,
+                    if (secondary != null) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      secondary!,
+                    ],
                   ],
                 ],
               ),

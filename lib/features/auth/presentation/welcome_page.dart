@@ -127,7 +127,7 @@ class _WelcomePageState extends State<WelcomePage>
   Widget build(BuildContext context) {
     final c = context.colors;
     final brightness = Theme.of(context).brightness;
-    final short = MediaQuery.sizeOf(context).height < 480;
+    final short = MediaQuery.sizeOf(context).height < AppSize.shortScreen;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Los botones del sistema quedan sobre la tierra, al revés que el cielo.
       value: AppTheme.overlay(brightness).copyWith(

@@ -9,9 +9,6 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 
-/// Un teléfono acostado.
-const double _lowHeight = 480;
-
 /// Si la última factura cobraba IVA, la que sigue casi siempre también.
 bool usuallyChargesIva(WidgetRef ref) =>
     ref.read(invoicesProvider).value?.firstOrNull?.chargesIva ?? true;
@@ -60,7 +57,7 @@ class TotalNote extends StatelessWidget {
         : '${Cop.format(base)} más ${Cop.format(iva)} de IVA';
     // Acostado y con el teclado abierto no queda alto: manda el campo.
     if (MediaQuery.viewInsetsOf(context).bottom > 0 &&
-        MediaQuery.sizeOf(context).height < _lowHeight) {
+        MediaQuery.sizeOf(context).height < AppSize.shortScreen) {
       return const SizedBox.shrink();
     }
     return Semantics(

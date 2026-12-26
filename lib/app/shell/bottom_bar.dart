@@ -89,10 +89,8 @@ class AppSideBar extends StatelessWidget {
   static const double _sun = 7;
 
   /// Desde este ancho, o en una pantalla baja, la barra va al lado.
-  static bool fits(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return size.width >= 700 || (size.width > size.height && size.height < 480);
-  }
+  static bool fits(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= 700 || isShortLandscape(context);
 
   @override
   Widget build(BuildContext context) {

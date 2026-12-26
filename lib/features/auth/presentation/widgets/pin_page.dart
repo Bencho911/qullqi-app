@@ -47,9 +47,6 @@ class PinPage extends StatelessWidget {
   /// Consejo bajo el teclado.
   final String? note;
 
-  /// Pantalla tan baja que el teclado solo cabe al lado.
-  static const double _short = 480;
-
   /// Ancho del teclado cuando no ocupa toda la pantalla.
   static const double _padWidth = 360;
 
@@ -58,7 +55,8 @@ class PinPage extends StatelessWidget {
     final c = context.colors;
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
-    final beside = size.height < _short && size.width > size.height;
+    // Tan baja que el teclado solo cabe al lado.
+    final beside = isShortLandscape(context);
 
     final sky = ColoredBox(
       color: c.sky,

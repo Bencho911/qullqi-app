@@ -475,9 +475,6 @@ class KeypadPage extends StatelessWidget {
   /// Menos que esto y los datos no se alcanzan a leer.
   static const double _minFields = 104;
 
-  /// Pantalla tan baja que el teclado solo cabe al lado.
-  static const double _short = 480;
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -505,10 +502,11 @@ class KeypadPage extends StatelessWidget {
     final cta = AboveKeyboard(
       child: SafeArea(
         top: false,
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
+        left: false,
+        right: false,
+        child: LayoutBuilder(
+          builder: (context, box) => Padding(
+            padding: contentGutter(context, box.maxWidth),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.gutter,
@@ -529,19 +527,21 @@ class KeypadPage extends StatelessWidget {
       centerTitle: titleWidget != null || context.isApple,
       title: titleWidget ?? Text(title, maxLines: 2),
     );
-    if (size.height < _short && size.width > size.height) {
+    // Tan baja que el teclado solo cabe al lado.
+    if (isShortLandscape(context)) {
+      final safe = MediaQuery.paddingOf(context);
       return Scaffold(
         appBar: bar,
         bottomNavigationBar: cta,
-        body: SafeArea(
-          top: false,
-          bottom: false,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              // La cámara corre los datos, pero el cielo llega al borde.
+              child: PageBleed(
+                insets: EdgeInsets.only(left: safe.left),
                 child: ListView(
-                  padding: EdgeInsets.zero,
+                  padding: EdgeInsets.only(left: safe.left),
                   children: [
                     sky,
                     const SizedBox(height: AppSpace.xs),
@@ -549,12 +549,15 @@ class KeypadPage extends StatelessWidget {
                   ],
                 ),
               ),
-              SizedBox(
+            ),
+            Padding(
+              padding: EdgeInsets.only(right: safe.right),
+              child: SizedBox(
                 width: math.min(size.width * 0.42, 340),
                 child: SingleChildScrollView(child: pad),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -590,7 +593,7 @@ class KeypadPage extends StatelessWidget {
                         children: [
                           Padding(padding: gutter, child: sky),
                           Expanded(
-                            child: ListView(
+                            child: _FieldList(
                               padding: gutter.copyWith(top: AppSpace.xs),
                               children: fields,
                             ),
@@ -610,6 +613,87 @@ class KeypadPage extends StatelessWidget {
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Los datos entre la cifra y el teclado. En un teléfono pequeño caben dos
+/// filas justas y nada decía que abajo siguen la categoría y la fecha: si hay
+/// más, lo último se desvanece y la barra de desplazamiento queda a la vista.
+class _FieldList extends StatefulWidget {
+  const _FieldList({required this.padding, required this.children});
+
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  @override
+  State<_FieldList> createState() => _FieldListState();
+}
+
+class _FieldListState extends State<_FieldList> {
+  final ScrollController _scroll = ScrollController();
+  bool _overflows = false;
+  bool _more = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool _measure(ScrollMetrics m, int depth) {
+    // Las filas de chips también se desplazan, pero hacia el lado.
+    if (depth != 0 || m.axis != Axis.vertical) return false;
+    final overflows = m.maxScrollExtent > 0;
+    final more = m.extentAfter > AppSpace.xs;
+    if (overflows != _overflows || more != _more) {
+      setState(() {
+        _overflows = overflows;
+        _more = more;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = context.colors.page;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _measure(n.metrics, n.depth),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) => _measure(n.metrics, n.depth),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Scrollbar(
+              controller: _scroll,
+              thumbVisibility: _overflows,
+              thickness: AppSpace.xxs,
+              child: ListView(
+                controller: _scroll,
+                padding: widget.padding,
+                children: widget.children,
+              ),
+            ),
+            if (_more)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: IgnorePointer(
+                  child: Container(
+                    height: AppSpace.xl,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [page.withValues(alpha: 0), page],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

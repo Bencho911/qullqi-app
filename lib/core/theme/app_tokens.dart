@@ -67,6 +67,16 @@ abstract final class AppSize {
 
   /// Ancho máximo del contenido en tabletas y en horizontal.
   static const double contentMax = 640;
+
+  /// Con menos alto que esto no cabe todo apilado.
+  static const double shortScreen = 480;
+}
+
+/// `true` en un teléfono acostado: sobra ancho y falta alto, así que lo que
+/// iba arriba y abajo va lado a lado.
+bool isShortLandscape(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.height < AppSize.shortScreen && size.width > size.height;
 }
 
 /// `true` con texto del sistema grande (≥ 130 %): las filas pasan el monto y
