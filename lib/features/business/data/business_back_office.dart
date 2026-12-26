@@ -5,7 +5,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/memory_list.dart';
-import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/storage/stored_set.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
 import 'package:inti/features/business/domain/bill.dart';
@@ -270,23 +270,8 @@ final dismissedReconcileProvider =
       DismissedReconcileNotifier.new,
     );
 
-class DismissedReconcileNotifier extends Notifier<Set<String>> {
-  static const _key = 'reconcile_dismissed';
-
-  @override
-  Set<String> build() =>
-      (ref.read(sharedPreferencesProvider).getStringList(_key) ?? const [])
-          .toSet();
-
-  Future<void> dismiss(String id) => _save({...state, id});
-
-  /// Vuelve a sugerirla (deshacer un "no es este pago").
-  Future<void> restore(String id) => _save({...state}..remove(id));
-
-  Future<void> _save(Set<String> next) async {
-    state = next;
-    await ref.read(sharedPreferencesProvider).setStringList(_key, [...next]);
-  }
+class DismissedReconcileNotifier extends StoredSet {
+  DismissedReconcileNotifier() : super('reconcile_dismissed', keep: 300);
 }
 
 /// Depósitos que parecen pagar una factura abierta.

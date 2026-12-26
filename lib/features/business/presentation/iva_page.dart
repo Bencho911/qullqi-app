@@ -213,6 +213,12 @@ class _IvaRow extends StatelessWidget {
       leading: const LeadingIcon(AppIcons.invoice),
       title: i.client,
       subtitle: '${i.number} por ${Cop.format(i.total)}',
+      // A la vista se sabe que la cifra es el IVA; al oírla, no.
+      semanticLabel: Cop.spokenRow([
+        i.client,
+        'Factura ${i.number} por ${Cop.format(i.total)}',
+        'IVA: ${Cop.format(i.iva)}',
+      ]),
       value: RowAmount(i.iva),
       onTap: () => context.push(Routes.invoice(i.id)),
     );

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
@@ -584,7 +585,28 @@ void main() {
       await tapText(tester, 'Hogar');
       await tester.tap(find.text('Registrar pago pendiente').last);
       await tester.pumpAndSettle();
-      expect(find.text(r'Le debes $250.000 a Taller Andino'), findsOneWidget);
+      expect(
+        find.text(r'Registramos que le debes $250.000 a Taller Andino'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('con el negocio oculto solo ofrece las cuentas que se ven', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.bills,
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            testUser.copyWith(hasBusiness: false),
+          ),
+        ],
+      );
+      await tapText(tester, paper);
+      await tapText(tester, 'Ya le pagué');
+      expect(find.text('Nequi'), findsOneWidget);
+      expect(find.text('Davivienda'), findsNothing);
     });
 
     testWidgets('se puede anotar una compra de antes, ya vencida', (

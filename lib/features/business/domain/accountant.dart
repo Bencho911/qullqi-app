@@ -160,8 +160,7 @@ AccountantExport buildAccountantExport({
       .where(
         (t) =>
             t.ownership == Ownership.business &&
-            t.kind != TransactionKind.transfer &&
-            !t.needsReview &&
+            (t.isIncome || t.isExpense) &&
             period.contains(t.date, now),
       )
       .toList();
@@ -182,7 +181,7 @@ AccountantExport buildAccountantExport({
         b.supplier,
         '${b.supplier}: ${b.concept}',
       ),
-      _ when t.kind == TransactionKind.income => ('ingreso', '', ''),
+      _ when t.isIncome => ('ingreso', '', ''),
       _ => ('gasto', '', ''),
     };
     return [

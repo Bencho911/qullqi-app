@@ -141,9 +141,8 @@ List<ReconcileSuggestion> suggestMatches({
   final deposits = transactions
       .where(
         (t) =>
-            t.kind == TransactionKind.income &&
+            t.isIncome &&
             t.ownership == Ownership.business &&
-            !t.needsReview &&
             // Ya pagó otra: con dos facturas iguales, no vale para ambas.
             invoicesPaidBy(t, paid).isEmpty,
       )

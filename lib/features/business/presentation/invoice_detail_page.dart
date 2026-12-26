@@ -8,6 +8,7 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -135,14 +136,14 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
   Future<void> _dismiss(ReconcileSuggestion s) async {
     final dismissed = ref.read(dismissedReconcileProvider.notifier);
     final ok = await runBusy(
-      () => dismissed.dismiss(s.id),
+      () => dismissed.add(s.id),
       failed: 'No pudimos guardar tu respuesta. Intenta de nuevo.',
     );
     if (!ok || !mounted) return;
     showUndo(
       context,
       'Listo, no es el de ${s.invoice.number}',
-      undo: () => dismissed.restore(s.id),
+      undo: () => dismissed.remove(s.id),
       undone: 'Te lo preguntamos otra vez',
     );
   }
@@ -172,16 +173,17 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
   /// Si salió de una cotización o de una mensual, eliminarla también las toca.
   String _whatDeletingDoes() {
     final id = _invoice.id;
-    final quotes = ref.watch(quotesProvider).value ?? const [];
-    if (quotes.any((q) => q.invoiceId == id)) {
-      return 'Su cotización vuelve a esperar respuesta';
-    }
     final now = ref.watch(nowProvider);
+    final quotes = ref.watch(quotesProvider).value ?? const [];
     final templates = ref.watch(invoiceTemplatesProvider).value ?? const [];
-    if (templates.any((t) => t.lastInvoiceId == id && t.issuedThisMonth(now))) {
-      return 'La de ${Dates.month(now)} vuelve a quedar por registrar';
-    }
-    return 'Deja de contar en lo que te deben y en tu IVA';
+    final origin = quotes.any((q) => q.invoiceId == id)
+        ? 'Su cotización vuelve a esperar respuesta'
+        : templates.any((t) => t.lastInvoiceId == id && t.issuedThisMonth(now))
+        ? 'La de ${Dates.month(now)} vuelve a quedar por registrar'
+        : null;
+    return _invoice.paidOn == null
+        ? origin ?? 'Deja de contar en lo que te deben y en tu IVA'
+        : sentences(['El movimiento del pago se queda', ?origin]);
   }
 
   @override
@@ -301,9 +303,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
                     tint: Tint(c.dangerInk, c.dangerSoft),
                   ),
                   title: 'Eliminar factura',
-                  subtitle: status == InvoiceStatus.paid
-                      ? 'El movimiento del pago se queda'
-                      : _whatDeletingDoes(),
+                  subtitle: _whatDeletingDoes(),
                   showChevron: false,
                   onTap: busy ? null : _delete,
                 ),

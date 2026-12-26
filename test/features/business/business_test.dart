@@ -453,6 +453,19 @@ void main() {
       );
     });
 
+    testWidgets('al oír sus facturas se sabe cuál cifra es el IVA', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.iva);
+      expect(
+        semanticsLabel(
+          'Estudio Alameda S.A.S. Factura F-0042 por 1.785.000 pesos. IVA: '
+          '285.000 pesos',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('si faltan más de 30 días no dice que ya se restó', (
       tester,
     ) async {

@@ -67,7 +67,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
     final number = s.invoice.number;
     _saving = (match: s, yes: yes);
     final ok = await runBusy(
-      () => yes ? ledger.confirm(s) : dismissed.dismiss(s.id),
+      () => yes ? ledger.confirm(s) : dismissed.add(s.id),
       failed: yes
           ? 'No pudimos confirmarlo. La factura sigue sin pagar.'
           : 'No pudimos guardar tu respuesta. Intenta de nuevo.',
@@ -85,7 +85,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
       context,
       yes ? 'La factura $number quedó pagada' : 'Listo, no es el de $number',
       undo: () async {
-        await (yes ? ledger.undoConfirm(s) : dismissed.restore(s.id));
+        await (yes ? ledger.undoConfirm(s) : dismissed.remove(s.id));
         if (mounted) setState(() => _answers.remove(s.id));
       },
       undone: 'Te lo preguntamos otra vez',

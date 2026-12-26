@@ -104,7 +104,8 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
     if (!ok || !mounted) return;
     showToast(
       context,
-      'Le debes ${Cop.format(_amount)} a ${_supplier.text.trim()}',
+      'Registramos que le debes ${Cop.format(_amount)} a '
+      '${_supplier.text.trim()}',
     );
     context.finish();
   }

@@ -325,6 +325,22 @@ void main() {
       expect(find.text('Ya me pagaron'), findsOneWidget);
     });
 
+    testWidgets('si ya se pagó, eliminarla dice qué se queda y qué cambia', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      await tapText(tester, 'Ya me pagaron');
+      await tapText(tester, 'Daviplata');
+      expect(
+        find.text(
+          'El movimiento del pago se queda. Su cotización vuelve a esperar '
+          'respuesta',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('un borrador se comparte y se marca como enviado', (
       tester,
     ) async {
