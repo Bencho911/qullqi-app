@@ -18,7 +18,8 @@ import 'package:inti/core/widgets/pressable.dart';
 import 'package:inti/core/widgets/rows.dart';
 
 /// Cuánto espera una hoja recién abierta antes de recibir toques: el segundo de
-/// un doble toque era para el botón que la abrió. Las pruebas la ponen en cero.
+/// un doble toque era para el botón que la abrió, y no puede ni elegir algo ni
+/// cerrarla. Las pruebas la ponen en cero.
 final sheetArrivalProvider = Provider<Duration>(
   (_) => const Duration(milliseconds: 400),
 );
@@ -44,27 +45,33 @@ Future<T?> showAppSheet<T>(
   bool guarded = false,
 }) {
   final floating = context.isApple;
-  return showModalBottomSheet<T>(
-    context: context,
-    enableDrag: !guarded,
-    // El nombre que Flutter le pone al fondo oscuro ("Lámina") no dice nada.
-    barrierLabel: 'Cerrar',
-    // Encima de todo, incluida la barra de pestañas: mientras la hoja está
-    // abierta nada de atrás se puede tocar.
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: floating ? Colors.transparent : null,
-    elevation: 0,
-    sheetAnimationStyle: AppMotion.reduced(context)
-        ? AnimationStyle.noAnimation
-        : const AnimationStyle(
-            duration: Duration(milliseconds: 340),
-            reverseDuration: Duration(milliseconds: 220),
-            curve: AppMotion.enter,
-          ),
-    builder: (context) => _Arrival(
-      child: _SheetFrame(
+  // Encima de todo, incluida la barra de pestañas: mientras la hoja está
+  // abierta nada de atrás se puede tocar.
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final words = MaterialLocalizations.of(context);
+  return navigator.push(
+    _SheetRoute<T>(
+      capturedThemes: InheritedTheme.capture(
+        from: context,
+        to: navigator.context,
+      ),
+      enableDrag: !guarded,
+      // El nombre que Flutter le pone al fondo oscuro ("Lámina") no dice nada.
+      barrierLabel: 'Cerrar',
+      barrierOnTapHint: words.scrimOnTapHint(words.bottomSheetLabel),
+      modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: floating ? Colors.transparent : null,
+      elevation: 0,
+      sheetAnimationStyle: AppMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 340),
+              reverseDuration: Duration(milliseconds: 220),
+              curve: AppMotion.enter,
+            ),
+      builder: (context) => _SheetFrame(
         title: title,
         floating: floating,
         footer: footer?.call(context),
@@ -74,7 +81,32 @@ Future<T?> showAppSheet<T>(
   );
 }
 
-/// Deja pasar los toques cuando la hoja ya llegó (ver [sheetArrivalProvider]).
+/// La hoja de Flutter, que además espera a haber llegado: ni ella ni el fondo
+/// oscuro reciben toques antes (ver [sheetArrivalProvider]).
+class _SheetRoute<T> extends ModalBottomSheetRoute<T> {
+  _SheetRoute({
+    required super.builder,
+    required super.isScrollControlled,
+    super.capturedThemes,
+    super.enableDrag,
+    super.barrierLabel,
+    super.barrierOnTapHint,
+    super.modalBarrierColor,
+    super.useSafeArea,
+    super.backgroundColor,
+    super.elevation,
+    super.sheetAnimationStyle,
+  });
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => _Arrival(child: super.buildPage(context, animation, secondaryAnimation));
+}
+
+/// Ocupa toda la pantalla y deja pasar los toques cuando la hoja ya llegó.
 class _Arrival extends ConsumerStatefulWidget {
   const _Arrival({required this.child});
 

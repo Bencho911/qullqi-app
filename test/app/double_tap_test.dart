@@ -31,8 +31,29 @@ Future<void> _twice(WidgetTester tester, Offset at, int gap) async {
 }
 
 /// El segundo toque de un doble toque es para el botón que abrió la hoja: no
-/// puede elegir la cuenta que quedó debajo del dedo.
+/// puede elegir la cuenta que quedó debajo del dedo, ni cerrarla.
 void main() {
+  testWidgets('la hoja que abrió un botón de arriba se queda abierta', (
+    tester,
+  ) async {
+    for (final gap in [80, 128, 200, 304]) {
+      await pumpApp(tester, animations: true, settle: false);
+      await _frames(tester, 1500);
+      final info = find.bySemanticsLabel('Cómo lo calculamos');
+      await _twice(tester, tester.getCenter(info.first), gap);
+      expect(
+        find.text('Cómo calculamos tu disponible'),
+        findsOneWidget,
+        reason: 'con $gap ms entre toques',
+      );
+      // Pasado ese momento, tocar afuera la cierra como siempre.
+      await tester.tapAt(const Offset(195, 90));
+      await _frames(tester, 900);
+      expect(find.text('Cómo calculamos tu disponible'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     // Sin movimiento, la hoja aparece de una: también tiene que esperar.
     for (final animations in [true, false]) {
@@ -53,7 +74,7 @@ void main() {
       testWidgets('cobrar una factura en ${platform.name}$how', (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         try {
-          for (final gap in [128, 200, 304]) {
+          for (final gap in [80, 128, 200, 304]) {
             final container = await open(tester, Routes.invoice('f-42'));
             bool paid() =>
                 container
