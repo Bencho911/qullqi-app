@@ -295,6 +295,20 @@ void main() {
       expect(find.text('Disponible para gastar'), findsOneWidget);
     });
 
+    testWidgets('con el lector y el teléfono acostado, al volver se sigue '
+        'leyendo', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.quote('q-3'), size: const Size(844, 390));
+      await tapText(tester, 'El cliente la aceptó');
+      await goBack(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.bySemanticsLabel('La aceptó y ya tiene su factura.'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     testWidgets('si ya se había salido de la factura, deshacer no mueve nada', (
       tester,
     ) async {
