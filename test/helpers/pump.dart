@@ -74,7 +74,8 @@ class _Phone extends StatelessWidget {
 ///
 /// Las animaciones van apagadas; con [animations] se prueban las que cambian
 /// lo que se puede tocar (salir de una pantalla mientras se cierra). [latency]
-/// es lo que se demora cada respuesta.
+/// es lo que se demora cada respuesta, y [sheetArrival], lo que espera una hoja
+/// recién abierta para recibir toques: sin animaciones, nada.
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
@@ -88,6 +89,7 @@ Future<ProviderContainer> pumpApp(
   bool boldText = false,
   bool animations = false,
   Duration latency = Duration.zero,
+  Duration? sheetArrival,
   DateTime Function()? clock,
   IdentityVerifier? identity,
 }) async {
@@ -111,6 +113,8 @@ Future<ProviderContainer> pumpApp(
       ),
       clockProvider.overrideWithValue(clock ?? () => testNow),
       mockLatencyProvider.overrideWithValue(latency),
+      if (!animations || sheetArrival != null)
+        sheetArrivalProvider.overrideWithValue(sheetArrival ?? Duration.zero),
       ...overrides,
     ],
   );
@@ -143,7 +147,10 @@ Future<void> pumpScreen(
   final prefs = await _prefs(const {});
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        sheetArrivalProvider.overrideWithValue(Duration.zero),
+      ],
       child: _Phone(
         textScale: textScale,
         child: MaterialApp(

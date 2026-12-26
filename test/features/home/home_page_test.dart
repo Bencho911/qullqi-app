@@ -76,6 +76,16 @@ class _SlowPayments implements CommitmentPayments {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// No logra anotar los pagos.
+class _FailedPayments implements CommitmentPayments {
+  @override
+  Future<void> pay(Commitment c, {Account? from}) async =>
+      throw Exception('sin red');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Budgets implements PlansRepository {
   _Budgets(this.stream);
 
@@ -770,6 +780,34 @@ void main() {
       // La hoja se cerró y la pestaña sigue ahí.
       expect(find.text('Anotando…'), findsNothing);
       expect(find.text('Vence de aquí al 23 de noviembre'), findsOneWidget);
+    });
+
+    testWidgets('si no se pudo anotar, lo dice en la hoja y no detrás', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          commitmentPaymentsProvider.overrideWithValue(_FailedPayments()),
+        ],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Arriendo');
+      await tapText(tester, 'Ya lo pagué');
+      await tapText(tester, 'Bancolombia');
+      const failed = 'No pudimos registrar el pago. Arriendo sigue por pagar.';
+      expect(find.text(failed).hitTestable(), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      // La hoja sigue ahí para intentarlo otra vez, y un lector lo oye.
+      expect(find.text('Ya lo pagué').hitTestable(), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(failed)),
+        isSemantics(isLiveRegion: true, label: failed),
+      );
+      handle.dispose();
     });
 
     testWidgets('registrar el arriendo como gasto también lo cierra', (

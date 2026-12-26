@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
@@ -11,9 +12,16 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
 import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/failure_in_sheet.dart';
 import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/pressable.dart';
 import 'package:inti/core/widgets/rows.dart';
+
+/// Cuánto espera una hoja recién abierta antes de recibir toques: el segundo de
+/// un doble toque era para el botón que la abrió. Las pruebas la ponen en cero.
+final sheetArrivalProvider = Provider<Duration>(
+  (_) => const Duration(milliseconds: 400),
+);
 
 /// Abre una hoja inferior con título.
 ///
@@ -55,13 +63,48 @@ Future<T?> showAppSheet<T>(
             reverseDuration: Duration(milliseconds: 220),
             curve: AppMotion.enter,
           ),
-    builder: (context) => _SheetFrame(
-      title: title,
-      floating: floating,
-      footer: footer?.call(context),
-      child: builder(context),
+    builder: (context) => _Arrival(
+      child: _SheetFrame(
+        title: title,
+        floating: floating,
+        footer: footer?.call(context),
+        child: builder(context),
+      ),
     ),
   );
+}
+
+/// Deja pasar los toques cuando la hoja ya llegó (ver [sheetArrivalProvider]).
+class _Arrival extends ConsumerStatefulWidget {
+  const _Arrival({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_Arrival> createState() => _ArrivalState();
+}
+
+class _ArrivalState extends ConsumerState<_Arrival> {
+  late bool _ready = _wait == Duration.zero;
+  late final Duration _wait = ref.read(sheetArrivalProvider);
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_ready) return;
+    _timer = Timer(_wait, () => setState(() => _ready = true));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      AbsorbPointer(absorbing: !_ready, child: widget.child);
 }
 
 class _SheetFrame extends StatelessWidget {
@@ -134,6 +177,7 @@ class _SheetFrame extends StatelessWidget {
               ],
             ),
           ),
+          const FailureInSheet(),
           // Siempre desplazable: con texto grande o pantallas bajas, el
           // contenido nunca se corta.
           Flexible(

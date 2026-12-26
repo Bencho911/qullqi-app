@@ -8,6 +8,8 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/failure_in_sheet.dart';
+import 'package:inti/core/widgets/page.dart' show hideKeyboard;
 
 /// Cómo salió lo que se confirma en el aviso.
 enum ToastKind {
@@ -61,7 +63,8 @@ void showToast(
   }
   // Con el teclado abierto taparía el campo que hay que corregir.
   if (kind == ToastKind.failed) {
-    FocusManager.instance.primaryFocus?.unfocus();
+    hideKeyboard();
+    if (FailureInSheet.tell(message)) return;
   }
   final c = context.colors;
   final assisted = MediaQuery.accessibleNavigationOf(context);
