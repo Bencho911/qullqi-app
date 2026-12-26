@@ -61,6 +61,17 @@ List<(String, Color, Color, double)> _pairs(AppColors c) => [
     ('$name sobre hoja', ink, c.surface, 4.5),
     ('tinta sobre fondo de $name', c.ink, soft, 4.5),
   ],
+  // Las barras: lo lleno contra lo que falta, en la página y en el cielo.
+  for (final (name, fill) in [
+    ('avance', c.terraces.first),
+    ('casi en el tope', c.warningFill),
+    ('se pasó', c.danger),
+  ])
+    for (final (where, track) in [
+      ('en la página', c.softPressed),
+      ('en el cielo', c.skySoft),
+    ])
+      ('barra de $name $where', fill, track, 3),
   ('ingreso sobre cielo', c.income, c.sky, 4.5),
   ('peligro sobre cielo', c.danger, c.sky, 4.5),
   ('texto del botón de peligro', c.onDanger, c.danger, 4.5),
