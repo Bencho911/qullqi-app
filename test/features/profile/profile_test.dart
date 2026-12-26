@@ -321,6 +321,7 @@ void main() {
       await tapText(tester, 'Deshacer');
       expect(container.read(currentUserProvider).hasBusiness, isTrue);
       expect(container.read(scopeProvider), Scope.business);
+      expect(find.text('Tu negocio está otra vez a la vista'), findsOneWidget);
     });
 
     testWidgets('sin negocio no hay selector ni avisos de facturas', (

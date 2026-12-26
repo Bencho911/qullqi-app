@@ -29,7 +29,11 @@ class BusinessTile extends ConsumerWidget {
         .update(container.read(currentUserProvider).copyWith(hasBusiness: on));
 
     if (on) {
-      await save(on: true);
+      await runOrExplain(
+        context,
+        () => save(on: true),
+        failed: 'No pudimos cambiarlo. Tu negocio sigue oculto.',
+      );
       return;
     }
     final sure = await showAppSheet<bool>(
@@ -38,17 +42,13 @@ class BusinessTile extends ConsumerWidget {
       builder: (_) => const _WhatHides(),
     );
     if (!(sure ?? false) || !context.mounted) return;
-    final done = await runOrExplain(
+    await changeAndTell(
       context,
       () => save(on: false),
+      done: 'Ocultamos tu negocio',
+      undo: () => save(on: true),
+      undone: 'Tu negocio está otra vez a la vista',
       failed: 'No pudimos cambiarlo. Tu negocio sigue a la vista.',
-    );
-    if (!done || !context.mounted) return;
-    showToast(
-      context,
-      'Ocultamos tu negocio',
-      actionLabel: 'Deshacer',
-      onAction: () => unawaited(save(on: true)),
     );
   }
 

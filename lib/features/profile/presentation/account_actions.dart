@@ -14,7 +14,8 @@ import 'package:inti/features/auth/data/auth_repository.dart';
 const String signOutMessage =
     'Borramos el PIN de este teléfono y dejan de llegarte avisos aquí. Tus '
     'cuentas, movimientos y metas siguen guardados: para volver a entrar '
-    'necesitas tu correo y tu contraseña.';
+    'necesitas tu correo y tu contraseña. Si entra otra persona, no ve nada '
+    'tuyo.';
 
 /// Cierra la sesión en este teléfono.
 Future<void> endSession(
