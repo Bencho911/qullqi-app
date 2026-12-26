@@ -7,7 +7,11 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/data/one_step.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/add/data/receipt_reader.dart';
+import 'package:inti/features/add/domain/add_prefill.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -87,8 +91,86 @@ final List<AppScreen> transactionScreens = [
     overrides: [_transactionsStale],
   ),
   const AppScreen('21-gasto', Routes.addExpense),
+  AppScreen(
+    '21b-gasto-cuenta',
+    Routes.addExpense,
+    act: (t) => _openField(t, 'Pagaste con'),
+  ),
+  AppScreen(
+    '21c-gasto-comercio',
+    Routes.addExpense,
+    act: (t) => _openField(t, 'Comercio y nota'),
+  ),
+  AppScreen(
+    '21d-gasto-categorias',
+    Routes.addExpense,
+    act: (t) => _openField(t, 'Más'),
+  ),
+  AppScreen(
+    '21e-gasto-efectivo',
+    Routes.addExpense,
+    overrides: [
+      accountsAre(() => Stream.value([_cash])),
+    ],
+  ),
+  AppScreen(
+    '21f-gasto-dolares',
+    Routes.addExpense,
+    overrides: [
+      accountsAre(() => Stream.value([_dollars])),
+    ],
+    act: (t) => _type(t, ['2', '0', 'Coma', '5']),
+  ),
+  const AppScreen(
+    '21g-gasto-factura',
+    Routes.addExpense,
+    extra: AddPrefill.receipt(
+      amount: 85400,
+      title: 'Éxito Calle 80',
+      categoryId: 'mercado',
+      nit: '890.900.608-9',
+    ),
+  ),
+  AppScreen(
+    '21h-gasto-sin-monto',
+    Routes.addExpense,
+    act: (t) => tapOn(t, find.text('Registrar gasto')),
+  ),
+  AppScreen(
+    '21i-gasto-sugerencia',
+    Routes.addExpense,
+    act: (t) async {
+      await _type(t, ['9', '9', 'Tres ceros', 'Tres ceros']);
+      await _openField(t, 'Comercio y nota');
+      await writeIn(t, 'Comercio o persona', 'Netflix');
+      await writeIn(t, 'Nota (si quieres)', 'La que compartimos con Laura');
+      await tapOn(t, find.text('Usar estos datos'));
+    },
+  ),
+  AppScreen(
+    '21j-gasto-sin-cuentas',
+    Routes.addExpense,
+    overrides: [accountsAre(() => Stream.value(const []))],
+  ),
+  AppScreen(
+    '21k-gasto-cuentas-fallan',
+    Routes.addExpense,
+    overrides: [accountsAre(() => Stream.error(Exception('sin red')))],
+  ),
   const AppScreen('22-ingreso', Routes.addIncome),
   const AppScreen('24-escanear', Routes.scanReceipt),
+  AppScreen(
+    '24b-escanear-ilegible',
+    Routes.scanReceipt,
+    overrides: [_reads(ReceiptProblem.unreadable)],
+    act: (t) => tapOn(t, find.text('Abrir la cámara')),
+  ),
+  AppScreen(
+    '24c-escanear-sin-camara',
+    Routes.scanReceipt,
+    overrides: [_reads(ReceiptProblem.cameraDenied)],
+    act: (t) => tapOn(t, find.text('Abrir la cámara')),
+  ),
   const AppScreen('25-importar-extracto', Routes.importStatement),
   AppScreen(
     '25b-importar-clave',
@@ -305,6 +387,59 @@ final List<Transaction> _toReview = [
       source: TransactionSource.imported,
     ),
 ];
+
+/// Toca teclas del teclado de montos, por su nombre. En una pantalla muy baja
+/// el teclado también se desliza.
+Future<void> _type(WidgetTester tester, List<String> keys) async {
+  for (final k in keys) {
+    final key = find.bySemanticsLabel(k).last;
+    await tester.ensureVisible(key);
+    await tester.pumpAndSettle();
+    await tester.tap(key);
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Toca un dato del formulario, aunque haya que deslizar para verlo.
+Future<void> _openField(WidgetTester tester, String label) =>
+    tapOn(tester, find.text(label, skipOffstage: false));
+
+final Account _cash = Account(
+  id: 'efectivo',
+  institution: 'Efectivo',
+  kind: AccountKind.cash,
+  last4: '',
+  ownership: Ownership.personal,
+  balance: 200000,
+  status: ConnectionStatus.manual,
+  lastSync: DateTime(2026, 10, 24),
+);
+
+final Account _dollars = Account(
+  id: 'wise',
+  institution: 'Wise',
+  kind: AccountKind.savings,
+  last4: '',
+  ownership: Ownership.personal,
+  balance: 1230000,
+  status: ConnectionStatus.manual,
+  lastSync: DateTime(2026, 10, 24),
+  currency: Currency.usd,
+  rate: 4100,
+);
+
+/// La cámara falla siempre por [problem].
+Override _reads(ReceiptProblem problem) =>
+    receiptReaderProvider.overrideWithValue(_FailingReader(problem));
+
+class _FailingReader implements ReceiptReader {
+  const _FailingReader(this.problem);
+
+  final ReceiptProblem problem;
+
+  @override
+  Future<AddPrefill?> read() async => throw ReceiptException(problem);
+}
 
 Override _transactionsAre(List<Transaction> list) =>
     transactionsProvider.overrideWith((ref) => Stream.value(list));

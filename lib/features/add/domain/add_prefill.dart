@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Datos que ya se saben al abrir (p. ej. los de una factura escaneada).
+/// Datos que ya se saben al abrir: la cuenta desde la que se abrió, o lo que se
+/// leyó de una factura.
 @immutable
 class AddPrefill {
   const AddPrefill({
@@ -8,10 +9,21 @@ class AddPrefill {
     this.title,
     this.categoryId,
     this.note,
-    this.nit,
     this.accountId,
-  });
+  }) : nit = null,
+       scanned = false;
 
+  /// Lo que se leyó de una factura: la pantalla pide comprobarlo.
+  const AddPrefill.receipt({
+    this.amount,
+    this.title,
+    this.categoryId,
+    this.note,
+    this.nit,
+  }) : accountId = null,
+       scanned = true;
+
+  /// En pesos.
   final int? amount;
   final String? title;
   final String? categoryId;
@@ -22,4 +34,7 @@ class AddPrefill {
 
   /// La cuenta desde la que se abrió. Se puede cambiar.
   final String? accountId;
+
+  /// Vino de una factura. Venir con la cuenta puesta no es haber leído nada.
+  final bool scanned;
 }
