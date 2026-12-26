@@ -25,7 +25,7 @@ Siete especialistas revisaron la app sin tocar el código: UX, visual, sistema d
 
 | Hallazgo | Impacto | Códigos | Solución |
 |---|---|---|---|
-| "Puedes gastar por día" contradecía al disponible: $765.250 por 8 días son 6,1 millones, y el disponible era de 3,2 | Seguir ese consejo deja en cero antes del arriendo | UX-01, V01, T1 | Pasa a "Cómo va octubre", dice hasta cuándo sirve y cuánto falta por descontar. La fórmula no cambió: es decisión del dueño |
+| "Puedes gastar por día" contradecía al disponible: $765.250 por 8 días son 6,1 millones, y el disponible era de 3,2 | Seguir ese consejo deja en cero antes del arriendo | UX-01, V01, T1 | Pasa a "Cómo va octubre" y dice hasta cuándo sirve. Con aprobación del dueño, ahora reparte lo disponible: $401.084, igual en el Inicio, el widget y Siri |
 | El teclado de montos quedaba bajo el botón en teléfonos pequeños, con texto grande o en horizontal | No se podía escribir el monto | M1, V02, A11Y-02, ING-05, UX-12 | `KeypadPage`: cifra, teclas y botón siempre a la vista; en horizontal, dos columnas |
 | Una respuesta perdida al mover plata decía "no se movió nada" y ofrecía reintentar | Transferir dos veces | T2, ING-02 | Cuarto resultado, "No sabemos si se movió", sin reintento, y un identificador por solicitud |
 | Un doble toque creaba dos facturas o cobraba dos veces | Ingresos e IVA inflados | M4, ING-04 | Una acción a la vez en pantalla y repositorios que no repiten |
@@ -65,7 +65,7 @@ Siete especialistas revisaron la app sin tocar el código: UX, visual, sistema d
 
 ## Contradicciones y cómo se resolvieron
 
-- **Quitar o conservar "por día".** Contenido pedía quitarlo y UX moverlo. Se conserva, abajo y con su plazo: es una función existente y la fórmula es decisión del dueño.
+- **Quitar o conservar "por día".** Contenido pedía quitarlo y UX moverlo. Se conserva, abajo y con su plazo: es una función existente. La fórmula la decidió el dueño: reparte lo disponible.
 - **Tarjetas o filas.** Visual pedía menos bloques y sistema una sola tarjeta. Ganaron las filas: la única superficie con relleno es el objeto cuenta.
 - **Migrar a `material_ui`.** Ingeniería lo propuso para recuperar las transiciones. Se logró lo mismo definiendo la página de cada ruta, sin tocar 110 archivos. Queda recomendado para cuando Flutter 3.50 retire la versión actual.
 - **Barra nativa de iOS o propia.** Se hizo propia, con las costumbres de cada sistema: flotante y translúcida en iPhone, de borde a borde en Android.

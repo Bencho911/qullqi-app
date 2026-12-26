@@ -800,13 +800,18 @@ void main() {
       );
     });
 
-    testWidgets('la cifra por día dice hasta cuándo y qué no descuenta', (
+    testWidgets('la cifra por día reparte lo disponible y dice hasta cuándo', (
       tester,
     ) async {
       await pumpApp(tester, size: tall);
       expect(find.text('Por día hasta el 31 de octubre'), findsOneWidget);
+      // $3.208.672 en 8 días.
+      expect(find.text(r'$401.084'), findsOneWidget);
+      // La otra cifra del mes no descuenta lo que vence después, y lo dice.
       expect(
-        find.textContaining(r'Después vienen $2.913.328 más.'),
+        find.text(
+          r'Lo que quedaría el 31 no descuenta $2.913.328 que vencen después.',
+        ),
         findsOneWidget,
       );
     });

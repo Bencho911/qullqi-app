@@ -136,6 +136,11 @@ void main() {
         final s = container.read(widgetSnapshotProvider)!;
         final home = container.read(homeDataProvider).requireValue;
         expect(s.perDay, home.forecast.perDay);
+        // Gastándolo cada día todavía alcanza para todo lo que vence.
+        expect(
+          s.perDay! * home.forecast.daysLeft,
+          lessThanOrEqualTo(s.available!),
+        );
         expect(s.perDayUntil, DateTime(2026, 10, 31));
       });
     }
@@ -175,8 +180,8 @@ void main() {
       expect(
         json['spoken'],
         'Puedes gastar 3.208.672 pesos después de pagar lo que vence en los '
-        'próximos 30 días. Son 765.250 pesos por día hasta el 31 de octubre, '
-        'contando solo lo que vence en octubre.',
+        'próximos 30 días. Alcanza para 401.084 pesos por día hasta el 31 de '
+        'octubre.',
       );
     });
 
@@ -240,9 +245,9 @@ void main() {
       expect(
         s.spoken,
         'Puedes gastar 100.000 pesos después de pagar lo que vence en los '
-        'próximos 30 días. Son 12.500 pesos por día hasta el 31 de octubre, '
-        'contando solo lo que vence en octubre. Ojo: al ritmo que llevas, te '
-        'quedas corto antes de que termine octubre.',
+        'próximos 30 días. Alcanza para 12.500 pesos por día hasta el 31 de '
+        'octubre. Ojo: al ritmo que llevas, te quedas corto antes de que '
+        'termine octubre.',
       );
     });
 

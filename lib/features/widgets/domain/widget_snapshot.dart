@@ -181,14 +181,9 @@ WidgetSnapshot buildWidgetSnapshot({
 DateTime _endOfMonth(DateTime now) => DateTime(now.year, now.month + 1, 0);
 
 /// Cuánto por día hasta que acabe el mes: la misma cifra del Inicio, para que
-/// el widget y la app nunca digan dos distintas. `null` el último día o si no
-/// queda nada disponible.
-int? _perDay(HomeData data) {
-  final month = data.forecast;
-  final says =
-      month.daysLeft > 1 && month.perDay > 0 && data.summary.available > 0;
-  return says ? month.perDay : null;
-}
+/// el widget y la app nunca digan dos distintas.
+int? _perDay(HomeData data) =>
+    data.forecast.hasPerDay ? data.forecast.perDay : null;
 
 /// La respuesta a "¿Cuánto puedo gastar?", dicha en voz alta. Se arma aquí, con
 /// las palabras y los plazos de la app, y no en Swift, donde nada la prueba.
@@ -223,11 +218,7 @@ String _answer(HomeData data, {required bool showAmounts}) {
   );
   if (_perDay(data) case final perDay?) {
     final last = Dates.dayMonth(_endOfMonth(data.now));
-    // Como en el Inicio: esa cuenta no descuenta lo que vence después.
-    said.write(
-      ' Son ${Cop.spoken(perDay)} por día hasta el $last, contando solo lo que '
-      'vence en ${Dates.month(data.now)}.',
-    );
+    said.write(' Alcanza para ${Cop.spoken(perDay)} por día hasta el $last.');
   }
   if (data.forecast.runsShort) {
     said.write(

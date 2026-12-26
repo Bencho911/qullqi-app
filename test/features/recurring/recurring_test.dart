@@ -231,7 +231,11 @@ void main() {
       // arriendo vence el 1 de noviembre.
       expect(f.dueThisMonth, 1498000);
       expect(f.free, 7800000 - 1498000);
-      expect(f.perDay, (7800000 - 1498000) ~/ 8);
+      // Por día reparte lo disponible, que ya descuenta también lo de
+      // noviembre: gastándolo todos los días alcanza para todo.
+      expect(f.perDay, summary.available ~/ 8);
+      expect(f.perDay * 8, lessThanOrEqualTo(summary.available));
+      expect(f.hasPerDay, isTrue);
       // Éxito + Starbucks + Figma + Terpel + Farmatodo + 2 Rappi + cuota de
       // manejo en 30 días; Netflix, Spotify y el arriendo van aparte.
       expect(f.typicalDaily, 473000 ~/ 30);
@@ -270,8 +274,30 @@ void main() {
         now: now,
       );
       expect(f.perDay, 0);
+      expect(f.hasPerDay, isFalse);
       expect(f.projectedEnd, 0);
     });
+
+    test(
+      'si falta para lo que vence después del mes, tampoco hay "por día"',
+      () {
+        // Lo de octubre alcanza, pero el arriendo del 1 de noviembre no.
+        final f = MonthForecast.compute(
+          summary: const MoneySummary(
+            liquid: 1000000,
+            committed: 1200000,
+            netWorth: 1000000,
+            payments: [],
+          ),
+          transactions: const [],
+          fixedKeys: const {},
+          now: now,
+        );
+        expect(f.free, 1000000);
+        expect(f.perDay, 0);
+        expect(f.hasPerDay, isFalse);
+      },
+    );
   });
 
   group('Pantallas', () {

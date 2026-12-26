@@ -59,7 +59,7 @@ class MonthForecast {
       daysLeft: daysLeft,
       dueThisMonth: due,
       free: free,
-      perDay: free > 0 ? free ~/ daysLeft : 0,
+      perDay: summary.available > 0 ? summary.available ~/ daysLeft : 0,
       typicalDaily: typical,
       projectedEnd: free - typical * (daysLeft - 1),
     );
@@ -74,7 +74,8 @@ class MonthForecast {
   /// Lo que tienes menos esos pagos.
   final int free;
 
-  /// Lo que puedes gastar por día sin quedarte corto.
+  /// Lo disponible, repartido entre los días que quedan del mes. Gastando eso
+  /// cada día alcanza para todo lo que vence en 30 días, no solo lo del mes.
   final int perDay;
 
   /// Lo que sueles gastar por día (sin pagos fijos ni recurrentes).
@@ -84,4 +85,8 @@ class MonthForecast {
   final int projectedEnd;
 
   bool get runsShort => projectedEnd < 0;
+
+  /// Si tiene sentido decir cuánto por día: queda algo que repartir y más de un
+  /// día en el que repartirlo.
+  bool get hasPerDay => perDay > 0 && daysLeft > 1;
 }

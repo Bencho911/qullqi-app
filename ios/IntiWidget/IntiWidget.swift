@@ -59,7 +59,7 @@ struct QSnapshot: Codable {
             runsShort: false,
             unread: 2,
             available: 3_208_672,
-            perDay: 765_250,
+            perDay: 401_084,
             perDayUntil: day(7),
             netWorth: 22_623_800,
             payments: [
@@ -148,7 +148,7 @@ extension QSnapshot {
         return isShort ? "Te faltan" : "Disponible"
     }
 
-    /// "$765 mil por día hasta el 31". Nada si no queda qué repartir, o si ya
+    /// "$401 mil por día hasta el 31". Nada si no queda qué repartir, o si ya
     /// pasó el mes con que se calculó.
     func perDayText(on now: Date) -> String? {
         guard
