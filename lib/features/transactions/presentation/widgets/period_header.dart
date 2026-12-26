@@ -12,9 +12,11 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/domain/period_flow.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 import 'package:inti/features/transactions/presentation/widgets/sun_bars.dart';
 
 /// Cuánto se fue en el período y cómo se repartió en los días. Va sobre el
@@ -24,8 +26,7 @@ class PeriodHeader extends StatelessWidget {
     required this.view,
     required this.onFilter,
     super.key,
-    this.title,
-    this.card = false,
+    this.account,
   });
 
   final TransactionsView view;
@@ -33,35 +34,50 @@ class PeriodHeader extends StatelessWidget {
   /// Recibe el filtro con el mes elegido.
   final ValueChanged<TransactionFilter> onFilter;
 
-  /// De qué es la cifra, si no basta con el período (una sola cuenta).
-  final String? title;
-
-  /// Son los movimientos de una tarjeta: ahí no entra plata.
-  final bool card;
+  /// Si son los movimientos de una sola cuenta, cuál.
+  final Account? account;
 
   @override
   Widget build(BuildContext context) {
     final flow = view.flow;
     final last = flow.today ?? flow.bars.length;
+    final own = account;
+    // En una tarjeta no entra plata: solo se gasta.
+    final card = own?.isCard ?? false;
+    final title = own == null
+        ? flow.title
+        : 'Gastaste con ${own.shortName} ${flow.when}';
+    final large = isLargeText(context);
+    final steps = flow.range == DateRange.month
+        ? _MonthSteps(view: view, onFilter: onFilter)
+        : null;
+    // De una categoría o de un solo tipo, la cifra ya lo dice todo.
+    final explains =
+        !card && flow.filter.kind == null && flow.filter.categoryIds.isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Figure(
-          // Otro mes es otra cifra: aparece, no cuenta desde la anterior.
-          key: ValueKey(flow.name),
-          label: title ?? flow.title,
-          value: flow.totals.expense,
+          // Otro mes u otro filtro es otra cifra: aparece, no cuenta desde la
+          // anterior.
+          key: ValueKey(title),
+          label: title,
+          value: flow.value,
           caption: card ? flow.cardCaption : flow.caption,
-          onInfo: card ? null : () => _explain(context, flow),
-          trailing: flow.range == DateRange.month
-              ? _MonthSteps(view: view, onFilter: onFilter)
-              : null,
+          onInfo: explains ? () => _explain(context, flow) : null,
+          trailing: large ? null : steps,
         ),
+        // Con letra grande, al lado de las flechas no cabe ni "Bancolombia".
+        if (large && steps != null)
+          Padding(
+            padding: const EdgeInsets.only(left: AppSpace.gutter - AppSpace.sm),
+            child: steps,
+          ),
         const SizedBox(height: AppSpace.xs),
         SunBars(
           values: [
             for (final (i, b) in flow.bars.indexed)
-              if (i > last) null else b.spent,
+              if (i > last) null else b.amount,
           ],
           sunAt: flow.today,
           semanticLabel: flow.spoken,
@@ -74,10 +90,12 @@ class PeriodHeader extends StatelessWidget {
   void _explain(BuildContext context, PeriodFlow flow) {
     final router = GoRouter.of(context);
     final t = flow.totals;
+    // El resumen es de todas las cuentas.
+    final place = account?.shortName ?? flow.place;
     unawaited(
       showAppSheet<void>(
         context,
-        title: 'Tu plata en ${flow.name}',
+        title: '${place.isEmpty ? 'Tu plata' : place} ${flow.when}',
         builder: (context) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -100,14 +118,26 @@ class PeriodHeader extends StatelessWidget {
                   : 'No contamos los ${Cop.format(t.moved)} que pasaste entre '
                         'tus cuentas: esa plata sigue siendo tuya.',
             ),
+            if (t.toReviewCount > 0)
+              SectionNote(
+                'Tampoco sumamos ${Cop.format(t.toReview)} de '
+                '${movementsLabel(t.toReviewCount)} por revisar: dinos primero '
+                'si son traslados.',
+              ),
             Padding(
               padding: AppSpace.side.copyWith(top: AppSpace.sm),
               child: AppButton.secondary(
-                label: 'Ver en qué se fue',
+                label: place.isEmpty
+                    ? 'Ver en qué se fue'
+                    : 'Ver el resumen de todas tus cuentas',
                 icon: AppIcons.summary,
                 onPressed: () {
                   Navigator.of(context).pop();
-                  unawaited(router.push<void>(Routes.summaries));
+                  // El del mes que se está mirando; de un rango libre, el del
+                  // mes en que termina.
+                  unawaited(
+                    router.push<void>(Routes.summariesOf(flow.bars.last.date)),
+                  );
                 },
               ),
             ),
@@ -116,6 +146,22 @@ class PeriodHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// La cabecera mientras carga: las medidas de [PeriodHeader] y su tierra.
+class PeriodLoading extends StatelessWidget {
+  const PeriodLoading({super.key});
+
+  @override
+  Widget build(BuildContext context) => SkySkeleton(
+    info: true,
+    chart:
+        AppSpace.xs +
+        SunBars.defaultHeight +
+        // Con letra grande las flechas del mes van en su propia línea.
+        (isLargeText(context) ? AppSize.touch : 0),
+    ground: PeriodGround.heightOf(context),
+  );
 }
 
 /// Mes anterior y siguiente. Saltan los meses sin movimientos.
@@ -158,6 +204,15 @@ class PeriodGround extends StatelessWidget {
 
   final PeriodFlow flow;
 
+  static const double _air = AppSpace.xxs + 2;
+
+  /// Cuánto mide con la letra que use la persona.
+  static double heightOf(BuildContext context) {
+    const style = AppTypography.micro;
+    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+    return line * style.height! + _air * 2;
+  }
+
   String _label(FlowBar bar) => switch (flow.range) {
     DateRange.month => '${bar.date.day}',
     DateRange.last30 => Dates.dayMonth(bar.date),
@@ -176,10 +231,7 @@ class PeriodGround extends StatelessWidget {
       child: BleedBox(
         color: c.ground,
         child: Padding(
-          padding: AppSpace.side.copyWith(
-            top: AppSpace.xxs + 2,
-            bottom: AppSpace.xxs + 2,
-          ),
+          padding: AppSpace.side.copyWith(top: _air, bottom: _air),
           child: LayoutBuilder(
             builder: (context, box) {
               final width = box.maxWidth;

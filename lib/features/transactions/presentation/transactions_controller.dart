@@ -9,6 +9,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -28,12 +29,19 @@ final transactionFilterProvider =
 class TransactionFilterNotifier extends Notifier<TransactionFilter> {
   @override
   TransactionFilter build() {
-    // En otra vista son otras cuentas: ese filtro se suelta. El mes y lo demás
+    // Las cuentas que no se ven en la otra vista se sueltan. El mes y lo demás
     // siguen, para comparar lo personal con el negocio.
-    ref.listen(
-      scopeProvider,
-      (_, _) => state = state.copyWith(accountIds: const {}),
-    );
+    ref.listen(scopeProvider, (_, scope) {
+      if (scope == Scope.all || state.accountIds.isEmpty) return;
+      final accounts = ref.read(accountsProvider).value ?? const <Account>[];
+      state = state.copyWith(
+        accountIds: {
+          for (final a in accounts)
+            if (state.accountIds.contains(a.id) && a.ownership.visibleIn(scope))
+              a.id,
+        },
+      );
+    });
     return const TransactionFilter();
   }
 
@@ -73,16 +81,17 @@ class TransactionsSource {
     required this.all,
     required this.accounts,
     required this.now,
-    this.stale = false,
+    this.others = const [],
   });
 
   /// Del más reciente al más antiguo.
   final List<Transaction> all;
+
+  /// Los que la vista deja por fuera: en Personal, los del negocio. Solo sirven
+  /// para decir dónde están cuando aquí no hay nada.
+  final List<Transaction> others;
   final List<Account> accounts;
   final DateTime now;
-
-  /// La última actualización falló: se ve lo anterior.
-  final bool stale;
 
   late final Map<String, String> _names = {
     for (final a in accounts) a.id: a.shortName,
@@ -91,14 +100,25 @@ class TransactionsSource {
     for (final t in all) t.id: searchTextOf(t, _names[t.accountId] ?? ''),
   };
 
+  String _nameOf(String accountId) => _names[accountId] ?? '';
+
   List<Transaction> matching(TransactionFilter f) => applyFilter(
     all,
     f,
     scope: Scope.all,
     now: now,
-    accountName: (id) => _names[id] ?? '',
+    accountName: _nameOf,
     searchText: (t) => _text[t.id]!,
   );
+
+  /// Cuántos de [others] cumplen lo mismo.
+  int matchingOthers(TransactionFilter f) => applyFilter(
+    others,
+    f,
+    scope: Scope.all,
+    now: now,
+    accountName: _nameOf,
+  ).length;
 
   TransactionsView view(TransactionFilter f) {
     final shown = matching(f);
@@ -110,7 +130,7 @@ class TransactionsSource {
     return TransactionsView(
       source: this,
       filter: f,
-      flow: PeriodFlow.of(all, f, now),
+      flow: PeriodFlow.of(all, f, now, accountName: _nameOf),
       groups: groupByDay(shown, now),
       totals: FlowTotals.of(shown),
       count: shown.length,
@@ -145,7 +165,7 @@ class TransactionsView {
   final TransactionsSource source;
   final TransactionFilter filter;
 
-  /// La cifra del período: no cambia al buscar ni al filtrar.
+  /// La cifra de lo que se pidió ver. Los filtros la cambian; buscar, no.
   final PeriodFlow flow;
   final List<DayGroup> groups;
 
@@ -159,6 +179,9 @@ class TransactionsView {
 
   /// Cuántos más cumplen la búsqueda o el filtro en otras fechas.
   final int elsewhere;
+
+  /// Cuántos cumplen lo mismo por fuera de la vista (Personal o Negocio).
+  late final int hidden = source.matchingOthers(filter);
 
   /// Encabezados de día y movimientos en una sola lista, para construir solo
   /// lo que se ve.
@@ -177,54 +200,74 @@ final transactionsSourceProvider = Provider<AsyncValue<TransactionsSource>>((
   ref,
 ) {
   final scope = ref.watch(scopeProvider);
-  return _source(ref, (t) => t.ownership.visibleIn(scope));
+  // Con el negocio oculto no se nombra lo que hay en él.
+  final business = ref.watch(currentUserProvider.select((u) => u.hasBusiness));
+  return _source(
+    ref,
+    (t) => t.ownership.visibleIn(scope),
+    keepOthers: business && scope != Scope.all,
+  );
 });
 
 final transactionsViewProvider = Provider<AsyncValue<TransactionsView>>((ref) {
   final filter = ref.watch(transactionFilterProvider);
-  return ref.watch(transactionsSourceProvider).whenData((s) => s.view(filter));
+  final source = ref.watch(transactionsSourceProvider);
+  return combineAsync([source], () => source.requireValue.view(filter));
 });
 
 final ProviderFamily<AsyncValue<TransactionsView>, String>
 accountTransactionsViewProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsView>, String>((ref, id) {
       final filter = ref.watch(accountFilterProvider(id));
-      return _source(ref, (t) => t.touches(id)).whenData((s) => s.view(filter));
+      final source = _source(ref, (t) => t.touches(id));
+      return combineAsync([source], () => source.requireValue.view(filter));
     });
 
 AsyncValue<TransactionsSource> _source(
   Ref ref,
-  bool Function(Transaction t) test,
-) {
+  bool Function(Transaction t) test, {
+  bool keepOthers = false,
+}) {
   final txs = ref.watch(transactionsProvider);
   final accounts = ref.watch(accountsProvider);
   final now = ref.watch(nowProvider);
-  final sources = [txs, accounts];
   return combineAsync(
-    sources,
+    [txs, accounts],
     () => TransactionsSource(
       all: txs.requireValue.where(test).toList(),
+      others: keepOthers
+          ? txs.requireValue.where((t) => !test(t)).toList()
+          : const [],
       accounts: accounts.requireValue,
       now: now,
-      stale: anyStale(sources),
     ),
   );
 }
 
 /// Traslados detectados que esperan confirmación, en todas las cuentas: suelen
-/// pasar entre lo personal y el negocio.
-final transfersToReviewProvider = Provider<AsyncValue<List<Transaction>>>(
-  (ref) => ref
-      .watch(transactionsProvider)
-      .whenData((list) => list.where((t) => t.needsReview).toList()),
-);
+/// pasar entre lo personal y el negocio. Con el negocio oculto, solo los
+/// personales.
+final transfersToReviewProvider = Provider<AsyncValue<List<Transaction>>>((
+  ref,
+) {
+  final txs = ref.watch(transactionsProvider);
+  final business = ref.watch(currentUserProvider.select((u) => u.hasBusiness));
+  return combineAsync(
+    [txs],
+    () => [
+      for (final t in txs.requireValue)
+        if (t.needsReview && (business || t.ownership == Ownership.personal)) t,
+    ],
+  );
+});
 
 /// Un movimiento por id (para el detalle). `null` si ya no existe.
 final ProviderFamily<AsyncValue<Transaction?>, String> transactionByIdProvider =
     Provider.family<AsyncValue<Transaction?>, String>((ref, id) {
-      return ref
-          .watch(transactionsProvider)
-          .whenData((list) => list.where((t) => t.id == id).firstOrNull);
+      final txs = ref.watch(transactionsProvider);
+      return combineAsync([
+        txs,
+      ], () => txs.requireValue.where((t) => t.id == id).firstOrNull);
     });
 
 /// [changeAndTell] para un movimiento que pasa de [before] a [after], con lo

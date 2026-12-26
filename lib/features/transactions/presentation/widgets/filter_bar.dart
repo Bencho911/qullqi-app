@@ -19,6 +19,7 @@ class FilterBar extends StatelessWidget {
     required this.accounts,
     required this.onFilter,
     super.key,
+    this.showOwnership = false,
   });
 
   final TransactionsSource source;
@@ -26,6 +27,9 @@ class FilterBar extends StatelessWidget {
 
   /// Las que se pueden elegir en la vista activa.
   final List<Account> accounts;
+
+  /// Marca las cuentas del negocio en la hoja.
+  final bool showOwnership;
   final ValueChanged<TransactionFilter> onFilter;
 
   static const _kinds = <(TransactionKind?, String)>[
@@ -41,8 +45,12 @@ class FilterBar extends StatelessWidget {
       source: source,
       filter: filter,
       accounts: accounts,
+      showOwnership: showOwnership,
     );
-    if (picked != null) onFilter(picked);
+    if (picked == null) return;
+    onFilter(picked);
+    // La cifra es otra: se vuelve arriba, donde dice de qué es.
+    if (context.mounted) Scrollable.maybeOf(context)?.position.jumpTo(0);
   }
 
   /// Lo elegido en la hoja, con el filtro que queda al quitarlo.

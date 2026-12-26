@@ -71,7 +71,10 @@ class _DayHeader extends StatelessWidget {
         ? ('Gastaste', t.expense)
         : t.income > 0
         ? ('Entraron', t.income)
-        : ('Pasaste', t.moved);
+        : t.moved > 0
+        ? ('Pasaste', t.moved)
+        // Todavía no es gasto ni ingreso: falta la respuesta.
+        : ('Por revisar', t.toReview);
     return Semantics(
       header: true,
       label: '${group.label}. $verb ${Cop.spoken(amount)}',

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
@@ -11,6 +14,7 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 import 'package:inti/features/transactions/presentation/widgets/period_header.dart';
@@ -38,14 +42,11 @@ class AccountTransactionsPage extends ConsumerWidget {
       header: switch (view) {
         AsyncValue(:final value?) when !value.isEmpty => PeriodHeader(
           view: value,
-          title: account == null
-              ? null
-              : 'Gastaste con ${account.shortName} en ${value.flow.name}',
-          card: account?.isCard ?? false,
+          account: account,
           onFilter: filters.set,
         ),
         AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-        _ => const SkySkeleton(info: true, chart: 92),
+        _ => const PeriodLoading(),
       },
       slivers: switch (view) {
         AsyncValue(:final value?) when value.isEmpty => [
@@ -57,13 +58,23 @@ class AccountTransactionsPage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PeriodGround(flow: value.flow),
+                FreshnessNotice(accountSources),
                 TransactionsSearch(
-                  hint: 'Comercio o nota',
+                  hint: isLargeText(context)
+                      ? 'Buscar'
+                      : 'Comercio, nota o valor',
                   value: value.filter.query,
                   onChanged: (q) =>
                       filters.set(value.filter.copyWith(query: q)),
                 ),
-                if (value.filter.isPartial && value.count > 0)
+                if (value.filter.range != DateRange.month)
+                  _RangeChip(
+                    label: value.filter.range.label,
+                    onClear: () => filters.set(
+                      value.filter.copyWith(range: DateRange.month),
+                    ),
+                  ),
+                if (value.filter.query.trim().isNotEmpty && value.count > 0)
                   ListResults(view: value),
               ],
             ),
@@ -83,6 +94,7 @@ class AccountTransactionsPage extends ConsumerWidget {
           SliverToBoxAdapter(
             child: LoadError(
               what: 'los movimientos de esta cuenta',
+              retrying: view.isLoading,
               onRetry: () =>
                   retryAll(ref, [transactionsProvider, accountsProvider]),
             ),
@@ -90,19 +102,42 @@ class AccountTransactionsPage extends ConsumerWidget {
         ],
         _ => [
           SliverToBoxAdapter(
-            child: Semantics(
-              label: 'Cargando los movimientos de esta cuenta',
-              liveRegion: true,
-              child: const Padding(
-                padding: EdgeInsets.only(top: AppSpace.xl),
-                child: SkeletonRows(count: 6),
-              ),
+            child: LoadingRows(
+              what: 'los movimientos de esta cuenta',
+              count: 6,
+              onRetry: () =>
+                  retryAll(ref, [transactionsProvider, accountsProvider]),
             ),
           ),
         ],
       },
     );
   }
+}
+
+/// Se está viendo más que un mes: lo dice y deja volver.
+class _RangeChip extends StatelessWidget {
+  const _RangeChip({required this.label, required this.onClear});
+
+  final String label;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: AppSpace.side.copyWith(top: AppSpace.xs),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: AppChip(
+        label: label,
+        trailingIcon: AppIcons.close,
+        semanticLabel: 'Quitar el filtro $label',
+        onTap: () {
+          Haptics.select();
+          onClear();
+        },
+      ),
+    ),
+  );
 }
 
 /// La cuenta existe, pero aún no trae historia; o ya no está en Inti.

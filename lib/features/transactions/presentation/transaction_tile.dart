@@ -101,6 +101,8 @@ class TransactionTile extends StatelessWidget {
       ]),
       leading: CategoryIcon(t.category),
       title: t.title,
+      // Lo que escribe el banco es largo, y es lo único que dice qué fue.
+      titleMaxLines: 5,
       subtitle: subtitle,
       tags: [
         if (onItsWay) const Tag('En camino', tone: TagTone.transfer),

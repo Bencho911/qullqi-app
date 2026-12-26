@@ -19,10 +19,12 @@ class SunBars extends StatelessWidget {
     required this.sunAt,
     required this.semanticLabel,
     super.key,
-    this.height = 72,
+    this.height = defaultHeight,
     this.maxBarWidth = 22,
     this.padding = AppSpace.side,
   });
+
+  static const double defaultHeight = 72;
 
   /// En pesos, de la más antigua a la más reciente. `null` es lo que aún no
   /// pasa: queda vacío.

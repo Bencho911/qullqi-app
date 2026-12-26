@@ -39,6 +39,46 @@ void main() {
         greaterThanOrEqualTo(3),
       );
     });
+
+    List<String> found(String query) =>
+        run(TransactionFilter(query: query)).map((t) => t.title).toList();
+
+    test('las palabras en cualquier orden', () {
+      for (final q in ['chapinero exito', 'exito nequi', 'Nequi  éxito']) {
+        expect(found(q), ['Éxito Chapinero'], reason: q);
+      }
+      expect(found('exito visa'), isEmpty);
+    });
+
+    test('por valor, escrito como sea', () {
+      for (final q in [
+        '85400', '85.400', r'$85.400', r'$ 85.400', '85.400,00', r'$85.4', //
+        'exito 85.400', '85400 nequi', //
+      ]) {
+        expect(found(q), ['Éxito Chapinero'], reason: q);
+      }
+      expect(found('85.401'), isEmpty);
+      // El nombre también puede traer números.
+      expect(found('calle 100'), ['Terpel Calle 100']);
+      // Con el punto puesto, "15.0" no es el comienzo de "150.000".
+      expect(found('150'), ['Pago de Juan Pérez']);
+      expect(found('15.0'), isEmpty);
+    });
+
+    test('un signo suelto todavía no busca nada', () {
+      final everything = run(const TransactionFilter()).length;
+      for (final q in [r'$', ' ', '.', '-']) {
+        expect(found(q), hasLength(everything), reason: '"$q"');
+      }
+    });
+
+    test('un texto larguísimo no la cuelga', () {
+      final clock = Stopwatch()..start();
+      found('1 ' * 20000);
+      expect(found('9' * 20000), isEmpty);
+      expect(found('9.' * 20000), isEmpty);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 5)));
+    });
   });
 
   group('Filtros', () {
@@ -100,6 +140,23 @@ void main() {
         ),
       );
       expect(r.map((t) => t.title), ['Farmatodo Nogal']);
+    });
+
+    test('un traslado es de las dos cuentas', () {
+      final moved = all
+          .firstWhere((t) => t.id == 't7')
+          .copyWith(needsReview: false, counterpartId: () => 'nequi');
+      for (final id in ['bancolombia', 'nequi']) {
+        expect(
+          TransactionFilter(accountIds: {id}).picks(moved, now),
+          isTrue,
+          reason: id,
+        );
+      }
+      expect(
+        const TransactionFilter(accountIds: {'visa'}).picks(moved, now),
+        isFalse,
+      );
     });
 
     test('respeta la vista', () {

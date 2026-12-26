@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -14,26 +15,34 @@ import 'package:inti/features/transactions/presentation/transactions_controller.
 /// "1 movimiento", "12 movimientos".
 String movementsLabel(int n) => n == 1 ? '1 movimiento' : '$n movimientos';
 
-/// Cuántos hay y cuánto suman, cuando la lista es solo una parte del período.
+/// Cuántos encontró el buscador y cuánto suman. La cifra de arriba no cambia al
+/// buscar; con los filtros sí, y por eso aquí no se repite.
 class ListResults extends StatelessWidget {
   const ListResults({required this.view, super.key});
 
   final TransactionsView view;
 
-  @override
-  Widget build(BuildContext context) {
+  String get _line {
     final t = view.totals;
+    final count = movementsLabel(view.count);
     final sums = [
       if (t.expense > 0) 'gastaste ${Cop.format(t.expense)}',
       if (t.income > 0) 'entraron ${Cop.format(t.income)}',
       if (t.moved > 0) 'pasaste ${Cop.format(t.moved)} entre tus cuentas',
     ];
-    final text = switch (sums) {
-      [final a, final b, final c] => '$a, $b y $c',
-      [final a, final b] => '$a y $b',
-      _ => sums.first,
-    };
-    final line = '${movementsLabel(view.count)}: $text.';
+    if (sums.isEmpty) {
+      return '$count por revisar, por ${Cop.format(t.toReview)}.';
+    }
+    if (t.toReviewCount > 0) sums.add('quedan ${t.toReviewCount} por revisar');
+    final last = sums.removeLast();
+    return sums.isEmpty
+        ? '$count: $last.'
+        : '$count: ${sums.join(', ')} y $last.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final line = _line;
     return Semantics(
       liveRegion: true,
       child: Padding(
@@ -51,18 +60,67 @@ class ListResults extends StatelessWidget {
 /// La lista vacía: no es lo mismo un mes que apenas empieza que una búsqueda
 /// sin resultados. Cada una tiene su salida.
 class ListNothing extends StatelessWidget {
-  const ListNothing({required this.view, required this.onFilter, super.key});
+  const ListNothing({
+    required this.view,
+    required this.onFilter,
+    super.key,
+    this.scope = Scope.all,
+    this.onAll,
+  });
 
   final TransactionsView view;
   final ValueChanged<TransactionFilter> onFilter;
 
+  /// Qué parte de la plata se está viendo.
+  final Scope scope;
+
+  /// Pasa a ver todo. Si lo que se busca está en la otra parte, es la salida.
+  final VoidCallback? onAll;
+
   @override
   Widget build(BuildContext context) {
     final f = view.filter;
-    final name = view.flow.name;
-    if (!f.isPartial) {
-      final earlier = view.earlier;
-      final current = view.flow.today != null;
+    final flow = view.flow;
+    final name = flow.name;
+    final query = f.query.trim();
+    final earlier = f.isPartial ? null : view.earlier;
+    final more = view.elsewhere;
+    final filtered = f.narrows || f.range != DateRange.month;
+    // Cómo volver a ver algo. Sin filtros puestos, lo único que sobra es la
+    // búsqueda.
+    final clear = !f.isPartial
+        ? null
+        : filtered
+        ? ('Quitar filtros', f.cleared)
+        : ('Borrar búsqueda', f.copyWith(query: ''));
+
+    if (onAll != null && view.hidden > 0) {
+      final where = scope.label;
+      final what = query.isNotEmpty
+          ? 'nada que diga «$query»'
+          : f.isPartial
+          ? 'nada con estos filtros'
+          : 'nada en $name';
+      return _Message(
+        title: 'En $where no hay $what',
+        message: switch ((view.hidden, scope)) {
+          (1, Scope.personal) => 'En Todo hay 1: es del negocio.',
+          (1, _) => 'En Todo hay 1: es personal.',
+          (final n, Scope.personal) => 'En Todo hay $n: son del negocio.',
+          (final n, _) => 'En Todo hay $n: son personales.',
+        },
+        actionLabel: 'Ver Todo',
+        onAction: onAll!,
+        secondaryLabel:
+            clear?.$1 ??
+            (earlier == null
+                ? null
+                : 'Ver ${Dates.monthOf(earlier, view.now)}'),
+        onSecondary: () => onFilter(clear?.$2 ?? f.toMonth(earlier!, view.now)),
+      );
+    }
+    if (clear == null) {
+      final current = flow.today != null;
       return _Message(
         title: current ? 'Aún nada en $name' : 'Nada en $name',
         message: current
@@ -76,20 +134,21 @@ class ListNothing extends StatelessWidget {
             : () => onFilter(f.toMonth(earlier, view.now)),
       );
     }
-    final query = f.query.trim();
-    final more = view.elsewhere;
+    final (clearLabel, cleared) = clear;
     return _Message(
       title: query.isEmpty
           ? 'Nada con estos filtros'
-          : 'Nada coincide con “$query”',
-      message: more == 0
+          : 'Nada coincide con «$query»',
+      message: more > 0
+          ? 'En $name no hay. Hay $more en otras fechas.'
+          : filtered
           ? 'Quita un filtro o busca otra palabra.'
-          : 'En $name no hay. Hay $more en otras fechas.',
-      actionLabel: more == 0 ? 'Quitar filtros' : 'Buscar en todas las fechas',
+          : 'Busca una parte del nombre, la cuenta o el valor.',
+      actionLabel: more > 0 ? 'Buscar en todas las fechas' : clearLabel,
       onAction: () =>
-          onFilter(more == 0 ? f.cleared : f.copyWith(range: DateRange.all)),
-      secondaryLabel: more == 0 ? null : 'Quitar filtros',
-      onSecondary: () => onFilter(f.cleared),
+          onFilter(more > 0 ? f.copyWith(range: DateRange.all) : cleared),
+      secondaryLabel: more > 0 ? clearLabel : null,
+      onSecondary: () => onFilter(cleared),
     );
   }
 }

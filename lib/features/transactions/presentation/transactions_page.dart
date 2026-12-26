@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/async/combine.dart';
@@ -47,7 +48,7 @@ class TransactionsPage extends ConsumerWidget {
           onFilter: filters.set,
         ),
         AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-        _ => const SkySkeleton(info: true, chart: 92),
+        _ => const PeriodLoading(),
       },
       slivers: switch (view) {
         AsyncValue(:final value?) when value.isEmpty => [
@@ -59,7 +60,16 @@ class TransactionsPage extends ConsumerWidget {
           ),
           if (value.count == 0)
             SliverToBoxAdapter(
-              child: ListNothing(view: value, onFilter: filters.set),
+              child: ListNothing(
+                view: value,
+                onFilter: filters.set,
+                scope: scope,
+                onAll: scope == Scope.all
+                    ? null
+                    : () => unawaited(
+                        ref.read(scopeProvider.notifier).select(Scope.all),
+                      ),
+              ),
             )
           else ...[
             TransactionsList(view: value, showOwnership: scope == Scope.all),
@@ -72,6 +82,7 @@ class TransactionsPage extends ConsumerWidget {
           SliverToBoxAdapter(
             child: LoadError(
               what: 'tus movimientos',
+              retrying: view.isLoading,
               onRetry: () =>
                   retryAll(ref, [transactionsProvider, accountsProvider]),
             ),
@@ -79,13 +90,11 @@ class TransactionsPage extends ConsumerWidget {
         ],
         _ => [
           SliverToBoxAdapter(
-            child: Semantics(
-              label: 'Cargando tus movimientos',
-              liveRegion: true,
-              child: const Padding(
-                padding: EdgeInsets.only(top: AppSpace.xl),
-                child: SkeletonRows(count: 6),
-              ),
+            child: LoadingRows(
+              what: 'tus movimientos',
+              count: 6,
+              onRetry: () =>
+                  retryAll(ref, [transactionsProvider, accountsProvider]),
             ),
           ),
         ],
@@ -106,14 +115,17 @@ class _Tools extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final f = view.filter;
     final scope = ref.watch(scopeProvider);
-    final toReview = view.source.all.where((t) => t.needsReview).length;
+    final here = view.source.all.any((t) => t.needsReview);
+    // Los de todas las cuentas: es lo que abre la fila.
+    final toReview = ref.watch(transfersToReviewProvider).value?.length ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PeriodGround(flow: view.flow),
+        FreshnessNotice(accountSources),
         TransactionsSearch(
           // Con letra grande, la pista completa se corta.
-          hint: isLargeText(context) ? 'Buscar' : 'Comercio o cuenta',
+          hint: isLargeText(context) ? 'Buscar' : 'Comercio, cuenta o valor',
           value: f.query,
           onChanged: (q) => onFilter(f.copyWith(query: q)),
           trailing: CircleButton(
@@ -129,21 +141,14 @@ class _Tools extends ConsumerWidget {
             for (final a in view.accounts)
               if (a.ownership.visibleIn(scope)) a,
           ],
+          showOwnership: scope == Scope.all,
           onFilter: onFilter,
         ),
-        if (view.source.stale)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.xs),
-            child: InlineNotice(
-              icon: AppIcons.offline,
-              title: 'No pudimos actualizar tus movimientos',
-              message: 'Ves lo último que guardamos.',
-            ),
-          ),
         // Al buscar, o al mirar un mes que ya pasó, no viene al caso.
-        if (toReview > 0 && !f.isPartial && view.flow.today != null)
+        if (here && !f.isPartial && view.flow.today != null)
           _ReviewRow(count: toReview),
-        if (f.isPartial && view.count > 0) ListResults(view: view),
+        if (f.query.trim().isNotEmpty && view.count > 0)
+          ListResults(view: view),
       ],
     );
   }
@@ -189,7 +194,8 @@ class _Tools extends ConsumerWidget {
   }
 }
 
-/// Traslados que cuentan como gasto hasta que se confirmen.
+/// Traslados que esperan una respuesta. Mientras tanto no cuentan como gasto ni
+/// como ingreso.
 class _ReviewRow extends StatelessWidget {
   const _ReviewRow({required this.count});
 
