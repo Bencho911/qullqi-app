@@ -232,8 +232,8 @@ void main() {
       expect(paidByLine(_laura), 'Pagó Laura');
       expect(shareLine(_me), 'Te toca a ti');
       expect(shareLine(_laura), 'Le toca a Laura');
-      expect(putLine(_me, 5000), r'Pusiste $5.000');
-      expect(putLine(_laura, 5000), r'Laura puso $5.000');
+      expect(putLine(_me, 5000), r'Separaste $5.000');
+      expect(putLine(_laura, 5000), r'Anotamos $5.000 de Laura');
       expect(owesLine(_laura, _me, 45000), r'Laura te debe $45.000');
       expect(owesLine(_me, _laura, 45000), r'Le debes $45.000 a Laura');
       expect(
@@ -276,6 +276,21 @@ void main() {
       expect(namesOf(many), 'P1, P2, P3 y 4 más');
     });
 
+    test('de una lista larga se nombran los primeros', () {
+      expect(someOf(const ['Casa']), 'Casa');
+      expect(someOf(const ['Casa', 'Viaje']), 'Casa y\u00A0Viaje');
+      expect(someOf(const ['A', 'B', 'C']), 'A, B y\u00A0C');
+      expect(someOf(const ['A', 'B', 'C', 'D', 'E']), 'A, B y 3 más');
+    });
+
+    test('un grupo con poco espacio no queda en su artículo', () {
+      expect(shortGroupName('Viaje a Cartagena'), 'Viaje');
+      expect(shortGroupName('La oficina'), 'Oficina');
+      expect(shortGroupName('los de la U'), 'U');
+      expect(shortGroupName('Mi casa'), 'Casa');
+      expect(shortGroupName('La'), 'La');
+    });
+
     test('los montos se pueden decir en voz alta', () {
       expect(
         balanceSentence(_laura, -30000, pesos: Cop.spoken),
@@ -308,6 +323,42 @@ void main() {
     });
   });
 
+  group('Quién es quién', () {
+    test('un nombre es el mismo sin tildes, mayúsculas ni espacios', () {
+      expect(sameName('Andrés', 'andres'), isTrue);
+      expect(sameName('Juan  Pérez ', 'juan perez'), isTrue);
+      expect(sameName('Laura', 'Laura Gómez'), isFalse);
+      expect(sameName('Ana', 'Anabel'), isFalse);
+    });
+
+    test('nadie se agrega a sí mismo', () {
+      for (final me in ['Tú', 'tu', 'Yo', ' yo ']) {
+        expect(isMyself(me), isTrue, reason: me);
+      }
+      expect(isMyself('Yolanda'), isFalse);
+      expect(isMyself(''), isFalse);
+    });
+
+    test('quien ya está en un grupo no entra dos veces', () {
+      final group = SharedGroup(
+        id: 'g',
+        name: 'Casa',
+        kind: GroupKind.home,
+        members: const [_me, _laura],
+        former: const [_andres],
+        createdAt: now,
+      );
+      expect(group.withMember(_laura).members, hasLength(2));
+      expect(group.memberNamed('LAURA')?.id, _laura.id);
+      expect(group.memberNamed('andres'), isNull);
+      expect(group.formerNamed('andres')?.id, _andres.id);
+      final back = group.withMember(_andres);
+      expect(back.members, hasLength(3));
+      expect(back.former, isEmpty);
+      expect(back.withMember(_andres).members, hasLength(3));
+    });
+  });
+
   group('El color de una persona', () {
     const names = [
       'Laura', 'Andrés', 'Juan Pérez', 'Ana', 'Beto', 'Sara', 'Inés', //
@@ -322,6 +373,7 @@ void main() {
 
     test('es el mismo aunque cambien las mayúsculas o los espacios', () {
       expect(personHue('laura '), personHue('Laura'));
+      expect(personHue('andres'), personHue('Andrés'));
       expect(personHue('Laura'), isNot(personHue('Andrés')));
     });
 

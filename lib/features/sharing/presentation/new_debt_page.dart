@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -35,12 +36,19 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
 
   /// `null` es hoy.
   DateTime? _date;
+  final _request = RequestKey();
   bool _tried = false;
 
   int get _amount => AmountInput.value(_digits);
   bool get _mine => _side == DebtDirection.theyOweMe;
-  bool get _personMissing => _person.length < 2;
   String get _question => _mine ? '¿Quién te debe?' : '¿A quién le debes?';
+
+  /// Por qué no sirve el nombre, si es así.
+  static String? _problemWith(String name) => name.length < 2
+      ? 'Escribe un nombre de al menos 2 letras.'
+      : isMyself(name)
+      ? 'Escribe el nombre de la otra persona.'
+      : null;
 
   Future<void> _askPerson(List<String> known) => askInSheet(
     context,
@@ -51,6 +59,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     capitalization: TextCapitalization.words,
     suggestions: known,
     onChanged: (v) => setState(() => _person = v),
+    validate: _problemWith,
   );
 
   Future<void> _askConcept() => askInSheet(
@@ -80,7 +89,9 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
 
   Future<void> _save() async {
     setState(() => _tried = true);
-    if (_amount <= 0 || _personMissing) return revealErrors(context);
+    if (_amount <= 0 || _problemWith(_person) != null) {
+      return revealErrors(context);
+    }
     final ok = await runBusy(
       () => ref
           .read(debtsRepositoryProvider)
@@ -90,6 +101,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
             direction: _side,
             concept: _concept,
             date: _date,
+            requestId: _request.of((_side, _person, _amount, _concept, _date)),
           ),
       failed: 'No pudimos anotar la deuda. Lo que escribiste sigue aquí.',
     );
@@ -112,7 +124,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     final large = isLargeText(context);
     final since = _date == null ? 'hoy' : dayOf(_date!, now);
     final side = Segmented<DebtDirection>(
-      label: 'De qué lado',
+      label: '¿Quién le debe a quién?',
       onSky: !large,
       dense: !large,
       options: [for (final d in DebtDirection.values) Choice(d, d.label)],
@@ -159,9 +171,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
             value: _person.isEmpty ? 'Escribe o elige' : _person,
             placeholder: _person.isEmpty,
             semanticValue: _person.isEmpty ? 'Falta' : null,
-            error: _tried && _personMissing
-                ? 'Escribe un nombre de al menos 2 letras.'
-                : null,
+            error: _tried ? _problemWith(_person) : null,
             onTap: () => unawaited(_askPerson(known)),
           ),
           PickField(

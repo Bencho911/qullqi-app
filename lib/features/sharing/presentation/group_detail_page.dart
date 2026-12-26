@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -21,6 +23,7 @@ import 'package:inti/features/sharing/presentation/widgets/group_header.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_log.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_sheets.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Un grupo: cómo vas tú, quién le debe a quién y en qué se ha ido la plata.
 class GroupDetailPage extends ConsumerStatefulWidget {
@@ -38,6 +41,10 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   /// esto y no un "ya no existe".
   GroupAccount? _last;
   bool _leaving = false;
+
+  /// El número del pago que se está anotando: reintentar no lo repite. Al
+  /// quedar se estrena otro, porque el mismo pago más adelante es otro pago.
+  RequestKey _payment = RequestKey();
 
   GroupsRepository get _repo => ref.read(groupsRepositoryProvider);
   DateTime get _now => ref.read(nowProvider);
@@ -74,9 +81,19 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     final repo = _repo;
     var done = const <Settlement>[];
     final ok = await runBusy(() async {
-      done = await repo.settleAll(groupId: a.group.id, transfers: paid);
+      done = await repo.settleAll(
+        groupId: a.group.id,
+        transfers: paid,
+        requestId: _payment.of((
+          a.group.id,
+          [for (final t in paid) '${t.from} ${t.to} ${t.amount}'].join('\n'),
+          // Con otras cuentas ya no es el mismo pago.
+          [for (final s in a.payments) s.id].join('\n'),
+        )),
+      );
     }, failed: 'No pudimos anotar el pago. Las cuentas siguen como estaban.');
     if (!ok || !mounted) return;
+    _payment = RequestKey();
     final t = paid.first;
     showUndo(
       context,
@@ -172,9 +189,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   }
 
   Future<void> _addPerson(SharedGroup group) async {
-    bool inGroup(String name) =>
-        group.members.any((m) => m.label.toLowerCase() == name.toLowerCase());
+    const other = 'Si es otra persona, agrégale el apellido.';
     var name = '';
+    final suggested = <String>{};
     final confirmed = await askInSheet(
       context,
       title: '¿A quién agregas a ${group.name}?',
@@ -183,22 +200,50 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       done: 'Agregar al grupo',
       capitalization: TextCapitalization.words,
       onChanged: (v) => name = v,
-      suggestions: [
-        for (final known in ref.read(knownPeopleProvider))
-          if (!inGroup(known)) known,
-      ],
-      validate: (v) => v.length < 2
-          ? 'Escribe un nombre de al menos 2 letras.'
-          : inGroup(v)
-          ? 'Ya está $v. Si es otra persona, agrégale el apellido.'
-          : null,
+      suggestions:
+          [
+            // Primero quienes ya estuvieron: suelen ser quienes vuelven.
+            for (final p in group.former) p.name,
+            ...ref.read(knownPeopleProvider),
+          ].where((n) {
+            return group.memberNamed(n) == null && suggested.add(nameKey(n));
+          }).toList(),
+      validate: (v) {
+        if (v.length < 2) return 'Escribe un nombre de al menos 2 letras.';
+        if (isMyself(v)) return 'Tú ya estás. Escribe el de otra persona.';
+        final there = group.memberNamed(v);
+        return there == null ? null : 'Ya está ${there.name}. $other';
+      },
+      help: (v) {
+        final back = group.formerNamed(v);
+        return back == null
+            ? null
+            : '${back.name} ya estuvo en ${group.name}: vuelve con sus '
+                  'cuentas. $other';
+      },
+      discard: (
+        title: '¿Salir sin agregar a nadie?',
+        message: 'El nombre que escribiste no queda en ${group.name}.',
+        confirm: 'Salir sin agregar',
+      ),
     );
     if (!confirmed || !mounted) return;
+    final repo = _repo;
+    // Quien ya estuvo es la misma persona, con lo que debe y lo que le deben.
+    final back = group.formerNamed(name);
     final ok = await runBusy(
-      () => _repo.addMember(groupId: group.id, name: name),
+      () => back == null
+          ? repo.addMember(groupId: group.id, name: name)
+          : repo.restoreMember(groupId: group.id, personId: back.id),
       failed: 'No pudimos agregar a $name. Intenta de nuevo.',
     );
-    if (ok && mounted) showToast(context, '$name ya está en ${group.name}');
+    if (!ok || !mounted) return;
+    showToast(
+      context,
+      back == null
+          ? 'Agregamos a $name a ${group.name}'
+          : '${back.name} volvió a ${group.name}, con sus cuentas',
+    );
   }
 
   Future<void> _delete(GroupAccount a) async {
@@ -224,36 +269,14 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     if (found != null) _last = found;
     final account = found ?? (_leaving ? _last : null);
     if (account != null) return _page(account);
-    return switch (accounts) {
-      AsyncValue(hasValue: true) => AppPage(
-        title: 'Grupo',
-        showTitle: false,
-        children: [
-          StateView(
-            mood: StateMood.nothing,
-            title: 'Este grupo ya no existe',
-            message: 'Puede que lo hayas eliminado.',
-            actionLabel: 'Ver tus grupos',
-            onAction: () => context.pushReplacement(Routes.groups),
-          ),
-        ],
-      ),
-      AsyncError() => AppPage(
-        title: 'Grupo',
-        showTitle: false,
-        children: [
-          LoadError(
-            what: 'este grupo',
-            onRetry: () => retryAll(ref, groupSources),
-          ),
-        ],
-      ),
-      _ => const AppPage.sky(
-        title: 'Grupo',
-        header: SkySkeleton(chart: AppSpace.section, ground: 84),
-        children: [LoadingRows(what: 'este grupo')],
-      ),
-    };
+    return MissingPage(
+      title: 'Grupo',
+      what: 'este grupo',
+      value: accounts,
+      onRetry: () => retryAll(ref, groupSources),
+      skeleton: const SkySkeleton(chart: AppSpace.section, ground: 84),
+      gone: groupGone(context),
+    );
   }
 
   Widget _page(GroupAccount a) {
@@ -285,6 +308,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
         ),
       ],
       children: [
+        FreshnessNotice(groupSources),
         if (a.expenses.isEmpty)
           const Section(
             title: 'Empieza por un gasto',

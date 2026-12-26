@@ -103,6 +103,17 @@ class PaymentEvent extends GroupEvent {
   DateTime get date => payment.date;
 }
 
+/// Lo que te deben y lo que debes, sumando [groups].
+DebtTotals groupTotals(Iterable<GroupAccount> groups) {
+  var owedToMe = 0;
+  var iOwe = 0;
+  for (final g in groups) {
+    if (g.mine > 0) owedToMe += g.mine;
+    if (g.mine < 0) iOwe -= g.mine;
+  }
+  return DebtTotals(owedToMe: owedToMe, iOwe: iOwe);
+}
+
 /// Lo que hace falta para sacar las cuentas de los grupos.
 final List<ProviderBase<Object?>> groupSources = [
   groupsProvider,
@@ -161,17 +172,12 @@ class SharingOverview {
     List<PersonDebt> debts,
   ) {
     final own = DebtTotals.of(debts);
-    var owedToMe = own.owedToMe;
-    var iOwe = own.iOwe;
-    for (final g in groups) {
-      if (g.mine > 0) owedToMe += g.mine;
-      if (g.mine < 0) iOwe -= g.mine;
-    }
+    final shared = groupTotals(groups);
 
     // Varias deudas con la misma persona son una sola cuenta con ella.
     final byPerson = <String, List<PersonDebt>>{};
     for (final d in debts.where((d) => !d.settled)) {
-      byPerson.putIfAbsent(d.person.toLowerCase(), () => []).add(d);
+      byPerson.putIfAbsent(nameKey(d.person), () => []).add(d);
     }
     final open =
         [
@@ -190,7 +196,10 @@ class SharingOverview {
     return SharingOverview(
       groups: groups,
       debts: debts,
-      totals: DebtTotals(owedToMe: owedToMe, iOwe: iOwe),
+      totals: DebtTotals(
+        owedToMe: own.owedToMe + shared.owedToMe,
+        iOwe: own.iOwe + shared.iOwe,
+      ),
       open: open,
     );
   }
@@ -225,9 +234,10 @@ final sharingOverviewProvider = Provider<AsyncValue<SharingOverview>>((ref) {
 /// De lo más reciente a lo más antiguo y sin repetir.
 final knownPeopleProvider = Provider<List<String>>((ref) {
   final seen = <String>{};
+  // Aquí sí sirve lo que haya: son sugerencias, no cuentas.
+  final groups = ref.watch(groupsProvider).value ?? const <SharedGroup>[];
   return [
-    // Aquí sí sirve lo que haya: son sugerencias, no cuentas.
-    for (final g in ref.watch(groupsProvider).value ?? const <SharedGroup>[])
+    for (final g in groups)
       for (final m in g.members)
         if (!m.isMe) m.name,
     for (final d
@@ -237,5 +247,8 @@ final knownPeopleProvider = Provider<List<String>>((ref) {
         in ref.watch(sharedGoalsProvider).value ?? const <SharedGoal>[])
       for (final m in g.members)
         if (!m.isMe) m.name,
-  ].where((name) => seen.add(name.toLowerCase())).toList();
+    // De último, quienes ya salieron de un grupo.
+    for (final g in groups)
+      for (final m in g.former) m.name,
+  ].where((name) => seen.add(nameKey(name))).toList();
 });

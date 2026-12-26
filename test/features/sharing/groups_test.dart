@@ -10,12 +10,35 @@ import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 import 'helpers.dart';
 
+/// Hasta la hoja que pregunta a quién agregar.
+Future<void> _openAddPerson(WidgetTester tester, String group) async {
+  await tapNamed(tester, 'Opciones de $group');
+  await tapText(tester, 'Personas del grupo');
+  await tapText(tester, 'Agregar a alguien');
+}
+
+/// Saca a alguien del grupo y deja ir el aviso.
+Future<void> _remove(
+  WidgetTester tester,
+  String name, {
+  required String from,
+}) async {
+  await tapNamed(tester, 'Opciones de $from');
+  await tapText(tester, 'Personas del grupo');
+  await tapNamed(tester, 'Sacar a $name');
+  await tapText(tester, 'Sacar a $name');
+  expect(find.text('Sacamos a $name de $from'), findsOneWidget);
+}
+
 void main() {
   group('Lista de grupos', () {
     testWidgets('dice cuánto te deben o debes en cada uno', (tester) async {
       final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.groups);
-      expect(find.text(r'Entre todos debes $130.000.'), findsOneWidget);
+      // Cómo vas entre todos es lo que se vino a ver: va arriba, en grande.
+      expect(find.text('En tus grupos debes'), findsOneWidget);
+      expect(headline('130.000 pesos'), findsOneWidget);
+      expect(find.text(r'Te deben $30.000 y debes $160.000.'), findsOneWidget);
       expect(
         find.bySemanticsLabel('Casa. Laura y\u00A0tú. Te deben 30.000 pesos'),
         findsOneWidget,
@@ -25,6 +48,36 @@ void main() {
         findsOneWidget,
       );
       handle.dispose();
+    });
+
+    testWidgets('a mano en todos lo dice con el sol arriba, sin un cero', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.groups,
+        overrides: [
+          FixedGroups(
+            groups: [
+              for (final name in ['Casa', 'Oficina'])
+                SharedGroup(
+                  id: name,
+                  name: name,
+                  kind: GroupKind.home,
+                  members: const [
+                    Person(id: meId, name: 'Tú'),
+                    Person(id: 'l', name: 'Laura'),
+                  ],
+                  createdAt: testNow,
+                ),
+            ],
+          ).asOverride,
+        ],
+      );
+      expect(find.text('Estás a mano'), findsOneWidget);
+      expect(find.byType(Landscape), findsOneWidget);
+      expect(find.textContaining(r'$0'), findsNothing);
+      expect(find.text('A mano'), findsNWidgets(2));
     });
 
     testWidgets('sin grupos invita a crear el primero', (tester) async {
@@ -111,10 +164,25 @@ void main() {
     testWidgets('con varios pagos se marcan los que ya se hicieron', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.group('g-viaje'));
       await tapText(tester, 'Quedar a mano');
       expect(find.text('Anotar 2 pagos'), findsOneWidget);
-      await tapText(tester, r'Andrés le pagó $370.000 a Laura');
+      // Se oye entero, con la cifra como se dice y si está marcado.
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Andrés le pagó 370.000 pesos a Laura'),
+        ),
+        isSemantics(isChecked: true, hasTapAction: true),
+      );
+      await tapText(tester, 'Andrés le pagó a Laura');
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Andrés le pagó 370.000 pesos a Laura'),
+        ),
+        isSemantics(isChecked: false, hasTapAction: true),
+      );
+      handle.dispose();
       await tapText(tester, 'Anotar 1 pago');
       expect(find.text(r'Le pagaste $160.000 a Laura'), findsOneWidget);
       expect(find.text('Estás a mano'), findsOneWidget);
@@ -124,8 +192,8 @@ void main() {
     testWidgets('sin marcar ninguno dice qué falta', (tester) async {
       await openRoute(tester, Routes.group('g-viaje'));
       await tapText(tester, 'Quedar a mano');
-      await tapText(tester, r'Andrés le pagó $370.000 a Laura');
-      await tapText(tester, r'Le pagaste $160.000 a Laura');
+      await tapText(tester, 'Andrés le pagó a Laura');
+      await tapText(tester, 'Le pagaste a Laura');
       await tapText(tester, 'Anotar pagos');
       expect(find.text('Marca al menos un pago.'), findsOneWidget);
     });
@@ -208,16 +276,109 @@ void main() {
     });
 
     testWidgets('agregar a alguien no deja repetir un nombre', (tester) async {
-      await openRoute(tester, Routes.group('g-casa'));
-      await tapNamed(tester, 'Opciones de Casa');
-      await tapText(tester, 'Personas del grupo');
-      await tapText(tester, 'Agregar a alguien');
-      await writeIn(tester, 'Nombre', 'laura');
-      await tapText(tester, 'Agregar al grupo');
-      expect(find.textContaining('Ya está laura.'), findsOneWidget);
+      await openRoute(tester, Routes.group('g-viaje'));
+      await _openAddPerson(tester, 'Viaje a Cartagena');
+      for (final (typed, there) in [
+        ('laura', 'Ya está Laura.'),
+        // Sin tilde es la misma persona.
+        ('andres', 'Ya está Andrés.'),
+        ('yo', 'Tú ya estás.'),
+        ('S', 'Escribe un nombre de al menos 2 letras.'),
+      ]) {
+        await writeIn(tester, 'Nombre', typed);
+        await tapText(tester, 'Agregar al grupo');
+        expect(find.textContaining(there), findsOneWidget);
+      }
       await writeIn(tester, 'Nombre', 'Sara');
       await tapText(tester, 'Agregar al grupo');
-      expect(find.text('Sara ya está en Casa'), findsOneWidget);
+      expect(find.text('Agregamos a Sara a Viaje a Cartagena'), findsOneWidget);
+    });
+
+    testWidgets('cerrar con un nombre escrito pregunta antes', (tester) async {
+      await openRoute(tester, Routes.group('g-casa'));
+      await _openAddPerson(tester, 'Casa');
+      await writeIn(tester, 'Nombre', 'Sara');
+      await closeSheet(tester);
+      expect(find.text('¿Salir sin agregar a nadie?'), findsOneWidget);
+      await tapText(tester, 'Seguir editando');
+      expect(find.text('Sara'), findsOneWidget);
+      await closeSheet(tester);
+      await tapText(tester, 'Salir sin agregar');
+      expect(find.text('¿A quién agregas a Casa?'), findsNothing);
+      expect(find.text(r'Laura te debe $30.000'), findsOneWidget);
+    });
+
+    testWidgets('quien vuelve a un grupo vuelve con sus cuentas', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.group('g-casa'));
+      SharedGroup home() => container
+          .read(groupsProvider)
+          .requireValue
+          .firstWhere((g) => g.id == 'g-casa');
+      final laura = home().members.last;
+      await _remove(tester, 'Laura', from: 'Casa');
+      expect(home().members, hasLength(1));
+
+      // La app misma la sugiere, de primera.
+      await _openAddPerson(tester, 'Casa');
+      expect(tester.widget<AppChip>(find.byType(AppChip).first).label, 'Laura');
+      await tester.tap(find.widgetWithText(AppChip, 'Laura'));
+      await tester.pumpAndSettle();
+      expect(find.text('Laura volvió a Casa, con sus cuentas'), findsOneWidget);
+      expect(home().members.last.id, laura.id);
+      expect(home().former, isEmpty);
+
+      // El gasto que anota ahora se suma a lo que ya debía: antes quedaban dos
+      // Lauras, y una le debía a la otra.
+      await goTo(tester, container, Routes.addSharedExpense('g-casa'));
+      await typeAmount(tester, 100000);
+      await tapText(tester, 'Escribe o elige');
+      await writeIn(tester, 'Nombre del gasto', 'Gas');
+      await tapText(tester, 'Usar este nombre');
+      await tapText(tester, 'Laura');
+      await tapText(tester, 'Agregar gasto', index: 1);
+      expect(find.text(r'Le debes $20.000 a Laura'), findsOneWidget);
+      expect(find.textContaining('a Laura'), findsOneWidget);
+    });
+
+    testWidgets('escribir su nombre de otra forma también la devuelve', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.group('g-viaje'));
+      await _remove(tester, 'Andrés', from: 'Viaje a Cartagena');
+      await _openAddPerson(tester, 'Viaje a Cartagena');
+      await writeIn(tester, 'Nombre', 'ANDRES');
+      // Se sabe antes de confirmar, por si es otra persona.
+      expect(
+        find.text(
+          'Andrés ya estuvo en Viaje a Cartagena: vuelve con sus cuentas. Si '
+          'es otra persona, agrégale el apellido.',
+        ),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Agregar al grupo');
+      expect(
+        find.text('Andrés volvió a Viaje a Cartagena, con sus cuentas'),
+        findsOneWidget,
+      );
+      final trip = container.read(groupsProvider).requireValue.last;
+      expect(trip.members.map((m) => m.label), ['Tú', 'Laura', 'Andrés']);
+      expect(trip.former, isEmpty);
+      expect(find.text(r'Andrés le debe $370.000 a Laura'), findsOneWidget);
+    });
+
+    testWidgets('con apellido es otra persona', (tester) async {
+      final container = await openRoute(tester, Routes.group('g-casa'));
+      await _remove(tester, 'Laura', from: 'Casa');
+      await _openAddPerson(tester, 'Casa');
+      await writeIn(tester, 'Nombre', 'Laura Gómez');
+      expect(find.textContaining('ya estuvo en Casa'), findsNothing);
+      await tapText(tester, 'Agregar al grupo');
+      expect(find.text('Agregamos a Laura Gómez a Casa'), findsOneWidget);
+      final home = container.read(groupsProvider).requireValue.first;
+      expect(home.members.map((m) => m.label), ['Tú', 'Laura Gómez']);
+      expect(home.former.map((m) => m.label), ['Laura']);
     });
 
     testWidgets('eliminar el grupo nombra lo que se pierde', (tester) async {
@@ -258,6 +419,40 @@ void main() {
       expect(find.text('Este grupo ya no existe'), findsOneWidget);
       await tapText(tester, 'Ver tus grupos');
       expect(find.text('Casa'), findsOneWidget);
+    });
+
+    testWidgets('el mismo pago, más adelante, es otro pago', (tester) async {
+      final container = await openRoute(tester, Routes.group('g-casa'));
+      List<Settlement> paid() =>
+          container.read(settlementsProvider).requireValue;
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(1));
+      // Otra compra igual deja a Laura debiendo lo mismo.
+      unawaited(
+        container
+            .read(groupsRepositoryProvider)
+            .addExpense(
+              groupId: 'g-casa',
+              title: 'Aseo',
+              amount: 60000,
+              paidBy: meId,
+              participants: const [meId, 'casa-laura'],
+            ),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(2));
+      expect(find.text('Están a mano'), findsOneWidget);
+      // Y deshacerlo borra solo el último.
+      await tapText(tester, 'Deshacer');
+      expect(paid(), hasLength(1));
+      expect(find.text(r'Laura te debe $30.000'), findsOneWidget);
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(2));
+      expect(find.text('Están a mano'), findsOneWidget);
     });
 
     testWidgets('si falla una fuente, reintentar las pide todas', (
@@ -324,7 +519,11 @@ void main() {
         tester,
         Routes.addSharedExpense('g-casa'),
       );
-      await tapText(tester, 'Guardar gasto');
+      // La acción se llama igual en el botón que la abre, en el título, en el
+      // botón que la termina y en el aviso.
+      expect(find.text('Agregar gasto'), findsNWidgets(2));
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(find.text('Escribe cuánto fue.'), findsOneWidget);
       expect(find.text('Escribe qué fue el gasto.'), findsOneWidget);
       await typeAmount(tester, 60001);
@@ -333,8 +532,8 @@ void main() {
       await tapText(tester, 'Escribe o elige');
       await writeIn(tester, 'Nombre del gasto', 'Gas');
       await tapText(tester, 'Usar este nombre');
-      await tapText(tester, 'Guardar gasto');
-      expect(find.text('Anotamos Gas en Casa'), findsOneWidget);
+      await tapText(tester, 'Agregar gasto', index: 1);
+      expect(find.text('Agregamos Gas a Casa'), findsOneWidget);
       await goTo(tester, container, Routes.group('g-casa'));
       // Laura ya debía 30.000 y ahora le tocan otros 30.000.
       expect(find.text(r'Laura te debe $60.000'), findsOneWidget);
@@ -353,6 +552,17 @@ void main() {
       expect(find.text(r'Cuadra: entre todos suman $90.000.'), findsOneWidget);
     });
 
+    testWidgets('lo que te toca a ti lo pregunta hablándote a ti', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.addSharedExpense('g-viaje'));
+      await typeAmount(tester, 90000);
+      await tapText(tester, r'$30.000');
+      expect(find.text('¿Cuánto te toca a ti?'), findsOneWidget);
+      expect(find.text('Te corresponde'), findsOneWidget);
+      expect(find.text('Le corresponde'), findsNothing);
+    });
+
     testWidgets('dice si falta o sobra y no deja guardar así', (tester) async {
       final groups = TestGroups();
       await openRoute(
@@ -367,14 +577,14 @@ void main() {
       await tapText(tester, 'Laura', index: 1);
       expect(find.text('No entra'), findsOneWidget);
       await tapText(tester, r'$60.000', index: 1);
-      await writeIn(tester, 'Le corresponde', '45000');
+      await writeIn(tester, 'Te corresponde', '45000');
       await tapText(tester, 'Usar este valor');
       expect(find.text(r'Faltan $15.000 por repartir.'), findsOneWidget);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(groups.saved, 0);
       await tapText(tester, r'$45.000');
       await tapText(tester, 'Volver a partes iguales');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(groups.saved, 1);
     });
 
@@ -384,7 +594,7 @@ void main() {
       await openRoute(tester, Routes.addSharedExpense('g-casa'));
       await tapText(tester, 'Tú', index: 1);
       await tapText(tester, 'Laura', index: 1);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(find.text('Marca al menos a una persona.'), findsOneWidget);
     });
 
@@ -398,10 +608,10 @@ void main() {
       await typeAmount(tester, 60000);
       await tapText(tester, 'Escribe o elige');
       await tapText(tester, 'Mercado');
-      await tester.tap(find.text('Guardar gasto'));
+      await tester.tap(find.text('Agregar gasto').last);
       await tester.pump();
-      expect(find.text('Guardando…'), findsOneWidget);
-      await tester.tap(find.text('Guardando…'), warnIfMissed: false);
+      expect(find.text('Agregando…'), findsOneWidget);
+      await tester.tap(find.text('Agregando…'), warnIfMissed: false);
       groups.gate!.complete();
       await tester.pumpAndSettle();
       expect(groups.saved, 1);
@@ -419,7 +629,7 @@ void main() {
       expect(find.text('No pudimos cargar este grupo'), findsOneWidget);
       groups.repair();
       await tapText(tester, 'Reintentar');
-      expect(find.text('Gasto en Casa'), findsOneWidget);
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
     });
 
     testWidgets('salir con algo elegido pregunta antes', (tester) async {
@@ -429,7 +639,17 @@ void main() {
       await closeTask(tester);
       expect(find.text('¿Descartar este gasto?'), findsOneWidget);
       await tapText(tester, 'Seguir editando');
-      expect(find.text('Gasto en Casa'), findsOneWidget);
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
+    });
+
+    testWidgets('la hoja del nombre no se da por terminada vacía', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.addSharedExpense('g-casa'));
+      await tapText(tester, 'Escribe o elige');
+      await tapText(tester, 'Usar este nombre');
+      expect(find.text('Escribe qué fue el gasto.'), findsOneWidget);
+      expect(find.text('Nombre del gasto'), findsOneWidget);
     });
   });
 
@@ -480,7 +700,7 @@ void main() {
       // Mientras se escribe no se corrige: puede ir camino a otro nombre.
       expect(find.textContaining('Ya está'), findsNothing);
       await tapNamed(tester, 'Agregar a laura');
-      expect(find.textContaining('Ya está laura.'), findsOneWidget);
+      expect(find.textContaining('Ya está Laura.'), findsOneWidget);
       await writeIn(tester, '¿Con quién?', 'yo');
       await tapNamed(tester, 'Agregar a yo');
       expect(find.textContaining('Tú ya estás.'), findsOneWidget);

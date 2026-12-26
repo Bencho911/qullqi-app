@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
@@ -94,45 +95,50 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
   @override
   Widget build(BuildContext context) {
     final debts = ref.watch(personDebtsProvider);
+    final all = debts.value ?? const <PersonDebt>[];
     void add() => unawaited(context.push(Routes.newDebt));
+    void retry() => ref.invalidate(personDebtsProvider);
 
-    return switch (debts) {
-      AsyncValue(:final value?) when value.isNotEmpty => AppPage.sky(
-        title: 'Deudas entre personas',
-        header: Padding(
-          padding: const EdgeInsets.only(bottom: AppSpace.lg),
-          child: NetFigure(DebtTotals.of(value), label: 'Entre personas'),
+    return AppPage.sky(
+      title: 'Deudas entre personas',
+      header: switch (debts) {
+        AsyncValue(:final value?) when value.isNotEmpty => NetHeader(
+          DebtTotals.of(value),
+          label: 'Entre personas',
         ),
-        footer: ActionBar(
-          primary: AppButton(
-            label: 'Anotar una deuda',
-            // Marcar o eliminar una también se ve aquí mientras tarda.
-            loading: busy,
-            onPressed: add,
-          ),
-        ),
-        slivers: _sections(value),
-      ),
-      _ => AppPage(
-        title: 'Deudas entre personas',
-        children: [
+        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
+        _ => const SizedBox.shrink(),
+      },
+      footer: all.isEmpty
+          ? null
+          : ActionBar(
+              primary: AppButton(
+                label: 'Anotar deuda',
+                // Marcar o eliminar una también se ve aquí mientras tarda.
+                loading: busy,
+                onPressed: add,
+              ),
+            ),
+      slivers: _sections(all),
+      children: [
+        if (all.isEmpty)
           AsyncView(
             value: debts,
             what: 'tus deudas',
-            onRetry: () => ref.invalidate(personDebtsProvider),
-            loading: const LoadingRows(what: 'tus deudas'),
+            onRetry: retry,
+            loading: LoadingRows(onRetry: retry),
             builder: (_) => StateView(
               title: 'Que no se te olvide nadie',
               message:
                   'Anota lo que le prestaste a alguien o lo que le debes, y '
                   'márcalo cuando quede pago.',
-              actionLabel: 'Anotar una deuda',
+              actionLabel: 'Anotar deuda',
               onAction: add,
             ),
           ),
-        ],
-      ),
-    };
+        FreshnessNotice([personDebtsProvider]),
+      ],
+    );
   }
 
   List<Widget> _sections(List<PersonDebt> all) {
@@ -187,13 +193,19 @@ class _DebtRow extends StatelessWidget {
     final when = d.settled
         ? '${mine ? 'Te pagó' : 'Le pagaste'} ${onDay(d.settledOn!, now)}'
         : capital(dayOf(d.date, now));
+    final owes = switch ((mine, d.settled)) {
+      (true, false) => 'Te debe',
+      (true, true) => 'Te debía',
+      (false, false) => 'Le debes',
+      (false, true) => 'Le debías',
+    };
     return RowTile(
       leading: PersonAvatar(d.person),
       title: d.person,
       subtitle: [if (d.concept.isNotEmpty) d.concept, when].join('\n'),
       semanticLabel: Cop.spokenRow([
         d.person,
-        '${mine ? 'Te debe' : 'Le debes'} ${Cop.spoken(d.amount)}',
+        '$owes ${Cop.spoken(d.amount)}',
         if (d.concept.isNotEmpty) d.concept,
         when,
       ]),
@@ -226,9 +238,14 @@ Future<_DebtAction?> _showDebtSheet(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SheetText(
-          d.concept.isEmpty
-              ? 'Desde ${onDay(d.date, now)}.'
-              : '${d.concept}, desde ${onDay(d.date, now)}.',
+          [
+            if (d.concept.isEmpty)
+              'Desde ${onDay(d.date, now)}.'
+            else
+              '${d.concept}, desde ${onDay(d.date, now)}.',
+            if (d.settledOn case final day?)
+              '${mine ? 'Te pagó' : 'Le pagaste'} ${onDay(day, now)}.',
+          ].join(' '),
         ),
         SheetButtons(
           children: [
@@ -249,7 +266,7 @@ Future<_DebtAction?> _showDebtSheet(
                 onPressed: () => closeWith(context, _DebtAction.remind),
               ),
             AppButton.text(
-              label: 'Eliminar',
+              label: 'Eliminar deuda',
               icon: AppIcons.delete,
               color: context.colors.danger,
               expand: true,

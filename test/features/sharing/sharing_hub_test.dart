@@ -1,5 +1,11 @@
+import 'dart:ui' show Size;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/sharing/domain/sharing.dart';
+import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -24,7 +30,10 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('2 grupos'), findsOneWidget);
+    // Cada lado con su título: no hay que fijarse en una palabra chiquita.
+    expect(find.text('Te deben'), findsOneWidget);
+    expect(find.text('Debes'), findsOneWidget);
+    expect(find.text('Casa y\u00A0Viaje a Cartagena'), findsOneWidget);
     expect(find.text('2 pendientes'), findsOneWidget);
     expect(
       find.text(r'Llevan $2.100.000 para Viaje a San Andrés'),
@@ -35,13 +44,54 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('con muchas cuentas, lo que debes no queda escondido', (
+    tester,
+  ) async {
+    await openRoute(
+      tester,
+      Routes.sharingHub,
+      size: const Size(390, 2400),
+      overrides: [
+        FixedGroups().asOverride,
+        TestDebts(
+          initial: [
+            for (var i = 0; i < 7; i++)
+              PersonDebt(
+                id: 'd$i',
+                person: 'Persona ${i + 1}',
+                amount: 100000 - i,
+                direction: DebtDirection.theyOweMe,
+                concept: '',
+                date: testNow,
+              ),
+            PersonDebt(
+              id: 'mia',
+              person: 'Marta',
+              amount: 2000,
+              direction: DebtDirection.iOwe,
+              concept: 'Pasaje',
+              date: testNow,
+            ),
+          ],
+        ).asOverride,
+      ],
+    );
+    expect(find.text('Persona 4'), findsOneWidget);
+    expect(find.text('Persona 5'), findsNothing);
+    expect(find.text('Y 3 más entre tus grupos y tus deudas.'), findsOneWidget);
+    // Es la más pequeña de todas, pero es la única que hay que pagar.
+    expect(find.text('Debes'), findsOneWidget);
+    expect(find.text('Marta'), findsOneWidget);
+    expect(find.text(r'$2.000'), findsOneWidget);
+  });
+
   testWidgets('cada cuenta lleva a donde se resuelve', (tester) async {
     await openRoute(tester, Routes.sharingHub);
     await tapText(tester, 'Viaje a Cartagena');
     expect(find.text('Quién le debe a quién'), findsOneWidget);
     await goBack(tester);
     await tapText(tester, 'Andrés', index: 1);
-    expect(find.text('Anotar una deuda'), findsOneWidget);
+    expect(find.text('Anotar deuda'), findsOneWidget);
     await goBack(tester);
     await tapText(tester, 'Dividir una cuenta');
     expect(find.text('Cada persona pone'), findsOneWidget);
@@ -75,8 +125,32 @@ void main() {
     );
     expect(find.text('Cuentas claras con tu gente'), findsOneWidget);
     expect(find.text('Dividir una cuenta'), findsOneWidget);
-    await tapText(tester, 'Crear un grupo');
+    await tapText(tester, 'Crear grupo');
     expect(find.text('Grupo nuevo'), findsWidgets);
+  });
+
+  testWidgets('si fallan las metas no dice lo de quien no tiene ninguna', (
+    tester,
+  ) async {
+    final goals = Failing()..fail();
+    final container = await openRoute(
+      tester,
+      Routes.sharingHub,
+      overrides: [
+        sharedGoalsProvider.overrideWith(
+          (_) => goals.watch(FixedGoals(const []).watch()),
+        ),
+      ],
+    );
+    expect(find.text('En total debes'), findsOneWidget);
+    expect(find.text('Ahorrar entre varias personas'), findsNothing);
+    // Tocar la fila las vuelve a pedir.
+    goals.repair();
+    await tapText(tester, 'No pudimos cargarlas. Toca para reintentar');
+    expect(find.text('Ahorren para algo juntos'), findsOneWidget);
+    container.read(routerProvider).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Ahorrar entre varias personas'), findsOneWidget);
   });
 
   testWidgets('a mano con todos lo dice, sin un cero gigante', (tester) async {
@@ -93,8 +167,34 @@ void main() {
     await tapText(tester, 'Ya le pagué');
     await goTo(tester, container, Routes.sharingHub);
     expect(find.text('Estás a mano'), findsOneWidget);
-    expect(find.text('Para quedar a mano'), findsNothing);
+    expect(find.text('Te deben'), findsNothing);
+    expect(find.text('Debes'), findsNothing);
     expect(find.text('Nada pendiente'), findsOneWidget);
+  });
+
+  testWidgets('a mano, cada persona sale una sola vez', (tester) async {
+    PersonDebt paid(String person) => PersonDebt(
+      id: person,
+      person: person,
+      amount: 5000,
+      direction: DebtDirection.iOwe,
+      concept: '',
+      date: testNow,
+      settledOn: testNow,
+    );
+    await openRoute(
+      tester,
+      Routes.sharingHub,
+      overrides: [
+        FixedGroups().asOverride,
+        TestDebts(initial: [paid('Andrés'), paid('andres'), paid('Marta')])
+            .asOverride,
+      ],
+    );
+    expect(find.text('Estás a mano'), findsOneWidget);
+    expect(find.byType(PersonAvatar), findsNWidgets(2));
+    expect(find.text('Andrés'), findsOneWidget);
+    expect(find.text('andres'), findsNothing);
   });
 
   testWidgets('desde el botón "+" se divide una cuenta y se vuelve', (

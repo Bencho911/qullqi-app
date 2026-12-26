@@ -13,10 +13,28 @@ List<Person> _people(List<String> names, String prefix) => [
   for (final (i, n) in names.indexed) Person(id: '$prefix-$i', name: n.trim()),
 ];
 
+/// Lo que salió de cada solicitud con número. Repetirla devuelve lo mismo, como
+/// lo hará el servidor: si la respuesta se pierde, reintentar no guarda otro
+/// igual.
+class _Requests {
+  final _made = <String, Object>{};
+
+  /// Lo que ya salió de [id] o, si es la primera vez, lo que guarde [save].
+  T once<T extends Object>(String? id, T Function() save) {
+    if (id == null) return save();
+    if (_made[id] case final T done) return done;
+    return _made[id] = save();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Grupos
 // ---------------------------------------------------------------------------
 
+/// Grupos, sus gastos y sus pagos.
+///
+/// Lo que se crea acepta un `requestId`: repetir la misma solicitud devuelve lo
+/// que ya se guardó en vez de otro igual.
 abstract interface class GroupsRepository {
   Stream<List<SharedGroup>> watchGroups();
   Stream<List<SharedExpense>> watchExpenses();
@@ -26,9 +44,13 @@ abstract interface class GroupsRepository {
     required String name,
     required GroupKind kind,
     required List<String> otherMembers,
+    String? requestId,
   });
 
   /// Agrega a alguien: cuenta para los gastos que vengan, no para los de antes.
+  ///
+  /// Quien ya estuvo en el grupo vuelve con sus cuentas, como con
+  /// [restoreMember]: nadie queda dos veces con el mismo nombre.
   Future<void> addMember({required String groupId, required String name});
 
   /// Saca a alguien. Sus gastos y lo que falta por pagar siguen en las
@@ -53,6 +75,7 @@ abstract interface class GroupsRepository {
     required String paidBy,
     required List<String> participants,
     Map<String, int>? shares,
+    String? requestId,
   });
 
   Future<void> deleteExpense(String id);
@@ -66,6 +89,7 @@ abstract interface class GroupsRepository {
     required String from,
     required String to,
     required int amount,
+    String? requestId,
   });
 
   /// Anota varios pagos de una vez: todos o ninguno. Devuelve lo anotado para
@@ -73,6 +97,7 @@ abstract interface class GroupsRepository {
   Future<List<Settlement>> settleAll({
     required String groupId,
     required List<Transfer> transfers,
+    String? requestId,
   });
 
   /// Borra pagos anotados: vuelve a deberse lo que cubrían.
@@ -122,6 +147,7 @@ class MockGroupsRepository implements GroupsRepository {
   final MemoryList<SharedGroup> _groups;
   final _Undoable<SharedExpense> _expenses;
   final _Undoable<Settlement> _settlements;
+  final _requests = _Requests();
   int _seq = 0;
 
   @override
@@ -138,18 +164,21 @@ class MockGroupsRepository implements GroupsRepository {
     required String name,
     required GroupKind kind,
     required List<String> otherMembers,
+    String? requestId,
   }) async {
     await _groups.roundTrip();
-    final id = 'g-new-${_seq++}';
-    final group = SharedGroup(
-      id: id,
-      name: name.trim(),
-      kind: kind,
-      members: _people(otherMembers, id),
-      createdAt: dateOnly(now()),
-    );
-    _groups.prepend(group);
-    return group;
+    return _requests.once<SharedGroup>(requestId, () {
+      final id = 'g-new-${_seq++}';
+      final group = SharedGroup(
+        id: id,
+        name: name.trim(),
+        kind: kind,
+        members: _people(otherMembers, id),
+        createdAt: dateOnly(now()),
+      );
+      _groups.prepend(group);
+      return group;
+    });
   }
 
   Future<void> _changeGroup(
@@ -161,10 +190,14 @@ class MockGroupsRepository implements GroupsRepository {
   }
 
   @override
-  Future<void> addMember({required String groupId, required String name}) {
-    final person = Person(id: '$groupId-p${_seq++}', name: name.trim());
-    return _changeGroup(groupId, (g) => g.withMember(person));
-  }
+  Future<void> addMember({required String groupId, required String name}) =>
+      _changeGroup(groupId, (g) {
+        if (g.memberNamed(name) != null) return g;
+        return g.withMember(
+          g.formerNamed(name) ??
+              Person(id: '$groupId-p${_seq++}', name: name.trim()),
+        );
+      });
 
   @override
   Future<void> removeMember({
@@ -189,23 +222,26 @@ class MockGroupsRepository implements GroupsRepository {
     required String paidBy,
     required List<String> participants,
     Map<String, int>? shares,
+    String? requestId,
   }) async {
     final split = shares ?? splitEvenly(amount, participants);
     if (split.values.fold(0, (sum, v) => sum + v) != amount) {
       throw ArgumentError.value(shares, 'shares', 'No suma $amount');
     }
     await _expenses.roundTrip();
-    final e = SharedExpense(
-      id: 'e-new-${_seq++}',
-      groupId: groupId,
-      title: title.trim(),
-      amount: amount,
-      paidBy: paidBy,
-      shares: split,
-      date: dateOnly(now()),
-    );
-    _expenses.prepend(e);
-    return e;
+    return _requests.once<SharedExpense>(requestId, () {
+      final e = SharedExpense(
+        id: 'e-new-${_seq++}',
+        groupId: groupId,
+        title: title.trim(),
+        amount: amount,
+        paidBy: paidBy,
+        shares: split,
+        date: dateOnly(now()),
+      );
+      _expenses.prepend(e);
+      return e;
+    });
   }
 
   @override
@@ -220,30 +256,34 @@ class MockGroupsRepository implements GroupsRepository {
     required String from,
     required String to,
     required int amount,
+    String? requestId,
   }) => settleAll(
     groupId: groupId,
     transfers: [Transfer(from: from, to: to, amount: amount)],
+    requestId: requestId,
   );
 
   @override
   Future<List<Settlement>> settleAll({
     required String groupId,
     required List<Transfer> transfers,
+    String? requestId,
   }) async {
     await _settlements.roundTrip();
-    final today = dateOnly(now());
-    final done = [
-      for (final t in transfers)
-        Settlement(
-          id: 's-new-${_seq++}',
-          groupId: groupId,
-          from: t.from,
-          to: t.to,
-          amount: t.amount,
-          date: today,
-        ),
-    ]..forEach(_settlements.prepend);
-    return done;
+    return _requests.once<List<Settlement>>(requestId, () {
+      final today = dateOnly(now());
+      return [
+        for (final t in transfers)
+          Settlement(
+            id: 's-new-${_seq++}',
+            groupId: groupId,
+            from: t.from,
+            to: t.to,
+            amount: t.amount,
+            date: today,
+          ),
+      ]..forEach(_settlements.prepend);
+    });
   }
 
   @override
@@ -384,6 +424,10 @@ class _Undoable<T> {
 // Deudas entre personas
 // ---------------------------------------------------------------------------
 
+/// Deudas con otras personas, fuera de los grupos.
+///
+/// Con `requestId`, repetir la misma solicitud devuelve lo que ya se anotó en
+/// vez de anotarlo otra vez.
 abstract interface class DebtsRepository {
   Stream<List<PersonDebt>> watch();
 
@@ -394,11 +438,11 @@ abstract interface class DebtsRepository {
     required DebtDirection direction,
     required String concept,
     DateTime? date,
+    String? requestId,
   });
 
-  /// Anota varias deudas de una vez: todas o ninguna. Si falla no queda nada a
-  /// medias, y volver a intentar no las repite.
-  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts);
+  /// Anota varias deudas de una vez: todas o ninguna, nada queda a medias.
+  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts, {String? requestId});
 
   Future<void> markSettled(String id);
 
@@ -433,6 +477,7 @@ class MockDebtsRepository implements DebtsRepository {
   final DateTime Function() now;
   final Duration latency;
   final _Undoable<PersonDebt> _store;
+  final _requests = _Requests();
   int _seq = 0;
 
   @override
@@ -445,6 +490,7 @@ class MockDebtsRepository implements DebtsRepository {
     required DebtDirection direction,
     required String concept,
     DateTime? date,
+    String? requestId,
   }) async {
     final added = await addAll([
       DebtDraft(
@@ -454,27 +500,32 @@ class MockDebtsRepository implements DebtsRepository {
         concept: concept,
         date: date,
       ),
-    ]);
+    ], requestId: requestId);
     return added.single;
   }
 
   @override
-  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts) async {
+  Future<List<PersonDebt>> addAll(
+    List<DebtDraft> drafts, {
+    String? requestId,
+  }) async {
     // Una sola ida y vuelta: o llega todo o no se anota nada.
     await _store.roundTrip();
-    final debts = [
-      for (final d in drafts)
-        PersonDebt(
-          id: 'd-new-${_seq++}',
-          person: d.person.trim(),
-          amount: d.amount,
-          direction: d.direction,
-          concept: d.concept.trim(),
-          date: dateOnly(d.date ?? now()),
-        ),
-    ];
-    debts.reversed.forEach(_store.prepend);
-    return debts;
+    return _requests.once<List<PersonDebt>>(requestId, () {
+      final debts = [
+        for (final d in drafts)
+          PersonDebt(
+            id: 'd-new-${_seq++}',
+            person: d.person.trim(),
+            amount: d.amount,
+            direction: d.direction,
+            concept: d.concept.trim(),
+            date: dateOnly(d.date ?? now()),
+          ),
+      ];
+      debts.reversed.forEach(_store.prepend);
+      return debts;
+    });
   }
 
   @override
@@ -535,6 +586,10 @@ class MockDebtsRepository implements DebtsRepository {
 // Metas compartidas
 // ---------------------------------------------------------------------------
 
+/// Metas que se ahorran entre varias personas.
+///
+/// Con `requestId`, repetir la misma solicitud no crea otra meta ni anota la
+/// plata dos veces.
 abstract interface class SharedGoalsRepository {
   Stream<List<SharedGoal>> watch();
 
@@ -542,9 +597,15 @@ abstract interface class SharedGoalsRepository {
     required String name,
     required int target,
     required List<String> otherMembers,
+    String? requestId,
   });
 
-  Future<void> contribute(String goalId, String personId, int amount);
+  Future<void> contribute(
+    String goalId,
+    String personId,
+    int amount, {
+    String? requestId,
+  });
   Future<void> delete(String id);
 }
 
@@ -568,6 +629,7 @@ class MockSharedGoalsRepository implements SharedGoalsRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<SharedGoal> _store;
+  final _requests = _Requests();
   int _seq = 0;
 
   @override
@@ -578,29 +640,40 @@ class MockSharedGoalsRepository implements SharedGoalsRepository {
     required String name,
     required int target,
     required List<String> otherMembers,
+    String? requestId,
   }) async {
     await _store.roundTrip();
-    final id = 'sg-new-${_seq++}';
-    final goal = SharedGoal(
-      id: id,
-      name: name.trim(),
-      target: target,
-      members: _people(otherMembers, id),
-      contributions: const [],
-    );
-    _store.prepend(goal);
-    return goal;
+    return _requests.once<SharedGoal>(requestId, () {
+      final id = 'sg-new-${_seq++}';
+      final goal = SharedGoal(
+        id: id,
+        name: name.trim(),
+        target: target,
+        members: _people(otherMembers, id),
+        contributions: const [],
+      );
+      _store.prepend(goal);
+      return goal;
+    });
   }
 
   @override
-  Future<void> contribute(String goalId, String personId, int amount) async {
+  Future<void> contribute(
+    String goalId,
+    String personId,
+    int amount, {
+    String? requestId,
+  }) async {
     await _store.roundTrip();
-    final c = SharedContribution(
-      personId: personId,
-      amount: amount,
-      date: dateOnly(now()),
-    );
-    _store.update((g) => g.id == goalId, (g) => g.withContribution(c));
+    _requests.once(requestId, () {
+      final c = SharedContribution(
+        personId: personId,
+        amount: amount,
+        date: dateOnly(now()),
+      );
+      _store.update((g) => g.id == goalId, (g) => g.withContribution(c));
+      return c;
+    });
   }
 
   @override

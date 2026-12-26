@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -11,6 +12,7 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/shared_goal_celebration.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Separar plata para una meta compartida, tuya o de otra persona. No mueve
 /// nada: solo lo anota.
@@ -27,10 +29,15 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     with BusyAction<PutAsidePage> {
   String _digits = '';
   String _who = meId;
+  final _request = RequestKey();
   bool _tried = false;
 
   /// La meta antes y después, si esto la completó.
   (SharedGoal, SharedGoal)? _completed;
+
+  /// La meta como estaba al guardar: mientras la pantalla se va, lo que falta
+  /// no cambia bajo lo que se acaba de escribir.
+  SharedGoal? _sent;
 
   int get _amount => AmountInput.value(_digits);
 
@@ -39,12 +46,19 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     final amount = _amount;
     if (amount <= 0) return revealErrors(context);
     final now = dateOnly(ref.read(clockProvider)());
+    _sent = g;
     final ok = await runBusy(
       () => ref
           .read(sharedGoalsRepositoryProvider)
-          .contribute(g.id, who.id, amount),
+          .contribute(
+            g.id,
+            who.id,
+            amount,
+            requestId: _request.of((g.id, who.id, amount)),
+          ),
       failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
     );
+    if (!ok) _sent = null;
     if (!ok || !mounted) return;
     final after = g.withContribution(
       SharedContribution(personId: who.id, amount: amount, date: now),
@@ -53,7 +67,7 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       setState(() => _completed = (g, after));
       return;
     }
-    showToast(context, putLine(who, amount));
+    showToast(context, '${putLine(who, amount)} para ${g.name}');
     context.finish();
   }
 
@@ -68,7 +82,8 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       return SharedGoalCelebration(before: before, after: after);
     }
     final goals = ref.watch(sharedGoalsProvider);
-    final g = goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
+    final g =
+        _sent ?? goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
     if (g == null) return _missing(goals);
 
     final who = g.member(_who) ?? g.members.first;
@@ -94,11 +109,8 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
               : 'Faltan $left para completarla.',
         ),
         fields: [
-          Padding(
-            padding: AppSpace.side,
-            child: Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: isLargeText(context) ? AppSpace.xs : 0,
+          if (g.missing > 0)
+            _Shortcuts(
               children: [
                 if (part > 0 && part < g.missing)
                   AppChip(
@@ -107,16 +119,13 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
                         : 'Su parte: ${Cop.format(part)}',
                     onTap: () => _use(part),
                   ),
-                if (g.missing > 0)
-                  AppChip(
-                    label: 'Todo lo que falta',
-                    semanticLabel:
-                        'Todo lo que falta: ${Cop.spoken(g.missing)}',
-                    onTap: () => _use(g.missing),
-                  ),
+                AppChip(
+                  label: 'Todo lo que falta',
+                  semanticLabel: 'Todo lo que falta: ${Cop.spoken(g.missing)}',
+                  onTap: () => _use(g.missing),
+                ),
               ],
             ),
-          ),
           const SizedBox(height: AppSpace.sm),
           const FieldLabel('¿De quién es esta plata?'),
           ChoiceChips<String>(
@@ -151,25 +160,44 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     );
   }
 
-  Widget _missing(AsyncValue<List<SharedGoal>> goals) => AppPage(
+  /// Sin la meta no hay para qué separar.
+  Widget _missing(AsyncValue<List<SharedGoal>> goals) => MissingPage(
     title: 'Separar plata',
     modal: true,
-    showTitle: false,
-    children: [
-      switch (goals) {
-        AsyncValue(hasValue: true) => StateView(
-          mood: StateMood.nothing,
-          title: 'Esta meta ya no existe',
-          message: 'No anotamos nada.',
-          actionLabel: 'Volver',
-          onAction: () => Navigator.of(context).pop(),
-        ),
-        AsyncError() => LoadError(
-          what: 'esta meta',
-          onRetry: () => ref.invalidate(sharedGoalsProvider),
-        ),
-        _ => const LoadingRows(what: 'esta meta', count: 2),
-      },
-    ],
+    what: 'esta meta',
+    value: goals,
+    onRetry: () => ref.invalidate(sharedGoalsProvider),
+    rows: 2,
+    gone: StateView(
+      mood: StateMood.nothing,
+      title: 'Esta meta ya no existe',
+      message: 'No anotamos nada.',
+      actionLabel: 'Volver',
+      onAction: context.leave,
+    ),
   );
+}
+
+/// Montos de un toque. Van en una fila que se desliza: en un teléfono bajo,
+/// dos filas dejarían fuera de la vista de quién es la plata.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => isLargeText(context)
+      ? Padding(
+          padding: AppSpace.side,
+          child: Wrap(
+            spacing: AppSpace.xs,
+            runSpacing: AppSpace.xs,
+            children: children,
+          ),
+        )
+      : SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: AppSpace.side,
+          child: Row(spacing: AppSpace.xs, children: children),
+        );
 }
