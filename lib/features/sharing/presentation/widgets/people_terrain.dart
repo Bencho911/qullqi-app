@@ -34,8 +34,9 @@ class Standing {
 }
 
 /// Personas de pie sobre un terreno: quien ha puesto de más queda arriba y
-/// quien debe, abajo. Quedar a mano es que el terreno quede plano, y al anotar
-/// un pago se ve aplanarse.
+/// quien debe, abajo. Quedar a mano es que el terreno quede plano, y es buena
+/// noticia: al anotar el pago se ve aplanarse y el sol, que eres tú, sale
+/// entero.
 ///
 /// La línea es donde nadie debe nada. Su nombre va en la punta, sobre el cielo
 /// y por fuera de quien está más abajo: dentro de una columna parecería el
@@ -180,6 +181,7 @@ class _PeopleTerrainState extends State<PeopleTerrain>
                           shape.mark,
                 me: _people.indexWhere((p) => p.isMe),
                 sunRadius: math.min(m.avatar * 0.68, column * 0.4),
+                sunRise: shape.even,
                 sky: c.onSkyMuted,
                 ground: c.ground,
                 onGround: c.onGround,
@@ -295,7 +297,7 @@ class _Measures {
 /// Las alturas del terreno: 0 es arriba y 1, abajo.
 @immutable
 class _Shape {
-  const _Shape(this.levels, this.zero, this.mark);
+  const _Shape(this.levels, this.zero, {this.mark = 0, this.even = 0});
 
   factory _Shape.of(List<Standing> people) {
     var high = 0;
@@ -305,21 +307,24 @@ class _Shape {
       low = math.min(low, p.level);
     }
     final span = high - low;
-    if (span == 0) return _Shape([for (final _ in people) 0.5], 0.5, 0);
+    if (span == 0) {
+      return _Shape([for (final _ in people) 0.5], 0.5, even: 1);
+    }
     double at(int level) => (high - level) / span;
     return _Shape(
       [for (final p in people) at(p.level)],
       at(0),
-      // En un terreno plano la línea sobra, y si quien quedó en la punta está
-      // por encima no hay cielo donde escribir.
-      people.last.level < 0 ? 1 : 0,
+      // Si quien quedó en la punta está por encima de la línea, no hay cielo
+      // donde escribir.
+      mark: people.last.level < 0 ? 1 : 0,
     );
   }
 
   factory _Shape.lerp(_Shape a, _Shape b, double t) => _Shape(
     [for (final (i, l) in a.levels.indexed) lerpDouble(l, b.levels[i], t)!],
     lerpDouble(a.zero, b.zero, t)!,
-    lerpDouble(a.mark, b.mark, t)!,
+    mark: lerpDouble(a.mark, b.mark, t)!,
+    even: lerpDouble(a.even, b.even, t)!,
   );
 
   final List<double> levels;
@@ -327,19 +332,23 @@ class _Shape {
   /// Donde queda todo el mundo a mano.
   final double zero;
 
-  /// Cuánto se ve el nombre de la línea, de 0 a 1.
+  /// Cuánto se ve el nombre de la línea, de 0 a 1. En un terreno plano sobra.
   final double mark;
+
+  /// Qué tan a mano están todos: 1 es que nadie debe nada.
+  final double even;
 
   @override
   bool operator ==(Object other) =>
       other is _Shape &&
       other.zero == zero &&
       other.mark == mark &&
+      other.even == even &&
       other.levels.length == levels.length &&
       other.levels.indexed.every((e) => levels[e.$1] == e.$2);
 
   @override
-  int get hashCode => Object.hash(zero, mark, Object.hashAll(levels));
+  int get hashCode => Object.hash(zero, mark, even, Object.hashAll(levels));
 }
 
 class _TerrainPainter extends CustomPainter {
@@ -350,6 +359,7 @@ class _TerrainPainter extends CustomPainter {
     required this.lineCut,
     required this.me,
     required this.sunRadius,
+    required this.sunRise,
     required this.sky,
     required this.ground,
     required this.onGround,
@@ -370,6 +380,9 @@ class _TerrainPainter extends CustomPainter {
   /// Tu sitio, o -1 si no estás.
   final int me;
   final double sunRadius;
+
+  /// Cuánto ha salido el sol: 0 es a medias tras la tierra y 1, entero.
+  final double sunRise;
   final Color sky;
   final Color ground;
   final Color onGround;
@@ -398,7 +411,7 @@ class _TerrainPainter extends CustomPainter {
     );
     if (me >= 0) {
       canvas.drawCircle(
-        Offset(column * (me + 0.5), tops[me]),
+        Offset(column * (me + 0.5), tops[me] - sunRadius * sunRise),
         sunRadius,
         _paint..color = sun,
       );
@@ -422,6 +435,7 @@ class _TerrainPainter extends CustomPainter {
       old.lineCut != lineCut ||
       old.me != me ||
       old.sunRadius != sunRadius ||
+      old.sunRise != sunRise ||
       old.ground != ground ||
       old.bleed != bleed ||
       old.tops.length != tops.length ||
