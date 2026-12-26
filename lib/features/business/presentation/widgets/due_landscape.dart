@@ -87,8 +87,8 @@ class DueLandscape extends StatelessWidget {
 class _Block {
   const _Block(this.name, this.day, this.top, this.bottom);
 
-  /// `null` si junta varias.
-  final String? name;
+  /// Si junta varias, la más grande: "Café Origen y 2 más".
+  final String name;
 
   /// Días que faltan; negativo si ya venció.
   final int day;
@@ -97,6 +97,19 @@ class _Block {
 
   bool get overdue => day < 0;
 }
+
+/// Cómo se llama un bloque que junta [items].
+String _nameOf(List<DueItem> items) {
+  final biggest = items.reduce((a, b) => b.amount > a.amount ? b : a);
+  final name = _shortName(biggest.name);
+  return items.length == 1 ? name : '$name y ${items.length - 1} más';
+}
+
+/// "Café Origen S.A.S." es, para quien lo conoce, "Café Origen".
+String _shortName(String name) => name.replaceFirst(
+  RegExp(r'[\s,]+(S\.?A\.?S\.?|S\.?A\.?|Ltda\.?)$', caseSensitive: false),
+  '',
+);
 
 /// Del más vencido (arriba, el más corto) al que vence de último.
 List<_Block> _blocksOf(List<DueItem> items, DateTime now) {
@@ -125,12 +138,137 @@ List<_Block> _blocksOf(List<DueItem> items, DateTime now) {
   return [
     for (final (i, d) in days.indexed)
       _Block(
-        byDay[d]!.length == 1 ? byDay[d]!.single.name : null,
+        _nameOf(byDay[d]!),
         d,
         top,
         i == days.length - 1 ? 0 : top -= heights[i] / all,
       ),
   ];
+}
+
+/// Un nombre ya ubicado y el bloque en que va; sin bloque, está sobre el cielo.
+/// Se mide desde donde empiezan los bloques: encima de ellos es negativo.
+typedef _Label = ({String text, Rect box, int? block});
+
+/// Dónde va el nombre de cada bloque.
+///
+/// Adentro, si cabe entero. Lo vencido, además, busca sitio sobre el cielo,
+/// porque es lo que hay que resolver y suele ser el bloque más bajo: el más
+/// vencido, encima; los demás, a la derecha. Sin tocar el sol.
+class _Labels {
+  _Labels({
+    required this.blocks,
+    required this.plot,
+    required this.width,
+    required this.x,
+    required this.horizon,
+    required this.measure,
+  });
+
+  final List<_Block> blocks;
+
+  /// Alto de los bloques, sin el aire del sol.
+  final double plot;
+  final double width;
+  final double Function(int day) x;
+
+  /// Dónde se apoya el sol, de 0 a 1.
+  final double horizon;
+  final Size Function(String text) measure;
+
+  static const double _gap = AppSpace.xs - 2;
+
+  /// Con menos letras, las primeras palabras de un nombre no dicen quién es.
+  static const int _tellsWho = 8;
+
+  /// El sol, con aire a los lados.
+  late final Rect _sun = Rect.fromLTRB(
+    x(0) - _sunRadius - _gap,
+    plot * (1 - horizon) - _sunRadius,
+    x(0) + _sunRadius + _gap,
+    plot * (1 - horizon),
+  );
+
+  Rect _rectOf(_Block b) => Rect.fromLTRB(
+    AppSpace.gutter,
+    plot * (1 - b.top),
+    math.max(AppSpace.gutter, x(b.day) - AppSpace.xs),
+    plot * (1 - b.bottom),
+  );
+
+  /// Cuánto cielo libre hay a la derecha de [at] para algo de ese alto.
+  double _room(Offset at, double height) {
+    final row = Rect.fromLTRB(at.dx, at.dy, width, at.dy + height);
+    final end = row.overlaps(_sun) && at.dx < _sun.right
+        ? _sun.left
+        : width - AppSpace.gutter;
+    return end - at.dx;
+  }
+
+  /// Las primeras palabras de [name] que caben en [room], sin dejar un "de" o
+  /// un "El" colgando. `null` si lo que cabe no dice quién es.
+  String? _shortened(String name, double room) {
+    if (measure(name).width <= room) return name;
+    final words = name.split(' ');
+    while (words.length > 1) {
+      words.removeLast();
+      if (words.last.length <= 3) continue;
+      final text = words.join(' ');
+      if (text.length < _tellsWho) return null;
+      if (measure(text).width <= room) return text;
+    }
+    return null;
+  }
+
+  _Label? _onSky(int i, List<_Label> placed) {
+    final b = blocks[i];
+    final rect = _rectOf(b);
+    final height = measure(b.name).height;
+    final above = rect.top - height - 2;
+    final beside = rect.bottom - height;
+    final spots = i == 0
+        ? [
+            Offset(AppSpace.gutter, above),
+            // Por encima del sol cabe en todo el ancho.
+            Offset(AppSpace.gutter, math.min(above, _sun.top - height - 1)),
+          ]
+        : [Offset(x(b.day) + _gap, beside), Offset(_sun.right, beside)];
+    _Label? best;
+    for (final at in spots) {
+      final text = _shortened(b.name, _room(at, height));
+      if (text == null) continue;
+      final box = at & measure(text);
+      if (placed.any((l) => l.box.overlaps(box))) continue;
+      if (text == b.name) return (text: text, box: box, block: null);
+      if (text.length > (best?.text.length ?? 0)) {
+        best = (text: text, box: box, block: null);
+      }
+    }
+    return best;
+  }
+
+  List<_Label> place() {
+    final labels = <_Label>[];
+    final outside = <int>[];
+    for (final (i, b) in blocks.indexed) {
+      final rect = _rectOf(b);
+      final size = measure(b.name);
+      if (size.width <= rect.width && size.height <= rect.height) {
+        labels.add((text: b.name, box: rect, block: i));
+      } else if (b.overdue) {
+        outside.add(i);
+      }
+    }
+    // Si no hay cielo para todos, primero lo que más pesa.
+    outside.sort((a, b) {
+      double weight(int i) => blocks[i].top - blocks[i].bottom;
+      return weight(b).compareTo(weight(a));
+    });
+    for (final i in outside) {
+      if (_onSky(i, labels) case final label?) labels.add(label);
+    }
+    return labels;
+  }
 }
 
 class _Scene extends StatelessWidget {
@@ -154,19 +292,29 @@ class _Scene extends StatelessWidget {
     final horizon = blocks
         .where((b) => !b.overdue)
         .fold<double>(0, (level, b) => math.max(level, b.top));
+    final labels = _Labels(
+      blocks: blocks,
+      plot: plot,
+      width: width,
+      x: x,
+      horizon: horizon,
+      measure: (text) => _measure(context, text),
+    ).place();
+    // Con letra grande, un nombre encima pide más aire que el sol.
+    final air = labels.fold(_sunRadius, (a, l) => math.max(a, -l.box.top));
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: AppMotion.of(context, AppMotion.reveal),
       curve: AppMotion.enter,
       builder: (context, t, names) => CustomPaint(
-        size: Size(width, plot + _sunRadius),
+        size: Size(width, plot + air),
         painter: LandscapePainter(
           LandscapeScene(
             sun: c.sun,
             sunX: x(0) / width,
             sunLevel: horizon,
             sunRadius: _sunRadius,
-            headroom: _sunRadius,
+            headroom: air,
             reveal: t,
             bleed: PageBleed.of(context),
             terraces: [
@@ -184,18 +332,27 @@ class _Scene extends StatelessWidget {
       ),
       child: SizedBox(
         width: width,
-        height: plot + _sunRadius,
+        height: plot + air,
         child: Stack(
           children: [
-            for (final (i, b) in blocks.indexed)
-              if (b.name case final name?)
-                Positioned(
-                  left: AppSpace.gutter,
-                  top: _sunRadius + plot * (1 - b.top),
-                  width: math.max(0, x(b.day) - AppSpace.gutter - AppSpace.xs),
-                  height: plot * (b.top - b.bottom),
-                  child: _Name(_shortName(name), on: colorOf(i)),
+            for (final l in labels)
+              Positioned.fromRect(
+                rect: l.box.translate(0, air),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    l.text,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTypography.micro.copyWith(
+                      // Sobre el cielo, el rojo dice de qué bloque es.
+                      color: l.block == null
+                          ? c.danger
+                          : _readableOn(context, colorOf(l.block!)),
+                    ),
+                  ),
                 ),
+              ),
           ],
         ),
       ),
@@ -203,53 +360,31 @@ class _Scene extends StatelessWidget {
   }
 }
 
-/// "Café Origen S.A.S." es, para quien lo conoce, "Café Origen".
-String _shortName(String name) => name.replaceFirst(
-  RegExp(r'[\s,]+(S\.?A\.?S\.?|S\.?A\.?|Ltda\.?)$', caseSensitive: false),
-  '',
-);
+/// Cuánto mide un nombre del paisaje, o una fecha del eje.
+Size _measure(BuildContext context, String text) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: AppTypography.micro),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final size = Size(painter.width.ceilToDouble(), painter.height);
+  painter.dispose();
+  return size;
+}
 
-/// El nombre dentro de su bloque, solo si cabe entero: dice qué es el dibujo
-/// sin una leyenda.
-class _Name extends StatelessWidget {
-  const _Name(this.text, {required this.on});
-
-  final String text;
-  final Color on;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    // Blanco o tinta, el que mejor se lea sobre el bloque.
-    final light = c.page.computeLuminance() > c.ink.computeLuminance()
-        ? c.page
-        : c.ink;
-    final dark = light == c.page ? c.ink : c.page;
-    final l = on.computeLuminance();
-    final useLight =
-        (light.computeLuminance() + 0.05) / (l + 0.05) >=
-        (l + 0.05) / (dark.computeLuminance() + 0.05);
-    final style = AppTypography.micro.copyWith(color: useLight ? light : dark);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        )..layout();
-        final fits =
-            painter.width <= box.maxWidth && painter.height <= box.maxHeight;
-        painter.dispose();
-        return fits
-            ? Align(
-                alignment: Alignment.centerLeft,
-                child: Text(text, maxLines: 1, style: style),
-              )
-            : const SizedBox.shrink();
-      },
-    );
-  }
+/// Blanco o tinta, el que mejor se lea sobre un bloque.
+Color _readableOn(BuildContext context, Color block) {
+  final c = context.colors;
+  final light = c.page.computeLuminance() > c.ink.computeLuminance()
+      ? c.page
+      : c.ink;
+  final dark = light == c.page ? c.ink : c.page;
+  final l = block.computeLuminance();
+  final useLight =
+      (light.computeLuminance() + 0.05) / (l + 0.05) >=
+      (l + 0.05) / (dark.computeLuminance() + 0.05);
+  return useLight ? light : dark;
 }
 
 /// La franja de tierra con las fechas: hoy, bajo el sol, y los extremos si
@@ -274,18 +409,7 @@ class _Axis extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final style = AppTypography.micro.copyWith(color: c.onGround);
-    double measure(String text) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final w = painter.width;
-      painter.dispose();
-      return w;
-    }
-
+    double measure(String text) => _measure(context, text).width;
     final half = measure('Hoy') / 2 + AppSpace.sm;
     final first = daysBetween(now, dates.first) < 0
         ? Dates.day(dates.first, now)
