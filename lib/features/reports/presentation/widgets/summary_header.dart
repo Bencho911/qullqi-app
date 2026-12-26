@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -37,7 +38,12 @@ class SummaryBalance extends StatelessWidget {
               (false, false) => 'Gastaste más de lo que entró',
             },
             value: s.saved.abs(),
-            caption: '${s.start == s.end ? 'El' : 'Del'} ${s.range}.',
+            // Sale más de lo que entra: no puede verse igual que tener plata.
+            short: s.saved < 0,
+            caption: sentences([
+              '${s.start == s.end ? 'El' : 'Del'} ${s.range}.',
+              if (s.toReview > 0) 'Sin contar ${s.toReview} por revisar.',
+            ]),
           ),
           const SizedBox(height: AppSpace.md),
           _Flow(
@@ -99,31 +105,67 @@ class _Flow extends StatelessWidget {
   }
 }
 
-/// La cabecera mientras carga: mismas medidas, sin cifras.
+/// La cabecera mientras carga: las medidas de los periodos y de
+/// [SummaryBalance], sin cifras.
 class SummaryHeaderLoading extends StatelessWidget {
   const SummaryHeaderLoading({super.key});
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.fromLTRB(
-      AppSpace.gutter,
-      AppSpace.xs,
-      AppSpace.gutter,
-      AppSpace.lg,
-    ),
-    child: Column(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: AppSpace.side,
+        child: SizedBox(
+          height: AppSize.touch,
+          child: Row(
+            spacing: AppSpace.xs,
+            children: [
+              for (final width in const <double>[112, 80, 104])
+                Skeleton(width: width, height: AppSize.chip, onSky: true),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: AppSpace.xs),
+      const SkySkeleton(),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpace.gutter,
+          0,
+          AppSpace.gutter,
+          AppSpace.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpace.sm,
+          children: [_FlowLoading(), _FlowLoading()],
+        ),
+      ),
+    ],
+  );
+}
+
+class _FlowLoading extends StatelessWidget {
+  const _FlowLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    const style = AppTypography.body;
+    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Skeleton(width: 240, height: 32, onSky: true),
-        SizedBox(height: AppSpace.lg),
-        Skeleton(width: 140, height: 18, onSky: true),
-        SizedBox(height: AppSpace.sm),
-        Skeleton(width: 248, height: 44, onSky: true),
-        SizedBox(height: AppSpace.lg),
-        Skeleton(height: 10, onSky: true),
-        SizedBox(height: AppSpace.xl),
-        Skeleton(height: 10, onSky: true),
+        SizedBox(
+          height: line * style.height!,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Skeleton(width: 64, height: line * 0.8, onSky: true),
+          ),
+        ),
+        const SizedBox(height: AppSpace.xxs),
+        const Skeleton(height: 10, onSky: true),
       ],
-    ),
-  );
+    );
+  }
 }

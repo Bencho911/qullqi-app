@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -100,6 +101,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
         actions: const [ScopeAction()],
         header: periods,
         children: [
+          FreshnessNotice([transactionsProvider]),
           _Nothing(
             summary: summary,
             scope: scope,
@@ -121,6 +123,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
       ),
       footer: ActionBar(primary: _ShareButton(summary)),
       children: [
+        FreshnessNotice([transactionsProvider]),
         WhereItWent(summary),
         WhatChanged(summary),
         // Con un solo gasto, ya está arriba.
@@ -146,7 +149,7 @@ class _ShareButton extends ConsumerWidget {
         context,
         ref,
         summaryText(summary),
-        subject: 'Resumen: ${summary.title}',
+        subject: summarySubject(summary),
         copied: 'Copiamos el resumen para que lo envíes',
       ),
     ),
@@ -180,7 +183,12 @@ class _Nothing extends StatelessWidget {
           : week
           ? 'Los últimos 7 días no tienen movimientos$where'
           : '${summary.title} no tiene movimientos$where',
-      message: current
+      message: summary.toReview > 0
+          ? summary.toReview == 1
+                ? 'Hay 1 movimiento por revisar, que todavía no suma.'
+                : 'Hay ${summary.toReview} movimientos por revisar, que '
+                      'todavía no suman.'
+          : current
           ? 'Con el primer gasto o ingreso$where ves en qué se te va la plata.'
           : 'No vemos plata que haya entrado o salido.',
       actionLabel: current ? 'Registrar gasto' : 'Ver este mes',

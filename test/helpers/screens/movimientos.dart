@@ -350,6 +350,73 @@ final List<AppScreen> transactionScreens = [
     overrides: [_rules],
   ),
   const AppScreen('48-resumenes', Routes.summaries),
+  const AppScreen('48c-resumen-en-rojo', Routes.summaries, scope: 'personal'),
+  AppScreen(
+    '48d-resumen-mes-cerrado',
+    Routes.summaries,
+    act: (t) => tapOn(t, find.text('Septiembre')),
+  ),
+  AppScreen(
+    '48e-resumen-mes-vacio',
+    Routes.summaries,
+    scope: 'business',
+    act: (t) => tapOn(t, find.text('Agosto', skipOffstage: false)),
+  ),
+  AppScreen(
+    '48f-resumen-por-revisar',
+    Routes.summaries,
+    overrides: [_transactionsAre(_toReview)],
+  ),
+  AppScreen(
+    '48g-resumen-vacio',
+    Routes.summaries,
+    overrides: [_transactionsAre(const [])],
+  ),
+  AppScreen(
+    '48h-resumen-carga',
+    Routes.summaries,
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
+  AppScreen(
+    '48i-resumen-falla',
+    Routes.summaries,
+    overrides: [_transactionsFail],
+  ),
+  AppScreen(
+    '48j-resumen-viejo',
+    Routes.summaries,
+    overrides: [_transactionsStale],
+  ),
+  AppScreen(
+    '48k-resumen-categoria-vacia',
+    Routes.categoryExpenses(
+      'hogar',
+      DateTime(2026, 10),
+      DateTime(2026, 10, 24),
+    ),
+  ),
+  AppScreen(
+    '48l-resumen-categoria-carga',
+    Routes.categoryExpenses(
+      'hogar',
+      DateTime(2026, 10),
+      DateTime(2026, 10, 24),
+    ),
+    overrides: [_transactionsWait],
+    settle: false,
+    act: _appear,
+  ),
+  AppScreen(
+    '48m-resumen-categoria-negocio',
+    Routes.categoryExpenses(
+      'software',
+      DateTime(2026, 10),
+      DateTime(2026, 10, 24),
+    ),
+    scope: 'business',
+  ),
   AppScreen(
     '48b-resumen-categoria',
     Routes.categoryExpenses(

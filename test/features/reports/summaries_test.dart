@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -41,6 +42,21 @@ Future<ProviderContainer> open(
   return container;
 }
 
+/// Lo que el lector dice solo, sin que nadie toque: las regiones vivas.
+List<String> announced(WidgetTester tester) {
+  final out = <String>[];
+  bool walk(SemanticsNode n) {
+    final d = n.getSemanticsData();
+    if (d.flagsCollection.isLiveRegion) out.add(d.label);
+    n.visitChildren(walk);
+    return true;
+  }
+
+  final views = tester.binding.renderViews;
+  walk(views.first.owner!.semanticsOwner!.rootSemanticsNode!);
+  return out;
+}
+
 /// Movimientos fijos, o una falla.
 class _FakeTransactions implements TransactionsRepository {
   _FakeTransactions(this.items);
@@ -67,6 +83,20 @@ class _FakeShare implements ShareService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+extension on Transaction {
+  Transaction withId(String id) => Transaction(
+    id: id,
+    title: title,
+    amount: amount,
+    kind: kind,
+    accountId: accountId,
+    categoryId: categoryId,
+    ownership: ownership,
+    date: date,
+    needsReview: needsReview,
+  );
 }
 
 void main() {
@@ -166,6 +196,74 @@ void main() {
       expect(monthTitle(DateTime(2025, 12), now), 'Diciembre de 2025');
     });
 
+    test('un mes de otro año lo dice', () {
+      final next = DateTime(2027, 2, 10, 12);
+      final s = monthSummary(txs, DateTime(2026, 10), next, Scope.all);
+      expect(s.title, 'Octubre de 2026');
+      expect(s.range, '1 al 31 de octubre de 2026');
+      final january = DateTime(2027, 1, 3, 12);
+      expect(
+        lastSevenDays(txs, january, Scope.all).range,
+        '28 de diciembre de 2026 al 3 de enero de 2027',
+      );
+    });
+
+    test('lo que está por revisar no suma, y se dice cuántos son', () {
+      final list = [
+        ...txs,
+        for (final (i, kind) in [
+          TransactionKind.expense,
+          TransactionKind.income,
+        ].indexed)
+          txs.first.copyWith(kind: kind, needsReview: true).withId('r$i'),
+      ];
+      final s = monthSummary(list, now, now, Scope.all);
+      final before = monthSummary(txs, now, now, Scope.all);
+      expect(
+        (s.income, s.expense, s.count),
+        (before.income, before.expense, before.count),
+      );
+      expect((before.toReview, s.toReview), (0, 2));
+      // Los de otro mes u otra parte de la plata no cuentan aquí.
+      expect(monthSummary(list, DateTime(2026, 9), now, Scope.all).toReview, 0);
+      expect(monthSummary(list, now, now, Scope.business).toReview, 0);
+    });
+
+    test('una categoría que no conocemos va en Otros, y al tocarla está', () {
+      final odd = txs.first.copyWith(categoryId: 'viajes-2030').withId('raro');
+      final s = monthSummary([...txs, odd], now, now, Scope.all);
+      final others = s.byCategory.where((c) => c.$1 == Categories.other);
+      expect(others.single.$2, 88900 + odd.amount);
+      final list = expensesIn(
+        'otros',
+        [...txs, odd],
+        from: s.start,
+        to: s.end,
+        scope: Scope.all,
+      );
+      expect(list.fold<int>(0, (sum, t) => sum + t.amount), others.single.$2);
+      expect(list.map((t) => t.id), contains('raro'));
+    });
+
+    test('el texto para mandar dice si es solo una parte de la plata', () {
+      final business = monthSummary(txs, now, now, Scope.business);
+      expect(
+        summaryText(business),
+        startsWith('Negocio, octubre hasta hoy (1 al 24 de octubre)\n'),
+      );
+      expect(summarySubject(business), 'Resumen del negocio: octubre');
+      final personal = lastSevenDays(txs, now, Scope.personal);
+      expect(
+        summaryText(personal),
+        startsWith('Personal, últimos 7 días (18 al 24 de octubre)\n'),
+      );
+      expect(summarySubject(personal), 'Resumen personal: últimos 7 días');
+      expect(
+        summarySubject(monthSummary(txs, now, now, Scope.all)),
+        'Resumen: Octubre',
+      );
+    });
+
     test('el texto para mandar', () {
       final text = summaryText(monthSummary(txs, now, now, Scope.all));
       expect(text, contains('Octubre, hasta hoy (1 al 24 de octubre)'));
@@ -217,10 +315,10 @@ void main() {
       final handle = tester.ensureSemantics();
       await open(tester);
       await tapNamed(tester, RegExp('^Otros, 88'));
-      expect(
-        find.text(r'$88.900 en 3 gastos, del 1 al 24 de octubre.'),
-        findsOneWidget,
-      );
+      // La cifra que se vino a ver va grande, como en las demás pantallas.
+      final figure = tester.widget<Figure>(find.byType(Figure).last);
+      expect((figure.label, figure.value), ('Gastaste en Otros', 88900));
+      expect(find.text('En 3 gastos, del 1 al 24 de octubre.'), findsOneWidget);
       expect(find.byType(TransactionTile), findsNWidgets(3));
       // Los filtros de Movimientos no se tocan: se vuelve a donde estaba.
       await goBack(tester);
@@ -244,10 +342,139 @@ void main() {
         () => repo.update(expense.copyWith(categoryId: 'hogar')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sin gastos del 1 al 24 de octubre.'), findsOneWidget);
+      expect(find.text('No hay gastos en Mercado'), findsOneWidget);
+      expect(
+        find.text('Del 1 al 24 de octubre no hubo ninguno.'),
+        findsOneWidget,
+      );
       expect(find.byType(TransactionTile), findsNothing);
+      await tapText(tester, 'Volver');
+      expect(find.text('En qué se fue'), findsOneWidget);
       handle.dispose();
     });
+
+    testWidgets('los gastos de una categoría dicen de qué parte son, y dejan '
+        'cambiarla', (tester) async {
+      await open(
+        tester,
+        prefs: {'scope': 'business'},
+        route: Routes.categoryExpenses(
+          'software',
+          DateTime(2026, 10),
+          DateTime(2026, 10, 24),
+        ),
+      );
+      expect(
+        find.text('En 1 gasto del negocio, del 1 al 24 de octubre.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Negocio');
+      await tapText(tester, 'Personal');
+      expect(find.text('No hay gastos en Software'), findsOneWidget);
+      expect(
+        find.text('Del 1 al 24 de octubre no hubo ninguno en Personal.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('un enlace a una categoría que no existe no muestra otra', (
+      tester,
+    ) async {
+      await open(tester, route: '/resumenes/categoria/xx');
+      expect(find.text('Este enlace no lleva a ninguna parte'), findsOneWidget);
+      expect(find.byType(Figure), findsNothing);
+      // Sin fechas, o con fechas dañadas, es este mes.
+      await open(tester, route: '/resumenes/categoria/mercado?desde=x&hasta=');
+      expect(find.text('En 1 gasto, del 1 al 24 de octubre.'), findsOneWidget);
+    });
+
+    testWidgets('si falla una actualización, sigue lo que había y lo dice', (
+      tester,
+    ) async {
+      for (final route in [
+        Routes.summaries,
+        Routes.categoryExpenses(
+          'mercado',
+          DateTime(2026, 10),
+          DateTime(2026, 10, 24),
+        ),
+      ]) {
+        final out = StreamController<List<Transaction>>();
+        final container = await open(
+          tester,
+          route: route,
+          overrides: [
+            transactionsProvider.overrideWith((ref) {
+              final sub = ref
+                  .watch(transactionsRepositoryProvider)
+                  .watch()
+                  .listen(out.add);
+              ref.onDispose(sub.cancel);
+              return out.stream;
+            }),
+          ],
+        );
+        expect(find.byType(Figure), findsWidgets, reason: route);
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        out.addError(Exception('sin red'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Figure), findsWidgets, reason: route);
+        expect(
+          find.text('No pudimos actualizar tus movimientos'),
+          findsOneWidget,
+          reason: route,
+        );
+        expect(container.read(transactionsProvider).value, isNotEmpty);
+        unawaited(out.close());
+      }
+    });
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('nada salta cuando llegan los datos (letra x$scale)', (
+        tester,
+      ) async {
+        Future<double> topOf(
+          String route,
+          Finder f, {
+          bool wait = false,
+        }) async {
+          final container = await pumpApp(
+            tester,
+            textScale: scale,
+            size: _tall,
+            settle: !wait,
+            overrides: [
+              if (wait)
+                transactionsProvider.overrideWith(
+                  (ref) =>
+                      Stream.fromFuture(Completer<List<Transaction>>().future),
+                ),
+            ],
+          );
+          unawaited(container.read(routerProvider).push<void>(route));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          if (!wait) await tester.pumpAndSettle();
+          final top = tester.getTopLeft(f.first).dy;
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 10));
+          return top;
+        }
+
+        for (final (route, content) in [
+          (Routes.summaries, find.text('En qué se fue')),
+          ('/resumenes/categoria/otros', find.byType(TransactionTile)),
+        ]) {
+          final before = await topOf(
+            route,
+            find.byType(SkeletonRows),
+            wait: true,
+          );
+          final after = await topOf(route, content);
+          expect(before, closeTo(after, 28), reason: route);
+        }
+      });
+    }
 
     testWidgets('el mes elegido queda a la vista en la fila', (tester) async {
       await open(tester);
@@ -341,6 +568,75 @@ void main() {
       // Este mes: entraron 150.000 y salieron 369.900.
       expect(find.text('Vas gastando más de lo que entra'), findsOneWidget);
       expect(semanticsLabel('219.900 pesos'), findsOneWidget);
+      // Ni se ve igual que tener plata: va en rojo y con un ícono.
+      expect(tester.widget<Figure>(find.byType(Figure)).short, isTrue);
+      // En septiembre sí sobró.
+      await tapText(tester, 'Septiembre');
+      expect(tester.widget<Figure>(find.byType(Figure)).short, isFalse);
+    });
+
+    testWidgets('otro mes y otra vista se oyen', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      expect(announced(tester), isEmpty);
+      await tapText(tester, 'Septiembre');
+      expect(announced(tester), ['Te quedaste con: 1.213.200 pesos']);
+      await tapText(tester, 'Octubre');
+      await tapText(tester, 'Todo');
+      await tapText(tester, 'Personal');
+      expect(announced(tester), [
+        'Vas gastando más de lo que entra: 219.900 pesos',
+      ]);
+      handle.dispose();
+    });
+
+    testWidgets('la frase de lo que cambió se lee en palabras', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      expect(
+        semanticsLabel('Llevas 774.900 pesos menos que en todo septiembre.'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('dice junto a la cifra lo que falta por revisar', (
+      tester,
+    ) async {
+      Transaction t(String id, {bool review = false}) => Transaction(
+        id: id,
+        title: 'Compra $id',
+        amount: 100000,
+        kind: TransactionKind.expense,
+        accountId: 'nequi',
+        categoryId: 'otros',
+        ownership: Ownership.personal,
+        date: now,
+        needsReview: review,
+      );
+      final repo = _FakeTransactions([
+        t('a'),
+        t('b', review: true),
+        t('c', review: true),
+      ]);
+      await open(
+        tester,
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      expect(
+        find.text('Del 1 al 24 de octubre. Sin contar 2 por revisar.'),
+        findsOneWidget,
+      );
+      // Si es lo único que hay, tampoco dice que el mes esté vacío.
+      repo.items = [t('b', review: true)];
+      await open(
+        tester,
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      expect(
+        find.text('Hay 1 movimiento por revisar, que todavía no suma.'),
+        findsOneWidget,
+      );
     });
   });
 

@@ -4,7 +4,10 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/transactions/domain/day_range.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart'
+    show FlowTotals;
 
 /// Desde cuánto vale la pena contar que una categoría cambió.
 const int _worthTelling = 10000;
@@ -37,6 +40,8 @@ class PeriodSummary {
     required this.previousTitle,
     required this.start,
     required this.end,
+    required this.range,
+    required this.scope,
     required this.income,
     required this.expense,
     required this.previousExpense,
@@ -44,14 +49,17 @@ class PeriodSummary {
     required this.changes,
     required this.biggest,
     required this.count,
+    required this.toReview,
     required this.ongoing,
   });
 
   /// Del [start] al [end], ambos incluidos, contra el periodo anterior
   /// ([prevStart] a [prevEnd]). Los traslados y los movimientos por revisar
-  /// no cuentan: no son gastos ni ingresos.
+  /// no cuentan: no son gastos ni ingresos. De los segundos se dice cuántos
+  /// son.
   factory PeriodSummary.of(
     List<Transaction> all, {
+    required DateTime now,
     required String title,
     required String previousTitle,
     required DateTime start,
@@ -62,6 +70,9 @@ class PeriodSummary {
     bool ongoing = false,
   }) {
     final counted = all.where((t) => countsInSummary(t, scope));
+    final totals = FlowTotals.of(
+      all.where((t) => t.ownership.visibleIn(scope) && _within(t, start, end)),
+    );
     final mine = counted
         .where((t) => _within(t, start, end))
         .toList(growable: false);
@@ -72,21 +83,24 @@ class PeriodSummary {
     Map<String, int> perCategory(Iterable<Transaction> list) {
       final out = <String, int>{};
       for (final t in list) {
-        out[t.categoryId] = (out[t.categoryId] ?? 0) + t.amount;
+        // Por la categoría que se muestra: una que no conocemos va en Otros, y
+        // al tocar Otros tiene que estar.
+        final id = t.category.id;
+        out[id] = (out[id] ?? 0) + t.amount;
       }
       return out;
     }
 
-    final now = perCategory(expenses);
+    final spent = perCategory(expenses);
     final before = perCategory(previous);
-    final ranked = now.entries.toList()
+    final ranked = spent.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final changes =
         [
-            for (final id in {...now.keys, ...before.keys})
+            for (final id in {...spent.keys, ...before.keys})
               CategoryChange(
                 category: Categories.byId(id),
-                amount: now[id] ?? 0,
+                amount: spent[id] ?? 0,
                 previous: before[id] ?? 0,
               ),
           ].where((c) {
@@ -101,8 +115,10 @@ class PeriodSummary {
       previousTitle: previousTitle,
       start: start,
       end: end,
-      income: mine.where((t) => t.isIncome).fold(0, (s, t) => s + t.amount),
-      expense: expenses.fold(0, (s, t) => s + t.amount),
+      range: dayRange(start, end, now),
+      scope: scope,
+      income: totals.income,
+      expense: totals.expense,
       previousExpense: previous.fold(0, (s, t) => s + t.amount),
       byCategory: [for (final e in ranked) (Categories.byId(e.key), e.value)],
       changes: changes,
@@ -110,6 +126,7 @@ class PeriodSummary {
         ...expenses,
       ]..sort((a, b) => b.amount.compareTo(a.amount))).take(3).toList(),
       count: mine.length,
+      toReview: totals.toReviewCount,
       ongoing: ongoing,
     );
   }
@@ -122,6 +139,12 @@ class PeriodSummary {
   final String previousTitle;
   final DateTime start;
   final DateTime end;
+
+  /// "18 al 24 de octubre". Si es de otro año, lo dice.
+  final String range;
+
+  /// De qué parte de la plata habla.
+  final Scope scope;
   final int income;
   final int expense;
   final int previousExpense;
@@ -138,6 +161,9 @@ class PeriodSummary {
   /// Movimientos que cuentan en el periodo.
   final int count;
 
+  /// Los que esperan una respuesta y todavía no suman.
+  final int toReview;
+
   /// El periodo no ha terminado (el mes en curso).
   final bool ongoing;
 
@@ -145,19 +171,6 @@ class PeriodSummary {
 
   /// Positivo: gastaste más que en el periodo anterior.
   int get expenseChange => expense - previousExpense;
-
-  /// "18 al 24 de octubre".
-  String get range => rangeText(start, end);
-}
-
-/// "18 al 24 de octubre", "28 de octubre al 3 de noviembre" o, el primer día
-/// del mes, "1 de noviembre".
-String rangeText(DateTime start, DateTime end) {
-  if (start == end) return Dates.dayMonth(end);
-  if (start.month == end.month && start.year == end.year) {
-    return '${start.day} al ${Dates.dayMonth(end)}';
-  }
-  return '${Dates.dayMonth(start)} al ${Dates.dayMonth(end)}';
 }
 
 /// Los gastos de una categoría entre dos días (ambos incluidos), del más
@@ -173,7 +186,7 @@ List<Transaction> expensesIn(
         .where(
           (t) =>
               t.isExpense &&
-              t.categoryId == categoryId &&
+              t.category.id == categoryId &&
               countsInSummary(t, scope) &&
               _within(t, from, to),
         )
@@ -201,6 +214,7 @@ PeriodSummary lastSevenDays(List<Transaction> all, DateTime now, Scope scope) {
   final today = dateOnly(now);
   return PeriodSummary.of(
     all,
+    now: now,
     title: 'Últimos 7 días',
     previousTitle: 'los 7 días anteriores',
     start: DateTime(today.year, today.month, today.day - 6),
@@ -224,6 +238,7 @@ PeriodSummary monthSummary(
   final ongoing = month.year == now.year && month.month == now.month;
   return PeriodSummary.of(
     all,
+    now: now,
     title: monthTitle(first, now),
     previousTitle: Dates.month(previous),
     start: first,
@@ -273,11 +288,25 @@ String? comparisonText(PeriodSummary s) {
       : 'Gastaste $amount menos que en ${s.previousTitle}.';
 }
 
+/// El nombre del periodo dentro de una frase: "octubre", "últimos 7 días".
+String _inPhrase(String title) =>
+    '${title[0].toLowerCase()}${title.substring(1)}';
+
+/// Asunto del correo. Si es solo una parte de la plata, dice cuál.
+String summarySubject(PeriodSummary s) => switch (s.scope) {
+  Scope.all => 'Resumen: ${s.title}',
+  Scope.personal => 'Resumen personal: ${_inPhrase(s.title)}',
+  Scope.business => 'Resumen del negocio: ${_inPhrase(s.title)}',
+};
+
 /// Texto para mandar por WhatsApp o por correo. Lo lee otra persona: no la
-/// trata de tú.
+/// trata de tú, y si es solo una parte de la plata empieza por decirlo.
 String summaryText(PeriodSummary s) {
+  final (title, today) = s.scope == Scope.all
+      ? (s.title, ', hasta hoy')
+      : ('${s.scope.label}, ${_inPhrase(s.title)}', ' hasta hoy');
   final b = StringBuffer()
-    ..writeln('${s.title}${s.ongoing ? ', hasta hoy' : ''} (${s.range})')
+    ..writeln('$title${s.ongoing ? today : ''} (${s.range})')
     ..writeln('Entró: ${Cop.format(s.income)}')
     ..writeln('Salió: ${Cop.format(s.expense)}')
     ..writeln(
