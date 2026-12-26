@@ -9,6 +9,8 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/taxes/data/tax_document_provider.dart';
+import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 import '../pump.dart' show testNow;
@@ -64,8 +66,8 @@ Future<void> _arrive(WidgetTester t) async {
   await t.pump(const Duration(milliseconds: 600));
 }
 
-/// Baja hasta ver [f] y lo toca: en una lista larga la fila se arma al llegar.
-Future<void> _tapBelow(WidgetTester t, Finder f) async {
+/// Baja hasta ver [f]: en una lista larga la fila se arma al llegar.
+Future<void> _scrollTo(WidgetTester t, Finder f) async {
   await t.scrollUntilVisible(
     f,
     200,
@@ -76,7 +78,20 @@ Future<void> _tapBelow(WidgetTester t, Finder f) async {
         )
         .first,
   );
+  await Scrollable.ensureVisible(t.element(f.first), alignment: 0.5);
+  await t.pumpAndSettle();
+}
+
+Future<void> _tapBelow(WidgetTester t, Finder f) async {
+  await _scrollTo(t, f);
   await tapOn(t, f);
+}
+
+/// Alguien que ya escribió su cédula para ver sus fechas de impuestos.
+class _KnownDocument extends TaxDocumentNotifier {
+  @override
+  TaxDocument? build() =>
+      const TaxDocument(type: TaxDocumentType.cedula, number: '1032454242');
 }
 
 /// Inicio, Planes y Avisos.
@@ -186,6 +201,12 @@ final List<AppScreen> homeScreens = [
   ),
   // Lo personal no alcanza para lo separado.
   const AppScreen('17m-metas-ya-no-esta', Routes.goals, scope: 'personal'),
+  AppScreen(
+    '17n-pagos-impuestos',
+    Routes.payments,
+    overrides: [taxDocumentProvider.overrideWith(_KnownDocument.new)],
+    act: (t) => _scrollTo(t, find.text('Todo lo de impuestos')),
+  ),
   AppScreen(
     '20-hoja-agregar',
     Routes.home,
