@@ -266,6 +266,55 @@ void main() {
       expect(find.text('El cliente la aceptó'), findsNothing);
     });
 
+    testWidgets('deshacer la aceptación vuelve a la cotización', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      // La factura ya no existe: no se queda en ella.
+      expect(find.text('Esta factura ya no está'), findsNothing);
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+      expect(
+        find.text('La cotización sigue esperando respuesta'),
+        findsOneWidget,
+      );
+      expect(await invoicesOf(tester, container), hasLength(3));
+      await goBack(tester);
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('si ya se había salido de la factura, deshacer no mueve nada', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      await goBack(tester);
+      expect(find.text('Ver la factura'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+    });
+
+    testWidgets('eliminar su factura la deja otra vez esperando respuesta', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      expect(
+        find.text('Su cotización vuelve a esperar respuesta'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Eliminar factura');
+      expect(find.text('Eliminamos la factura F-0043'), findsOneWidget);
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+      expect(find.text('Ver la factura'), findsNothing);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Ver la factura'), findsOneWidget);
+      await tapText(tester, 'Ver la factura');
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+    });
+
     testWidgets('un borrador se comparte y se marca como enviado', (
       tester,
     ) async {
@@ -425,6 +474,44 @@ void main() {
       final invoices = await invoicesOf(tester, container);
       final saved = invoices.where((i) => i.client == 'Cliente Mensual');
       expect(saved.single.concept, 'Hosting');
+    });
+
+    testWidgets('eliminar la del mes la deja otra vez por registrar', (
+      tester,
+    ) async {
+      final templates = MockInvoiceTemplatesRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await tester.runAsync(
+        () => templates.create(
+          client: 'Cliente Mensual',
+          concept: 'Hosting',
+          base: 500000,
+          chargesIva: true,
+          dayOfMonth: 5,
+          termDays: 15,
+        ),
+      );
+      await openRoute(
+        tester,
+        Routes.invoiceTemplates,
+        overrides: [
+          invoiceTemplatesRepositoryProvider.overrideWithValue(templates),
+        ],
+      );
+      await tapText(tester, 'Cliente Mensual');
+      await tapText(tester, 'Registrar la de octubre');
+      expect(find.text('Registradas en octubre  2'), findsOneWidget);
+      await tapText(tester, 'Ver factura');
+      expect(
+        find.text('La de octubre vuelve a quedar por registrar'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Eliminar factura');
+      expect(find.text('Por registrar en octubre  1'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Registradas en octubre  2'), findsOneWidget);
     });
 
     testWidgets('la que ya tocaba también se ve en el negocio', (tester) async {

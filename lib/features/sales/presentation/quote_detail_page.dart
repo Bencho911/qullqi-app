@@ -89,6 +89,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
   Future<void> _accept() async {
     final id = _quote.id;
     final billing = ref.read(billingProvider);
+    final router = GoRouter.of(context);
     late final String invoiceId;
     final ok = await runBusy(
       () async => invoiceId = await billing.accept(id),
@@ -97,14 +98,19 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
           'repetir.',
     );
     if (!ok || !mounted) return;
+    final invoice = Routes.invoice(invoiceId);
     showUndo(
       context,
       'Registramos su factura',
-      undo: () => billing.undoAccept(id),
+      undo: () async {
+        // La factura que se abrió deja de existir: se vuelve a la cotización.
+        if (router.state.matchedLocation == invoice) router.pop();
+        await billing.undoAccept(id);
+      },
       undone: 'La cotización sigue esperando respuesta',
       failed: 'No pudimos deshacerlo. La factura sigue en tu lista.',
     );
-    unawaited(context.push(Routes.invoice(invoiceId)));
+    unawaited(router.push<void>(invoice));
   }
 
   Future<void> _setStatus(

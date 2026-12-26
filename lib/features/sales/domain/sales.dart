@@ -137,6 +137,7 @@ class InvoiceTemplate {
     required this.termDays,
     this.active = true,
     this.lastIssued,
+    this.lastInvoiceId,
   });
 
   final String id;
@@ -152,8 +153,9 @@ class InvoiceTemplate {
   final int termDays;
   final bool active;
 
-  /// Última vez que se registró.
+  /// Última vez que se registró, y la factura que quedó (si se sabe).
   final DateTime? lastIssued;
+  final String? lastInvoiceId;
 
   int get iva => chargesIva ? ivaOf(base) : 0;
   int get total => base + iva;
@@ -188,18 +190,35 @@ class InvoiceTemplate {
     return DateTime(month.year, month.month, math.min(dayOfMonth, last));
   }
 
-  InvoiceTemplate copyWith({bool? active, DateTime? lastIssued}) =>
-      InvoiceTemplate(
-        id: id,
-        client: client,
-        concept: concept,
-        base: base,
-        chargesIva: chargesIva,
-        dayOfMonth: dayOfMonth,
-        termDays: termDays,
-        active: active ?? this.active,
-        lastIssued: lastIssued ?? this.lastIssued,
-      );
+  InvoiceTemplate copyWith({bool? active}) => _with(
+    active: active ?? this.active,
+    lastIssued: lastIssued,
+    lastInvoiceId: lastInvoiceId,
+  );
+
+  /// La misma, ya registrada el día [on].
+  InvoiceTemplate issued(DateTime on, {String? invoiceId}) =>
+      _with(active: active, lastIssued: on, lastInvoiceId: invoiceId);
+
+  /// La misma, con su mes otra vez por registrar.
+  InvoiceTemplate released() => _with(active: active);
+
+  InvoiceTemplate _with({
+    required bool active,
+    DateTime? lastIssued,
+    String? lastInvoiceId,
+  }) => InvoiceTemplate(
+    id: id,
+    client: client,
+    concept: concept,
+    base: base,
+    chargesIva: chargesIva,
+    dayOfMonth: dayOfMonth,
+    termDays: termDays,
+    active: active,
+    lastIssued: lastIssued,
+    lastInvoiceId: lastInvoiceId,
+  );
 }
 
 // ---------------------------------------------------------------------------

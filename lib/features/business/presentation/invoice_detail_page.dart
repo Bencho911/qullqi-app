@@ -22,6 +22,7 @@ import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/ask_account.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
+import 'package:inti/features/sales/data/billing.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/payment_link_sheet.dart';
@@ -154,15 +155,31 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
 
   Future<void> _delete() async {
     final i = _invoice;
-    final repo = ref.read(invoicesRepositoryProvider);
+    final billing = ref.read(billingProvider);
     final root = lastingContext(context);
+    late final RemovedInvoice removed;
     context.leave();
     await removeWithUndo(
       root,
       what: 'la factura ${i.number}',
-      remove: () => repo.delete(i.id),
-      restore: () => repo.restore(i),
+      remove: () async => removed = await billing.remove(i),
+      restore: () => billing.restore(removed),
     );
+  }
+
+  /// Si salió de una cotización o de una mensual, eliminarla también las toca.
+  String _whatDeletingDoes() {
+    final id = _invoice.id;
+    final quotes = ref.watch(quotesProvider).value ?? const [];
+    if (quotes.any((q) => q.invoiceId == id)) {
+      return 'Su cotización vuelve a esperar respuesta';
+    }
+    final now = ref.watch(nowProvider);
+    final templates = ref.watch(invoiceTemplatesProvider).value ?? const [];
+    if (templates.any((t) => t.lastInvoiceId == id && t.issuedThisMonth(now))) {
+      return 'La de ${Dates.month(now)} vuelve a quedar por registrar';
+    }
+    return 'Deja de contar en lo que te deben y en tu IVA';
   }
 
   @override
@@ -279,7 +296,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
                   title: 'Eliminar factura',
                   subtitle: status == InvoiceStatus.paid
                       ? 'El movimiento del pago se queda'
-                      : 'Deja de contar en lo que te deben y en tu IVA',
+                      : _whatDeletingDoes(),
                   showChevron: false,
                   onTap: busy ? null : _delete,
                 ),

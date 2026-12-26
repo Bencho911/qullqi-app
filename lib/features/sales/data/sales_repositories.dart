@@ -197,9 +197,12 @@ abstract interface class InvoiceTemplatesRepository {
 
   Future<void> setActive(String id, {required bool active});
 
-  /// La factura de este mes ya se registró. Si ya estaba marcada, no cambia
-  /// nada.
-  Future<void> markIssued(String id);
+  /// La factura de este mes ya se registró: es [invoiceId]. Si ya estaba
+  /// marcada, no cambia nada. [on] es para devolver una fecha anterior.
+  Future<void> markIssued(String id, {String? invoiceId, DateTime? on});
+
+  /// Su mes vuelve a quedar por registrar.
+  Future<void> release(String id);
 
   Future<void> delete(String id);
 
@@ -264,13 +267,19 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
   }
 
   @override
-  Future<void> markIssued(String id) async {
+  Future<void> markIssued(String id, {String? invoiceId, DateTime? on}) async {
     await _store.roundTrip();
     final today = dateOnly(now());
     _store.update(
       (t) => t.id == id && !t.issuedThisMonth(today),
-      (t) => t.copyWith(lastIssued: today),
+      (t) => t.issued(on ?? today, invoiceId: invoiceId),
     );
+  }
+
+  @override
+  Future<void> release(String id) async {
+    await _store.roundTrip();
+    _store.update((t) => t.id == id, (t) => t.released());
   }
 
   @override
