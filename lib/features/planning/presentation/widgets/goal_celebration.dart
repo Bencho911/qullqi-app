@@ -33,33 +33,41 @@ class GoalCelebration extends ConsumerWidget {
     final now = ref.watch(nowProvider);
     final saved = 'Separaste ${Cop.format(after.saved)}';
     final took = _took(after, now);
-    return Celebration(
-      from: before.ratio,
-      scene: (f) => GoalScene(
-        goal: after,
-        now: now,
-        height: f.height,
-        headroom: f.headroom,
-        level: f.level,
-        sunLevel: f.sunLevel,
-        sunX: f.sunX,
-        sunRadius: f.sunRadius,
-      ),
-      title: 'Completaste ${after.name}',
-      message: '${[saved, ?took].join(' ')}. Te lo ganaste.',
-      actions: ActionBar(
-        primary: AppButton(
-          label: 'Ver mi meta',
-          // Se separa desde el detalle de la meta: cerrar vuelve a él. Desde un
-          // enlace no hay nada debajo.
-          onPressed: () => Navigator.of(context).canPop()
-              ? context.finish()
-              : context.finishTo(Routes.goal(after.id)),
+    // Reemplaza a "Separar plata" sin cambiar de ruta: la pantalla dice cómo se
+    // llama ahora.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      namesRoute: true,
+      label: 'Meta completa',
+      child: Celebration(
+        from: before.ratio,
+        scene: (f) => GoalScene(
+          goal: after,
+          now: now,
+          height: f.height,
+          headroom: f.headroom,
+          level: f.level,
+          sunLevel: f.sunLevel,
+          sunX: f.sunX,
+          sunRadius: f.sunRadius,
         ),
-        secondary: AppButton.text(
-          label: 'Crear otra meta',
-          expand: true,
-          onPressed: () => context.finishTo(Routes.newGoal),
+        title: 'Completaste ${after.name}',
+        message: '${[saved, ?took].join(' ')}. Te lo ganaste.',
+        actions: ActionBar(
+          primary: AppButton(
+            label: 'Ver mi meta',
+            // Se separa desde el detalle de la meta: cerrar vuelve a él. Desde
+            // un enlace no hay nada debajo.
+            onPressed: () => Navigator.of(context).canPop()
+                ? context.finish()
+                : context.finishTo(Routes.goal(after.id)),
+          ),
+          secondary: AppButton.text(
+            label: 'Crear otra meta',
+            expand: true,
+            onPressed: () => context.finishTo(Routes.newGoal),
+          ),
         ),
       ),
     );

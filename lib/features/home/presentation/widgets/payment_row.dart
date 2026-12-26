@@ -12,6 +12,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 
@@ -106,14 +107,37 @@ void openPayment(BuildContext context, UpcomingPayment p) {
 }
 
 /// Un pago fijo: cuándo vence, cuánto es y "Ya lo pagué".
-class _FixedPayment extends ConsumerWidget {
+class _FixedPayment extends ConsumerStatefulWidget {
   const _FixedPayment(this.payment);
 
   final UpcomingPayment payment;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = payment;
+  ConsumerState<_FixedPayment> createState() => _FixedPaymentState();
+}
+
+class _FixedPaymentState extends ConsumerState<_FixedPayment> {
+  /// Ya dijo con qué lo pagó y se está anotando.
+  bool _saving = false;
+
+  void _setSaving(bool saving) {
+    if (mounted) setState(() => _saving = saving);
+  }
+
+  Future<void> _pay(Commitment c) async {
+    final paid = await settlePayment(
+      context,
+      ref,
+      c,
+      onChosen: () => _setSaving(true),
+    );
+    _setSaving(false);
+    if (paid && mounted) context.finish();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.payment;
     final now = ref.watch(nowProvider);
     final next = p.commitment?.inMonths(1).due;
     const horizon = MoneySummary.horizonDaysDefault;
@@ -141,10 +165,9 @@ class _FixedPayment extends ConsumerWidget {
             padding: AppSpace.side.copyWith(top: AppSpace.md),
             child: AppButton(
               label: 'Ya lo pagué',
-              onPressed: () async {
-                final paid = await settlePayment(context, ref, c);
-                if (paid && context.mounted) Navigator.of(context).pop();
-              },
+              loading: _saving,
+              loadingLabel: 'Anotando…',
+              onPressed: () => unawaited(_pay(c)),
             ),
           ),
       ],

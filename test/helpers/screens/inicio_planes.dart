@@ -72,9 +72,10 @@ Future<void> _scrollTo(WidgetTester t, Finder f) async {
     f,
     200,
     scrollable: find
-        .descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byType(Scrollable),
+        .byWidgetPredicate(
+          (w) =>
+              w is Scrollable &&
+              axisDirectionToAxis(w.axisDirection) == Axis.vertical,
         )
         .first,
   );
@@ -291,13 +292,13 @@ final List<AppScreen> homeScreens = [
   AppScreen(
     '44b-meta-aportar-de-mas',
     Routes.contribute('g-emergencia'),
-    act: (t) => tapOn(t, find.text('Todo lo que falta')),
+    act: (t) => _tapBelow(t, find.text('Todo lo que falta')),
   ),
   AppScreen(
     '44c-meta-completada',
     Routes.contribute('g-emergencia'),
     act: (t) async {
-      await tapOn(t, find.text('Todo lo que falta'));
+      await _tapBelow(t, find.text('Todo lo que falta'));
       await tapOn(t, find.text(r'Separar $2.280.000'));
     },
   ),

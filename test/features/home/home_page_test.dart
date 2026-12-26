@@ -18,6 +18,8 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 import 'package:inti/features/home/presentation/widgets/pending_section.dart';
@@ -58,6 +60,21 @@ class _Accounts implements AccountsRepository {
 
 /// Presupuestos que aún no llegan, o que fallan. El Inicio no los necesita,
 /// pero los avisos sí.
+/// Anota el pago cuando se le da paso.
+class _SlowPayments implements CommitmentPayments {
+  final gate = Completer<void>();
+  int paid = 0;
+
+  @override
+  Future<void> pay(Commitment c, {Account? from}) async {
+    paid++;
+    await gate.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Budgets implements PlansRepository {
   _Budgets(this.stream);
 
@@ -707,6 +724,32 @@ void main() {
       expect(available(), before);
       expect(inBank(), balance);
       expect(find.text('Vence en 8 días'), findsOneWidget);
+    });
+
+    testWidgets('mientras se anota un pago fijo, no se puede repetir', (
+      tester,
+    ) async {
+      final payments = _SlowPayments();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [commitmentPaymentsProvider.overrideWithValue(payments)],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapNamed(tester, RegExp('^Arriendo'));
+      await tapText(tester, 'Ya lo pagué');
+      await tester.tap(find.text('Bancolombia'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Anotando…'), findsOneWidget);
+      expect(find.text('Ya lo pagué'), findsNothing);
+      payments.gate.complete();
+      await tester.pumpAndSettle();
+      expect(payments.paid, 1);
+      // La hoja se cerró y la pestaña sigue ahí.
+      expect(find.text('Anotando…'), findsNothing);
+      expect(find.text('Vence de aquí al 23 de noviembre'), findsOneWidget);
     });
 
     testWidgets('registrar el arriendo como gasto también lo cierra', (
