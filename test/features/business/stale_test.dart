@@ -135,6 +135,24 @@ void main() {
           'Activos  1',
         ),
         ('Impuestos', Routes.taxes, accounts, 'tus cuentas', r'$1.492'),
+        (
+          'Facturas, vacía',
+          Routes.invoices,
+          invoicesProvider.overrideWith(
+            (ref) => _onceThenFails(Stream.value(const [])),
+          ),
+          'tus facturas',
+          'Anota lo que te deben',
+        ),
+        (
+          'Enlaces de pago, vacía',
+          Routes.paymentLinks,
+          paymentLinksProvider.overrideWith(
+            (ref) => _onceThenFails(Stream.value(const [])),
+          ),
+          'tus enlaces de pago',
+          'Crea un enlace por un valor',
+        ),
       ]) {
     testWidgets('$screen: dice qué no se pudo actualizar', (tester) async {
       await openRoute(

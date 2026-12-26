@@ -115,6 +115,8 @@ class PaymentLinksPage extends ConsumerWidget {
                   ],
                 ),
         ),
+        // Vacía también puede ser la de ayer.
+        if (all.isEmpty) FreshnessNotice([paymentLinksProvider]),
       ],
     );
   }

@@ -276,6 +276,28 @@ void main() {
     });
   }
 
+  testWidgets(
+    'factura con su número: al reintentar no pregunta por ella misma',
+    (tester) async {
+      final f = forms['factura']!();
+      final container = await openRoute(
+        tester,
+        f.route,
+        overrides: [f.repository],
+      );
+      for (final MapEntry(key: label, value: text) in f.fields.entries) {
+        await writeIn(tester, label, text);
+      }
+      await writeIn(tester, f.amountField, '1000000');
+      await writeIn(tester, 'Número de tu factura (opcional)', 'FE-1284');
+      await save(tester, f.button);
+      await save(tester, f.button);
+      expect(find.textContaining('¿Otra factura con el número'), findsNothing);
+      expect(find.text(r'Registramos FE-1284 por $1.190.000'), findsOneWidget);
+      expect(await f.saved(tester, container), [1000000]);
+    },
+  );
+
   test('dos cotizaciones seguidas no comparten id con las de antes', () async {
     final repo = MockQuotesRepository(now: _now, latency: Duration.zero);
     for (var i = 0; i < 4; i++) {

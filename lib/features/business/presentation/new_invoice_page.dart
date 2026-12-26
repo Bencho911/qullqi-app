@@ -39,6 +39,9 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
   final _valueFocus = FocusNode();
   final _numberFocus = FocusNode();
   final _request = RequestKey();
+
+  /// El último envío que se intentó.
+  String? _sent;
   late final DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _madeOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
@@ -99,9 +102,23 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
   Future<void> _save() async {
     setState(() => _tried = true);
     if (!_valid) return revealErrors(context);
-    final other = _repeated(ref.read(invoicesProvider).value ?? const []);
-    if (other != null && !await _repeatOnPurpose(other)) return;
-    if (!mounted) return;
+    final request = _request.of((
+      _client.text,
+      _concept.text,
+      _number.text,
+      _base,
+      _iva,
+      _madeOn,
+      _due,
+    ));
+    // Al reintentar lo mismo, la que tiene ese número puede ser esta: quedó
+    // guardada y se perdió la respuesta.
+    if (request != _sent) {
+      final other = _repeated(ref.read(invoicesProvider).value ?? const []);
+      if (other != null && !await _repeatOnPurpose(other)) return;
+      if (!mounted) return;
+    }
+    _sent = request;
     late final Invoice saved;
     final ok = await runBusy(
       () async => saved = await ref
@@ -114,15 +131,7 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
             chargesIva: _iva,
             issued: _madeOn,
             due: _due,
-            requestId: _request.of((
-              _client.text,
-              _concept.text,
-              _number.text,
-              _base,
-              _iva,
-              _madeOn,
-              _due,
-            )),
+            requestId: request,
           ),
       failed: 'No pudimos registrar la factura. Lo que escribiste sigue aquí.',
     );
