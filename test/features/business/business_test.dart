@@ -242,7 +242,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No pudimos actualizar tus facturas'), findsOneWidget);
       expect(find.widgetWithText(RowTile, 'Tienda Ruda'), findsOneWidget);
-      expect(semanticsLabel('119.000 pesos'), findsOneWidget);
+      expect(headline('119.000 pesos'), findsOneWidget);
     });
   });
 

@@ -94,7 +94,7 @@ class PeriodFlow {
 
   /// "octubre", "los últimos 30 días", "todo el historial".
   String get name => switch (range) {
-    DateRange.month => monthLabel(bars.first.date, now),
+    DateRange.month => Dates.monthOf(bars.first.date, now),
     DateRange.last30 => 'los últimos 30 días',
     DateRange.all => 'todo el historial',
   };
@@ -102,7 +102,7 @@ class PeriodFlow {
   /// De qué es la cifra.
   String get title => switch (range) {
     DateRange.month || DateRange.last30 => 'Gastaste en $name',
-    DateRange.all => 'Gastaste desde ${monthLabel(bars.first.date, now)}',
+    DateRange.all => 'Gastaste desde ${Dates.monthOf(bars.first.date, now)}',
   };
 
   /// Lo que entró, con su plazo.
@@ -136,7 +136,7 @@ class PeriodFlow {
     final top = spentOn.reduce((a, b) => b.spent > a.spent ? b : a);
     final amount = Cop.spoken(top.spent);
     if (range == DateRange.all) {
-      return 'El mes con más gasto fue ${monthLabel(top.date, now)}, con '
+      return 'El mes con más gasto fue ${Dates.monthOf(top.date, now)}, con '
           '$amount.';
     }
     final days = spentOn.length == 1

@@ -217,13 +217,13 @@ class _DateRow extends StatelessWidget {
           ),
         if (d.ifEmployer) const Tag('Si tienes empleados'),
       ],
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         d.title,
         '${Dates.dayMonth(d.due)}, ${inDays(d.due, now)}',
         d.detail,
         if (d.ifEmployer) 'Si tienes empleados',
         if (estimate != null) 'Estimado: ${Cop.spoken(estimate)}',
-      ].join('. '),
+      ]),
       value: estimate == null
           ? null
           : Column(

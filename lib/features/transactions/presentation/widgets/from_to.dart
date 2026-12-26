@@ -104,11 +104,11 @@ class _End extends StatelessWidget {
                 children: [
                   Semantics(
                     container: true,
-                    label: [
+                    label: Cop.spokenRow([
                       '${end.label} ${a?.spokenName ?? name}',
                       ?a?.spokenLine,
                       ?note,
-                    ].map((t) => Cop.spokenIn(t) ?? t).join('. '),
+                    ]),
                     excludeSemantics: true,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

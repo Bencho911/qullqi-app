@@ -220,26 +220,14 @@ List<DayGroup> groupByDay(List<Transaction> list, DateTime now) {
       groups.last.items.add(t);
     } else {
       day = d;
-      groups.add(DayGroup(dayLabel(d, now), [t]));
+      groups.add(DayGroup(Dates.relativeDay(d, now), [t]));
     }
   }
   return groups;
 }
 
-/// "Hoy", "Ayer", "21 de octubre" o, si es de otro año, "21 de octubre de
-/// 2025".
-String dayLabel(DateTime d, DateTime now) => d.year == now.year
-    ? Dates.relativeDay(d, now)
-    : daysBetween(d, now) <= 1
-    ? Dates.relativeDay(d, now)
-    : '${Dates.dayMonth(d)} de ${d.year}';
-
 /// "Sábado, 24 de octubre, 14:32". Sin hora si no se sabe (un extracto solo
 /// trae el día).
-String whenLabel(DateTime d) => d == dateOnly(d)
-    ? Dates.longDay(d)
-    : '${Dates.longDay(d)}, ${Dates.time(d)}';
-
-/// "octubre" o, si es de otro año, "octubre de 2025".
-String monthLabel(DateTime m, DateTime now) =>
-    m.year == now.year ? Dates.month(m) : '${Dates.month(m)} de ${m.year}';
+String whenLabel(DateTime d, DateTime now) => d == dateOnly(d)
+    ? Dates.longDay(d, now)
+    : '${Dates.longDay(d, now)}, ${Dates.time(d)}';

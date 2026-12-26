@@ -260,12 +260,12 @@ class _InvoiceRow extends StatelessWidget {
         : Dates.dueLabel(i.due, now);
     return RowTile(
       onTap: () => context.push(Routes.invoice(i.id)),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         i.client,
         'Factura ${i.number}',
         when,
         Cop.spoken(i.total),
-      ].join('. '),
+      ]),
       leading: paid
           ? const LeadingIcon(AppIcons.check)
           : DueDay(i.due, now: now),

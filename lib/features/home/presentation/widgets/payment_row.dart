@@ -43,12 +43,12 @@ class PaymentRow extends StatelessWidget {
     final due = p.dueLabel(now);
     return RowTile(
       onTap: onTap ?? () => openPayment(context, p),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         p.title,
         due,
         Cop.spoken(p.amount),
         ?minimumLine(p, Cop.spoken),
-      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
+      ]),
       // El día del mes: es lo que se busca en una lista de pagos.
       leading: LeadingText(
         '${p.due.day}',

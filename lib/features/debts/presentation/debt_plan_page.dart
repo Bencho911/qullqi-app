@@ -26,10 +26,8 @@ import 'package:inti/features/debts/presentation/widgets/debt_plan_parts.dart';
 const int _firstExtra = 200000;
 
 /// "marzo de 2027".
-String _monthOf(DateTime now, int months) {
-  final d = DateTime(now.year, now.month + months);
-  return '${Dates.month(d)} de ${d.year}';
-}
+String _monthOf(DateTime now, int months) =>
+    Dates.monthYear(DateTime(now.year, now.month + months));
 
 /// Plan para tus tarjetas: cuándo terminas y cuánto te ahorras si cada mes
 /// pagas algo más que los mínimos.

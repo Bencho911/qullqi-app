@@ -163,7 +163,7 @@ class _Detail extends StatelessWidget {
         SliverList.separated(
           itemCount: separated.length,
           itemBuilder: (context, i) => FactRow.money(
-            dayWithYear(separated[i].date, now),
+            Dates.day(separated[i].date, now),
             separated[i].amount,
           ),
           separatorBuilder: (context, i) =>

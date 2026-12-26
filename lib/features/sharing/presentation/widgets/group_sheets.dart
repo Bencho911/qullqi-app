@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -373,10 +374,10 @@ Future<bool> confirmGroupDeletion(BuildContext context, GroupAccount a) {
   } else {
     final pending = a.transfers.length > 3
         ? 'Faltan ${a.transfers.length} pagos para quedar a mano'
-        : [
+        : sentences([
             for (final t in a.transfers)
               owesLine(a.person(t.from), a.person(t.to), t.amount),
-          ].join('. ');
+          ]);
     lost = '$pending. Eso se pierde, junto con $expenses.';
   }
   return confirmDestructive(

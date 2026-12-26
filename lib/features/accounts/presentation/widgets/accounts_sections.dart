@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -122,10 +123,10 @@ class InvestmentsSection extends ConsumerWidget {
         RowTile(
           leading: const LeadingIcon(AppIcons.investments),
           title: n == 1 ? p.items.single.name : '$n inversiones',
-          subtitle: [
+          subtitle: sentences([
             gainPhrase(p.gain),
             if (expired.isNotEmpty) 'Falta reconectar $missing',
-          ].join('. '),
+          ]),
           onTap: open,
         ),
       ],

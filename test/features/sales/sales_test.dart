@@ -231,7 +231,7 @@ void main() {
     ) async {
       await openRoute(tester, Routes.quotes);
       expect(find.text('Esperando respuesta'), findsOneWidget);
-      expect(semanticsLabel('2.856.000 pesos'), findsOneWidget);
+      expect(headline('2.856.000 pesos'), findsOneWidget);
       expect(find.text('Por responder  1'), findsOneWidget);
       expect(find.text('Borradores  1'), findsOneWidget);
       expect(find.text('Rechazadas  1'), findsOneWidget);
@@ -362,7 +362,7 @@ void main() {
     testWidgets('dice cuáles faltan y qué no hace Inti', (tester) async {
       await openRoute(tester, Routes.invoiceTemplates);
       expect(find.text('Studio Norte'), findsOneWidget);
-      expect(semanticsLabel('952.000 pesos'), findsOneWidget);
+      expect(headline('952.000 pesos'), findsOneWidget);
       expect(find.text('Registradas en octubre  1'), findsOneWidget);
       expect(find.text('La de octubre ya está registrada.'), findsOneWidget);
       expect(find.textContaining('no la emite ante la DIAN'), findsOneWidget);
@@ -445,7 +445,7 @@ void main() {
       tester,
     ) async {
       await openRoute(tester, Routes.paymentLinks);
-      expect(semanticsLabel('1.000.000 pesos'), findsOneWidget);
+      expect(headline('1.000.000 pesos'), findsOneWidget);
       expect(find.text('Es un enlace y vence en 12 días.'), findsOneWidget);
       expect(find.text(paymentLinksNotYet), findsOneWidget);
       expect(find.text('Studio Norte. Pagado'), findsOneWidget);

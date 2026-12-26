@@ -683,18 +683,12 @@ class SectionTitle extends StatelessWidget {
         style: AppTypography.heading.copyWith(color: c.ink),
       ),
     );
-    final link = action == null
-        ? null
-        : TextButton(onPressed: onAction, child: Text(action!));
     // "Ver todo" se entiende mirando; al oírlo hace falta decir de qué.
-    final button = link == null || actionLabel == null
-        ? link
-        : Semantics(
-            button: true,
-            label: actionLabel,
-            onTap: onAction,
-            excludeSemantics: true,
-            child: link,
+    final button = action == null
+        ? null
+        : TextButton(
+            onPressed: onAction,
+            child: Text(action!, semanticsLabel: actionLabel),
           );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppSize.touch),

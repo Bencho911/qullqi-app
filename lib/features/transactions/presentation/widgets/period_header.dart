@@ -137,7 +137,7 @@ class _MonthSteps extends StatelessWidget {
   Widget _step(IconData icon, DateTime? month) {
     final button = CircleButton(
       icon: icon,
-      tooltip: month == null ? '' : 'Ver ${monthLabel(month, view.now)}',
+      tooltip: month == null ? '' : 'Ver ${Dates.monthOf(month, view.now)}',
       onTap: month == null
           ? null
           : () {
@@ -161,7 +161,7 @@ class PeriodGround extends StatelessWidget {
   String _label(FlowBar bar) => switch (flow.range) {
     DateRange.month => '${bar.date.day}',
     DateRange.last30 => Dates.dayMonth(bar.date),
-    DateRange.all => monthLabel(bar.date, flow.now),
+    DateRange.all => Dates.monthOf(bar.date, flow.now),
   };
 
   @override

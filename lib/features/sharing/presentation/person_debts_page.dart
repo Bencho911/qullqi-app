@@ -192,12 +192,12 @@ class _DebtRow extends StatelessWidget {
       leading: PersonAvatar(d.person),
       title: d.person,
       subtitle: [if (d.concept.isNotEmpty) d.concept, when].join('\n'),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         d.person,
         '${mine ? 'Te debe' : 'Le debes'} ${Cop.spoken(d.amount)}',
         if (d.concept.isNotEmpty) d.concept,
         when,
-      ].join('. '),
+      ]),
       value: MoneyText(
         d.amount,
         animate: false,

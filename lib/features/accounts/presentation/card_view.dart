@@ -167,7 +167,7 @@ class _NextPayment extends StatelessWidget {
       children: [
         FactList(
           children: [
-            FactRow('Paga hasta el', dayWithYear(due, now)),
+            FactRow('Paga hasta el', Dates.day(due, now)),
             FactRow.money('Pago total', total, emphasis: true),
             if (card.minimumPayment != null)
               FactRow.money('Pago mínimo', card.minimumPayment!),

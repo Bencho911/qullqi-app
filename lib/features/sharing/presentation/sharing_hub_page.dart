@@ -177,11 +177,11 @@ class _OpenRow extends StatelessWidget {
       leading: _avatarOf(a),
       title: a.name,
       subtitle: detail,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         a.name,
         '$side ${Cop.spoken(a.net.abs())}',
         ?detail,
-      ].join('. '),
+      ]),
       onTap: () => unawaited(
         context.push(
           group == null ? Routes.personDebts : Routes.group(group.group.id),

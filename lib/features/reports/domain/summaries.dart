@@ -192,9 +192,8 @@ bool countsInSummary(Transaction t, Scope scope) =>
 
 /// "Octubre" o, si es de otro año, "Octubre de 2025".
 String monthTitle(DateTime month, DateTime now) {
-  final name = Dates.month(month);
-  final title = '${name[0].toUpperCase()}${name.substring(1)}';
-  return month.year == now.year ? title : '$title de ${month.year}';
+  final name = Dates.monthOf(month, now);
+  return '${name[0].toUpperCase()}${name.substring(1)}';
 }
 
 /// Los últimos 7 días (hoy incluido) contra los 7 anteriores.

@@ -252,6 +252,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
     final kindSwitch = Segmented<TransactionKind>(
       label: 'Qué vas a registrar',
       onSky: !large,
+      dense: !large,
       options: const [
         Choice(TransactionKind.expense, 'Gasto'),
         Choice(TransactionKind.income, 'Ingreso'),

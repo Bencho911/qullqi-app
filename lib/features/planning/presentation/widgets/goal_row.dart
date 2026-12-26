@@ -88,13 +88,13 @@ class GoalRow extends StatelessWidget {
           ? c.warning
           : null,
       business: business,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         g.name,
         'Llevas ${Cop.spoken(g.saved)} de ${Cop.spoken(g.target)}',
         '$percent por ciento',
         goalNote(g, now, money: Cop.spoken),
         if (business) 'Negocio',
-      ].join('. '),
+      ]),
       onTap: onTap,
     );
   }

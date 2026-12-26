@@ -114,6 +114,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     final side = Segmented<DebtDirection>(
       label: 'De qué lado',
       onSky: !large,
+      dense: !large,
       options: [for (final d in DebtDirection.values) Choice(d, d.label)],
       selected: _side,
       onSelected: (d) => setState(() => _side = d),

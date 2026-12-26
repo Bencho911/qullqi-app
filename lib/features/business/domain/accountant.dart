@@ -73,7 +73,7 @@ enum ExportPeriod {
     final from = start(now);
     return this == ExportPeriod.thisYear
         ? '${from.year}'
-        : '${Dates.month(from)} de ${from.year}';
+        : Dates.monthYear(from);
   }
 
   /// "inti-movimientos-octubre-2026.csv".

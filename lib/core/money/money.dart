@@ -1,3 +1,4 @@
+import 'package:inti/core/format/sentences.dart';
 import 'package:intl/intl.dart';
 
 /// Formato de pesos colombianos: punto de miles, sin decimales.
@@ -62,6 +63,12 @@ abstract final class Cop {
         })
         .replaceAll(_ending, 'terminada en ');
   }
+
+  /// Los datos de una fila en una sola frase para el lector de pantalla, con
+  /// los montos y las cuentas como se dicen: "Café Origen S.A.S. Factura
+  /// F-0041. Venció hace 4 días. 1.071.000 pesos".
+  static String spokenRow(Iterable<String> parts) =>
+      sentences(parts.map((s) => spokenIn(s) ?? s));
 
   /// Porcentaje con coma decimal: 3.7 -> "3,7 %".
   static String percent(double value, {int decimals = 0}) =>

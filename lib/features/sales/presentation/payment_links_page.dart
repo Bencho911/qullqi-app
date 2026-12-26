@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -137,19 +138,19 @@ class _LinkRow extends StatelessWidget {
     return RowTile(
       onTap: onTap,
       actions: active,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         l.concept,
         ?l.client,
         state,
         Cop.spoken(l.amount),
-      ].join('. '),
+      ]),
       leading: LeadingIcon(switch (l.statusAt(now)) {
         PaymentLinkStatus.active => AppIcons.paymentLink,
         PaymentLinkStatus.paid => AppIcons.check,
         _ => AppIcons.blocked,
       }),
       title: l.concept,
-      subtitle: [?l.client, state].join('. '),
+      subtitle: sentences([?l.client, state]),
       value: RowAmount(l.amount, muted: !active),
     );
   }

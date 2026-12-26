@@ -29,7 +29,7 @@ void main() {
         find.byType(GalleryPage),
         matchesGoldenFile('goldens/gallery_${mode.name}.png'),
       );
-      final problems = auditScreen(tester, truncation: true);
+      final problems = await auditScreen(tester);
       expect(problems, isEmpty, reason: problems.join('\n'));
       await expectAccessible(tester);
       handle.dispose();
@@ -40,7 +40,7 @@ void main() {
     final handle = tester.ensureSemantics();
     await pumpGallery(tester, textScale: 2, height: 8000);
     expect(tester.takeException(), isNull);
-    final problems = auditScreen(tester, truncation: false);
+    final problems = await auditScreen(tester);
     expect(problems, isEmpty, reason: problems.join('\n'));
     await expectLater(
       find.byType(GalleryPage),

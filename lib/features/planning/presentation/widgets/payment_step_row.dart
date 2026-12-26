@@ -59,14 +59,14 @@ class PaymentStepRow extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: [
+      label: Cop.spokenRow([
         p.title,
         due,
         Cop.spoken(p.amount),
         ?minimumLine(p, Cop.spoken),
         if (business) 'Negocio',
         '${left(Cop.spoken)} después de pagarlo',
-      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
+      ]),
       child: RowInk(
         onTap: () => openPayment(context, p),
         child: ExcludeSemantics(

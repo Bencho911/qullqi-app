@@ -245,10 +245,10 @@ class _FairShare extends StatelessWidget {
                 leading: PersonAvatar.of(m),
                 title: m.label,
                 subtitle: _line(m, by[m.id] ?? 0, g.fairShare),
-                semanticLabel: [
+                semanticLabel: Cop.spokenRow([
                   m.label,
                   _line(m, by[m.id] ?? 0, g.fairShare, pesos: Cop.spoken),
-                ].join('. '),
+                ]),
               ),
           ],
         ),

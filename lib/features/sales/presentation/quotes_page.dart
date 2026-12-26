@@ -156,12 +156,12 @@ class _QuoteRow extends StatelessWidget {
     final state = quoteState(q, now);
     return RowTile(
       onTap: () => context.push(Routes.quote(q.id)),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         q.client,
         'Cotización ${q.number}',
         state,
         Cop.spoken(q.total),
-      ].join('. '),
+      ]),
       leading: switch (status) {
         QuoteStatus.sent ||
         QuoteStatus.expired => LeadingText('${q.validUntil.day}'),

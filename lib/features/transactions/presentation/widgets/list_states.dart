@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -69,7 +70,7 @@ class ListNothing extends StatelessWidget {
             : 'No quedó ningún movimiento.',
         actionLabel: earlier == null
             ? 'Registrar gasto'
-            : 'Ver ${monthLabel(earlier, view.now)}',
+            : 'Ver ${Dates.monthOf(earlier, view.now)}',
         onAction: earlier == null
             ? () => context.push(Routes.addExpense)
             : () => onFilter(f.toMonth(earlier, view.now)),
@@ -167,7 +168,7 @@ class ListEnd extends StatelessWidget {
       _ when f.isPartial => (null, null, null),
       _ => (
         '${movementsLabel(view.count)} en ${view.flow.name}',
-        earlier == null ? null : 'Ver ${monthLabel(earlier, view.now)}',
+        earlier == null ? null : 'Ver ${Dates.monthOf(earlier, view.now)}',
         earlier == null ? null : f.toMonth(earlier, view.now),
       ),
     };

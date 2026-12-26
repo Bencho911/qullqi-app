@@ -42,9 +42,8 @@ String namesOf(Iterable<Person> people, {int max = 4}) {
 
 /// "hoy", "ayer", "21 de octubre" o, si es de otro año, "21 de octubre de
 /// 2025".
-String dayOf(DateTime d, DateTime now) => d.year == now.year
-    ? Dates.relativeDay(d, now).toLowerCase()
-    : '${Dates.dayMonth(d)} de ${d.year}';
+String dayOf(DateTime d, DateTime now) =>
+    Dates.relativeDay(d, now).toLowerCase();
 
 /// "hoy", "ayer" o "el 21 de octubre": cuándo pasó algo.
 String onDay(DateTime d, DateTime now) {

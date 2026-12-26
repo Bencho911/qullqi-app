@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -19,7 +20,7 @@ class Details {
 
   /// Lo que se guarda como nota.
   String get fullNote =>
-      [if (nit.isNotEmpty) 'NIT $nit', if (note.isNotEmpty) note].join('. ');
+      sentences([if (nit.isNotEmpty) 'NIT $nit', if (note.isNotEmpty) note]);
 
   @override
   bool operator ==(Object other) =>

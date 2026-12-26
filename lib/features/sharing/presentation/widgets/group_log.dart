@@ -114,12 +114,12 @@ class _ExpenseRow extends StatelessWidget {
       leading: PersonAvatar.of(payer),
       title: e.title,
       subtitle: detail,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         e.title,
         Cop.spoken(e.amount),
         detail,
         myShareLine(e.shares[meId] ?? 0, pesos: Cop.spoken),
-      ].join('. '),
+      ]),
       value: MoneyText(e.amount, animate: false),
       actions: true,
       onTap: onTap,

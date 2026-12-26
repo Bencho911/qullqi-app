@@ -68,14 +68,14 @@ class BudgetRow extends StatelessWidget {
           ? c.warning
           : null,
       business: business,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         category.name,
         'Llevas ${Cop.spoken(p.spent)} de ${Cop.spoken(p.budget.limit)}',
         budgetNote(p, money: Cop.spoken),
         if (p.status != BudgetStatus.over && p.offTrack)
           'Vas más rápido que el mes',
         if (business) 'Negocio',
-      ].join('. '),
+      ]),
       onTap: onTap,
     );
   }

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/widgets/investment_gate.dart';
@@ -58,7 +58,7 @@ class _UpdateInvestmentValuePageState
     final before = switch (daysBetween(i.lastSync, now)) {
       0 => 'Antes',
       1 => 'Ayer',
-      _ => 'El ${dayWithYear(i.lastSync, now)}',
+      _ => 'El ${Dates.day(i.lastSync, now)}',
     };
     final gain = _amount - i.invested;
     return DiscardGuard(

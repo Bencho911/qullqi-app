@@ -122,7 +122,7 @@ class AccountCard extends StatelessWidget {
         onTap: onTap,
         color: c.soft,
         shape: _cardShape,
-        semanticLabel: [
+        semanticLabel: Cop.spokenRow([
           a.spokenName,
           if (!a.isCard) a.spokenDetail,
           if (a.isCard)
@@ -131,7 +131,7 @@ class AccountCard extends StatelessWidget {
             'Tienes ${Cop.spoken(a.balance)}',
           if (business) 'Negocio',
           if (reconnect) 'Permiso vencido',
-        ].join('. '),
+        ]),
         child: Padding(
           padding: const EdgeInsets.all(AppSpace.sm + 2),
           child: Column(

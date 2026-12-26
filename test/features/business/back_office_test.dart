@@ -431,7 +431,7 @@ void main() {
       expect(find.text('¿De qué cuenta salió la plata?'), findsOneWidget);
       await tapText(tester, 'Davivienda');
       expect(find.text(r'Salieron $180.000 de Davivienda'), findsOneWidget);
-      expect(semanticsLabel('450.000 pesos'), findsOneWidget);
+      expect(headline('450.000 pesos'), findsOneWidget);
       expect(find.text('Pagados  2'), findsOneWidget);
       await tapText(tester, 'Deshacer');
       expect(semanticsLabel('630.000 pesos'), findsOneWidget);

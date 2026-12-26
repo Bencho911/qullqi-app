@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/networth/domain/net_worth_history.dart';
 import 'package:inti/features/networth/presentation/widgets/step_chart.dart';
 
@@ -51,7 +51,7 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
       final p = points[at];
       final gap = p.value - today;
       return (
-        'El ${dayWithYear(p.date, points.last.date)}',
+        'El ${Dates.day(p.date, points.last.date)}',
         p.value,
         '${widget.estimated ? 'Estimado: ' : ''}'
             '${gap == 0 ? 'igual que hoy' : '${Cop.format(gap.abs())} '
@@ -75,7 +75,7 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
     final p = points[i];
     final day = i == points.length - 1
         ? 'Hoy'
-        : dayWithYear(p.date, points.last.date);
+        : Dates.day(p.date, points.last.date);
     return '$day: ${Cop.spoken(p.value)}';
   }
 
@@ -121,7 +121,7 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
         ),
         StepChartGround(
           start:
-              '${dayWithYear(first.date, points.last.date)}: '
+              '${Dates.day(first.date, points.last.date)}: '
               '${Cop.format(first.value)}',
           end: 'Hoy',
         ),

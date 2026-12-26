@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -259,16 +260,16 @@ class _MonthlyRow extends StatelessWidget {
     return RowTile(
       onTap: working ? null : onTap,
       actions: !working,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         t.client,
         t.concept,
         'Los ${t.dayOfMonth} de cada mes',
         ?when,
         Cop.spoken(t.total),
-      ].join('. '),
+      ]),
       leading: LeadingText('${t.dayOfMonth}'),
       title: t.client,
-      subtitle: [t.concept, ?when].join('. '),
+      subtitle: sentences([t.concept, ?when]),
       subtitleColor: late && !working ? c.warning : null,
       value: RowAmount(t.total, muted: !t.active),
     );

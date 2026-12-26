@@ -47,6 +47,36 @@ class InlineNotice extends StatelessWidget {
       MessageTone.warning => (c.warningSoft, c.warning, AppIcons.warning),
       MessageTone.danger => (c.dangerSoft, c.dangerInk, AppIcons.error),
     };
+    final mark = ExcludeSemantics(child: Icon(icon ?? defaultIcon, color: fg));
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          semanticsLabel: Cop.spokenIn(title),
+          style: AppTypography.strong.copyWith(color: fg),
+        ),
+        if (message != null)
+          Text(
+            message!,
+            semanticsLabel: Cop.spokenIn(message!),
+            style: AppTypography.small.copyWith(color: c.ink),
+          ),
+        if (actionLabel != null)
+          Transform.translate(
+            // Alinea el texto del botón con el mensaje.
+            offset: const Offset(-AppSpace.sm, 0),
+            child: Semantics(
+              liveRegion: busyLabel != null,
+              child: AppButton.text(
+                label: busyLabel ?? actionLabel!,
+                onPressed: busyLabel == null ? onAction : null,
+                color: fg,
+              ),
+            ),
+          ),
+      ],
+    );
     return Padding(
       padding: margin,
       child: Semantics(
@@ -60,44 +90,28 @@ class InlineNotice extends StatelessWidget {
               AppSpace.md,
               actionLabel == null ? AppSpace.md : AppSpace.xxs,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ExcludeSemantics(child: Icon(icon ?? defaultIcon, color: fg)),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Column(
+            // Con letra grande el ícono va arriba: a un lado le quitaría a las
+            // palabras el ancho que necesitan.
+            child: isLargeText(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: mark,
+                      ),
+                      const SizedBox(height: AppSpace.xs),
+                      words,
+                    ],
+                  )
+                : Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        semanticsLabel: Cop.spokenIn(title),
-                        style: AppTypography.strong.copyWith(color: fg),
-                      ),
-                      if (message != null)
-                        Text(
-                          message!,
-                          semanticsLabel: Cop.spokenIn(message!),
-                          style: AppTypography.small.copyWith(color: c.ink),
-                        ),
-                      if (actionLabel != null)
-                        Transform.translate(
-                          // Alinea el texto del botón con el mensaje.
-                          offset: const Offset(-AppSpace.sm, 0),
-                          child: Semantics(
-                            liveRegion: busyLabel != null,
-                            child: AppButton.text(
-                              label: busyLabel ?? actionLabel!,
-                              onPressed: busyLabel == null ? onAction : null,
-                              color: fg,
-                            ),
-                          ),
-                        ),
+                      mark,
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(child: words),
                     ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

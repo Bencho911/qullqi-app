@@ -18,13 +18,25 @@ abstract final class Dates {
 
   static String month(DateTime d) => _months[d.month - 1];
 
-  /// "24 de octubre".
+  /// "marzo de 2027".
+  static String monthYear(DateTime d) => '${month(d)} de ${d.year}';
+
+  /// "octubre" o, si es de otro año que [now], "octubre de 2025".
+  static String monthOf(DateTime d, DateTime now) =>
+      d.year == now.year ? month(d) : monthYear(d);
+
+  /// "24 de octubre". Para lo que la persona ya sabe de qué año es; si no,
+  /// [day].
   static String dayMonth(DateTime d) => '${d.day} de ${month(d)}';
 
-  /// "Sábado, 24 de octubre".
-  static String longDay(DateTime d) {
+  /// "24 de octubre" o, si es de otro año que [now], "24 de octubre de 2025".
+  static String day(DateTime d, DateTime now) =>
+      d.year == now.year ? dayMonth(d) : '${dayMonth(d)} de ${d.year}';
+
+  /// "Sábado, 24 de octubre", también con el año si es otro.
+  static String longDay(DateTime d, DateTime now) {
     final w = _weekdays[d.weekday - 1];
-    return '${w[0].toUpperCase()}${w.substring(1)}, ${dayMonth(d)}';
+    return '${w[0].toUpperCase()}${w.substring(1)}, ${day(d, now)}';
   }
 
   /// "14:32".
@@ -32,12 +44,12 @@ abstract final class Dates {
       '${d.hour.toString().padLeft(2, '0')}:'
       '${d.minute.toString().padLeft(2, '0')}';
 
-  /// "Hoy", "Ayer" o "22 de octubre".
+  /// "Hoy", "Ayer", "22 de octubre" o "22 de octubre de 2025".
   static String relativeDay(DateTime d, DateTime now) {
     final diff = daysBetween(d, now);
     if (diff == 0) return 'Hoy';
     if (diff == 1) return 'Ayer';
-    return dayMonth(d);
+    return day(d, now);
   }
 
   /// "10 meses", "1 año y 2 meses".

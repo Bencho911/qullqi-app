@@ -284,7 +284,7 @@ class GoalGround extends StatelessWidget {
                   Text(
                     first == null || daysBetween(first, now) == 0
                         ? ''
-                        : dayWithYear(first, now),
+                        : Dates.day(first, now),
                     style: axis,
                   ),
                   Text('Hoy', style: axis),
@@ -341,8 +341,3 @@ class _Fact extends StatelessWidget {
     );
   }
 }
-
-/// "15 de octubre" o, si es de otro año, "15 de octubre de 2025".
-String dayWithYear(DateTime d, DateTime now) => d.year == now.year
-    ? Dates.dayMonth(d)
-    : '${Dates.dayMonth(d)} de ${d.year}';

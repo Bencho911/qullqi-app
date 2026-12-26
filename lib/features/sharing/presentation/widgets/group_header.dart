@@ -44,11 +44,11 @@ class GroupHeader extends StatelessWidget {
             caption: caption,
           ),
         PeopleTerrain(
-          semanticLabel: [
+          semanticLabel: Cop.spokenRow([
             'Cómo va cada persona',
             for (final p in standing)
               balanceSentence(p, a.balanceOf(p), pesos: Cop.spoken),
-          ].join('. '),
+          ]),
           people: [
             for (final p in standing)
               Standing(

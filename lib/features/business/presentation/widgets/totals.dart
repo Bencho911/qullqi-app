@@ -25,6 +25,7 @@ class RowAmount extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     Cop.format(value),
+    semanticsLabel: Cop.spoken(value),
     style: AppTypography.amount.copyWith(
       color: muted ? context.colors.inkMuted : context.colors.ink,
     ),

@@ -309,6 +309,7 @@ class Segmented<T> extends StatelessWidget {
     super.key,
     this.label,
     this.onSky = false,
+    this.dense = false,
   });
 
   final List<Choice<T>> options;
@@ -316,6 +317,10 @@ class Segmented<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final String? label;
   final bool onSky;
+
+  /// En la barra de título: se dibuja más bajo que su área táctil, para no
+  /// quedar pegado al borde de la pantalla.
+  final bool dense;
 
   static const double _inset = AppSpace.xxs;
 
@@ -333,7 +338,7 @@ class Segmented<T> extends StatelessWidget {
             maxLines: 1,
           )..layout();
           final icon = o.icon == null ? 0 : AppSize.iconSm + AppSpace.xs;
-          final w = painter.width + icon + AppSpace.md;
+          final w = painter.width.ceilToDouble() + icon + AppSpace.md;
           painter.dispose();
           return w;
         }(),
@@ -400,21 +405,25 @@ class Segmented<T> extends StatelessWidget {
           final widths = _widths(context, box.maxWidth);
           final fits = widths != null;
           final n = options.length;
-          return DecoratedBox(
-            decoration: BoxDecoration(
+          // El control mide lo mismo que su área táctil: la pastilla lleva su
+          // aire por dentro.
+          final air = dense && fits ? AppSpace.xxs : 0.0;
+          return CustomPaint(
+            painter: _TrackPainter(
               color: track,
-              borderRadius: fits ? AppRadius.pill : AppRadius.objectAll,
+              air: air,
+              radius: fits ? null : AppRadius.object,
             ),
             child: Padding(
-              padding: const EdgeInsets.all(_inset),
+              padding: const EdgeInsets.symmetric(horizontal: _inset),
               child: Stack(
                 children: [
                   if (index >= 0 && fits)
                     AnimatedPositioned(
                       duration: AppMotion.of(context, AppMotion.standard),
                       curve: AppMotion.enter,
-                      top: 0,
-                      bottom: 0,
+                      top: air + (dense ? 3 : _inset),
+                      bottom: air + (dense ? 3 : _inset),
                       left: widths.take(index).fold<double>(0, (s, w) => s + w),
                       width: widths[index],
                       child: DecoratedBox(
@@ -436,11 +445,16 @@ class Segmented<T> extends StatelessWidget {
                         child: FractionallySizedBox(
                           widthFactor: 1,
                           heightFactor: 1 / n,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: c.action,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.object - _inset,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: _inset,
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: c.action,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.object - _inset,
+                                ),
                               ),
                             ),
                           ),
@@ -475,6 +489,33 @@ class Segmented<T> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// El fondo del [Segmented]: una cápsula o, apilado, un rectángulo redondo.
+class _TrackPainter extends CustomPainter {
+  const _TrackPainter({required this.color, required this.air, this.radius});
+
+  final Color color;
+
+  /// Lo que deja libre arriba y abajo de su área táctil.
+  final double air;
+  final double? radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTRB(0, air, size.width, size.height - air);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(radius ?? rect.shortestSide / 2),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TrackPainter old) =>
+      old.color != color || old.air != air || old.radius != radius;
 }
 
 enum TagTone { neutral, info, success, warning, danger, transfer, business }

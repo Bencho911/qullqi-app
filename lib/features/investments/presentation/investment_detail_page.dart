@@ -176,7 +176,7 @@ class _Behavior extends StatelessWidget {
             if (i.maturity == null)
               FactRow(
                 i.isManual ? 'La anotaste el' : 'La abriste el',
-                dayWithYear(i.openedOn, now),
+                Dates.day(i.openedOn, now),
               ),
           ],
         ),
@@ -280,8 +280,8 @@ class _Maturity extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               spacing: AppSpace.md,
               children: [
-                Text(dayWithYear(i.openedOn, now), style: style),
-                Text(dayWithYear(due, now), style: style),
+                Text(Dates.day(i.openedOn, now), style: style),
+                Text(Dates.day(due, now), style: style),
               ],
             ),
           ),
@@ -290,7 +290,7 @@ class _Maturity extends StatelessWidget {
         ],
         SectionNote(
           left < 0
-              ? 'Venció el ${dayWithYear(due, now)}. Mira en ${i.place} si se '
+              ? 'Venció el ${Dates.day(due, now)}. Mira en ${i.place} si se '
                     'renovó o si ya te devolvieron la plata.'
               : 'Ese día puedes renovarlo o retirar la plata en ${i.place}.',
         ),

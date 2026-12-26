@@ -125,7 +125,7 @@ class AppField extends StatelessWidget {
               style: style,
               decoration: InputDecoration(
                 hintText: hint,
-                hintMaxLines: 2,
+                hintMaxLines: isLargeText(context) ? 3 : 2,
                 hintStyle: style.copyWith(
                   color: c.inkMuted,
                   fontWeight: FontWeight.w400,
@@ -443,6 +443,7 @@ class _SearchFieldState extends State<SearchField> {
         filled: true,
         fillColor: widget.onSky ? c.skySoft : c.soft,
         hintText: widget.hint,
+        hintMaxLines: isLargeText(context) ? 3 : 1,
         hintStyle: AppTypography.body.copyWith(
           color: widget.onSky ? c.onSkyMuted : c.inkMuted,
         ),

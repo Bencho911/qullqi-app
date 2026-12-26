@@ -448,14 +448,14 @@ String _nameOf(Transaction t) => t.needsReview
     : t.title;
 
 /// Dónde, cuánto y cuándo. Debajo, si no es la primera vez, las demás.
-class _Header extends StatelessWidget {
+class _Header extends ConsumerWidget {
   const _Header({required this.t, required this.history});
 
   final Transaction t;
   final MerchantHistory? history;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final h = history;
     final income = t.kind == TransactionKind.income;
     final expense = t.kind == TransactionKind.expense;
@@ -468,7 +468,7 @@ class _Header extends StatelessWidget {
             label: _nameOf(t),
             value: expense ? -t.amount : t.amount,
             signed: income,
-            caption: whenLabel(t.date),
+            caption: whenLabel(t.date, ref.watch(nowProvider)),
           ),
         ),
         if (h == null)

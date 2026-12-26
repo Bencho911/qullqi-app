@@ -84,12 +84,12 @@ class _GoalRow extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: [
+      label: Cop.spokenRow([
         g.name,
         'Con ${namesOf(g.members.where((m) => !m.isMe))}',
         'Llevan ${Cop.spoken(g.saved)} de ${Cop.spoken(g.target)}',
         if (g.done) 'La completaron' else '$percent por ciento',
-      ].join('. '),
+      ]),
       child: RowInk(
         onTap: () => unawaited(context.push(Routes.sharedGoal(g.id))),
         child: ExcludeSemantics(

@@ -57,13 +57,13 @@ class AccountRow extends StatelessWidget {
         key: ValueKey(a.id),
         color: expired ? c.inkMuted : null,
       ),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         a.spokenName,
         if (!a.isCard && !a.isManual) a.spokenLine,
         '${a.isCard ? 'Debes' : 'Tienes'} ${Cop.spoken(amount)}',
         if (expired || a.isCard || a.isManual) subtitle,
         if (business) 'Negocio',
-      ].join('. '),
+      ]),
     );
     if (!expired) return row;
     return Column(

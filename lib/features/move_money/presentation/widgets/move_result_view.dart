@@ -143,7 +143,7 @@ class _Receipt extends StatelessWidget {
             FactRow('Tarjeta', order.to.shortName.replaceFirst('Tarjeta ', ''))
           else
             FactRow('Hacia', order.to.shortName),
-          FactRow('Cuándo', whenLabel(result.when)),
+          FactRow('Cuándo', whenLabel(result.when, result.when)),
           RowTile(
             title: result.reference,
             subtitle: 'Número del comprobante',

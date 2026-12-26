@@ -153,13 +153,13 @@ class _ChargeRow extends StatelessWidget {
     final business = showOwnership && r.ownership == Ownership.business;
     return RowTile(
       onTap: () => unawaited(_showHistory(context, r, now)),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         r.title,
         '${Cop.spoken(r.amount)} al mes',
         if (r.priceUp) 'Subió ${Cop.spoken(r.change!)}',
         nextChargeLabel(r, now),
         if (business) 'Negocio',
-      ].join('. '),
+      ]),
       // El día del cobro, como en la lista de pagos.
       leading: LeadingText(
         '${r.nextDate.day}',
@@ -196,12 +196,7 @@ Future<void> _showHistory(
       FactList(
         children: [
           for (final t in r.history.take(6))
-            FactRow.money(
-              t.date.year == now.year
-                  ? Dates.dayMonth(t.date)
-                  : '${Dates.dayMonth(t.date)} de ${t.date.year}',
-              t.amount,
-            ),
+            FactRow.money(Dates.day(t.date, now), t.amount),
         ],
       ),
       SectionNote(

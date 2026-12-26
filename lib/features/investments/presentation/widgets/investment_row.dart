@@ -89,13 +89,13 @@ class InvestmentRow extends StatelessWidget {
             ),
         ],
       ),
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         i.name,
         subtitle,
         'Vale ${Cop.spoken(i.value)}',
         spokenGain(i.gain),
         if (business) 'Negocio',
-      ].join('. '),
+      ]),
     );
   }
 

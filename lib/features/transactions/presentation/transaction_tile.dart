@@ -84,7 +84,7 @@ class TransactionTile extends StatelessWidget {
     return RowTile(
       onTap: onTap,
       showChevron: false,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         t.title,
         if (!t.isTransfer || here == null)
           t.kind.label
@@ -98,7 +98,7 @@ class TransactionTile extends StatelessWidget {
         if (onItsWay) 'En camino',
         if (review) 'Por revisar',
         if (business) 'Negocio',
-      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
+      ]),
       leading: CategoryIcon(t.category),
       title: t.title,
       subtitle: subtitle,

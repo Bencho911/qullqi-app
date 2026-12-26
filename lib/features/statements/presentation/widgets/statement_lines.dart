@@ -74,13 +74,13 @@ class _LineRow extends StatelessWidget {
       container: true,
       checked: selected,
       enabled: onTap != null,
-      label: [
+      label: Cop.spokenRow([
         l.description,
         if (income) 'Ingreso' else 'Gasto',
         Cop.spoken(l.amount.abs()),
         date,
         ?why,
-      ].join('. '),
+      ]),
       onTap: onTap,
       excludeSemantics: true,
       child: RowTile(

@@ -247,12 +247,12 @@ class _BillRow extends StatelessWidget {
     return RowTile(
       onTap: paying ? null : onTap,
       actions: !paying,
-      semanticLabel: [
+      semanticLabel: Cop.spokenRow([
         b.supplier,
         b.concept,
         when,
         Cop.spoken(b.amount),
-      ].join('. '),
+      ]),
       leading: paid
           ? const LeadingIcon(AppIcons.check)
           : DueDay(b.due, now: now, soonDays: urgentDays),

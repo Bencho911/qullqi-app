@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -141,7 +142,7 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
   }
 }
 
-class _Question extends StatelessWidget {
+class _Question extends ConsumerWidget {
   const _Question({
     required this.transaction,
     required this.accounts,
@@ -169,7 +170,7 @@ class _Question extends StatelessWidget {
   final void Function({required bool isTransfer}) onAnswer;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = transaction;
     return AppPage.sky(
       title: 'Traslados por revisar',
@@ -190,7 +191,7 @@ class _Question extends StatelessWidget {
             key: ValueKey(t.id),
             label: '$position de $total',
             value: t.amount,
-            caption: whenLabel(t.date),
+            caption: whenLabel(t.date, ref.watch(nowProvider)),
           ),
         ),
       ),
