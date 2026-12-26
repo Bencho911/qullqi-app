@@ -557,7 +557,11 @@ void main() {
     testWidgets('permitir mover plata pide confirmar identidad', (
       tester,
     ) async {
-      await openRoute(tester, Routes.account('daviplata'));
+      await openRoute(
+        tester,
+        Routes.account('daviplata'),
+        prefs: {'biometrics_enabled': true},
+      );
       await tapText(tester, 'Permitir mover plata');
       expect(find.textContaining('Ya no se puede mover'), findsOneWidget);
       expect(find.text('Mover plata'), findsNothing);

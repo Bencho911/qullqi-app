@@ -110,6 +110,7 @@ DataExport buildDataExport({
             'cupo': a.creditLimit,
             'pago_total': a.statementBalance,
             'pago_minimo': a.minimumPayment,
+            'minimo_que_pidio': a.askedMinimum,
             'fecha_de_pago': _date(a.paymentDue),
             'tasa_anual': a.interestRate,
           },
@@ -265,6 +266,8 @@ DataExport buildDataExport({
         {
           'id': i.id,
           'numero': i.number,
+          // Si no, es el que le puso Inti.
+          'numero_de_tu_factura': i.ownNumber,
           'cliente': i.client,
           'concepto': i.concept,
           'valor': i.base,
@@ -290,6 +293,7 @@ DataExport buildDataExport({
           'plazo_dias': t.termDays,
           'activa': t.active,
           'ultima': _date(t.lastIssued),
+          'ultima_factura': t.lastInvoiceId,
         },
     ],
     'cotizaciones': [
@@ -338,6 +342,7 @@ DataExport buildDataExport({
           'concepto': b.concept,
           'valor': b.amount,
           'categoria': Categories.byId(b.categoryId).name,
+          'comprada': _date(b.boughtOn),
           'vence': _date(b.due),
           'pagada': _date(b.paidOn),
         },

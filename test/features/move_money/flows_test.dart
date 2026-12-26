@@ -8,6 +8,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -255,9 +256,10 @@ void main() {
       for (var i = 0; i < 3; i++) {
         await typePin(tester, '000000');
       }
+      // Se bloquea toda la app, y dice que la plata sigue donde estaba.
+      expect(container.read(sessionProvider).status, SessionStatus.locked);
       expect(find.text('Confirma que eres tú'), findsNothing);
-      expect(find.textContaining('No hicimos ningún cambio'), findsOneWidget);
-      expect(find.text('Vas a mover'), findsOneWidget);
+      expect(find.textContaining('No se movió plata'), findsOneWidget);
       expect(accountOf(container, 'bancolombia').balance, 3200000);
     });
 

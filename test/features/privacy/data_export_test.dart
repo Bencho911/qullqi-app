@@ -48,6 +48,7 @@ final Map<String, dynamic> copy = jsonDecode(
         creditLimit: 5000002,
         statementBalance: 400003,
         minimumPayment: 40004,
+        askedMinimum: 60021,
         paymentDue: day(2),
         paymentsEnabled: true,
         interestRate: 0.275,
@@ -182,6 +183,7 @@ final Map<String, dynamic> copy = jsonDecode(
         id: 'f-1',
         client: 'Café Origen',
         number: 'F-0042',
+        ownNumber: true,
         concept: 'Diseño de marca',
         base: 1000000,
         chargesIva: true,
@@ -201,6 +203,7 @@ final Map<String, dynamic> copy = jsonDecode(
         termDays: 21,
         active: false,
         lastIssued: day(20),
+        lastInvoiceId: 'f-66',
       ),
     ],
     quotes: [
@@ -238,6 +241,7 @@ final Map<String, dynamic> copy = jsonDecode(
         concept: 'Empaques',
         amount: 330020,
         due: day(25),
+        boughtOn: day(28),
         categoryId: 'software',
         paidOn: day(26),
       ),
@@ -297,6 +301,7 @@ saved = {
       'creditLimit': 5000002,
       'statementBalance': 400003,
       'minimumPayment': 40004,
+      'askedMinimum': 60021,
       'paymentDue': shown(2),
       'interestRate': 0.275,
       'paymentsEnabled': true,
@@ -461,6 +466,7 @@ saved = {
       'id': 'f-1',
       'client': 'Café Origen',
       'number': 'F-0042',
+      'ownNumber': true,
       'concept': 'Diseño de marca',
       'base': 1000000,
       'chargesIva': 190000,
@@ -482,6 +488,7 @@ saved = {
       'termDays': 21,
       'active': false,
       'lastIssued': shown(20),
+      'lastInvoiceId': 'f-66',
     },
   ),
   'Quote': (
@@ -528,6 +535,7 @@ saved = {
       'concept': 'Empaques',
       'amount': 330020,
       'due': shown(25),
+      'boughtOn': shown(28),
       'categoryId': 'Software',
       'paidOn': shown(26),
     },
@@ -554,9 +562,13 @@ saved = {
   ),
 };
 
+/// Un archivo del proyecto, igual con cualquier final de línea.
+String _read(String path) =>
+    File(path).readAsStringSync().replaceAll('\r\n', '\n');
+
 /// Los campos que declara una clase, leídos de su archivo.
 Set<String> fieldsOf(String file, String name) {
-  final code = File('lib/features/$file').readAsStringSync();
+  final code = _read('lib/features/$file');
   final from = code.indexOf('class $name {');
   expect(from, greaterThanOrEqualTo(0), reason: 'no está $name en $file');
   final body = code.substring(from, code.indexOf('\n}', from));
@@ -628,8 +640,9 @@ void main() {
           sources.add(m.group(1)!);
         }
       }
-      final page = File('lib/features/privacy/data/my_data.dart')
-          .readAsStringSync();
+      final page = _read('lib/features/privacy/data/my_data.dart');
+      // Lo contesta el teléfono cada vez: no es algo que Inti guarde.
+      sources.remove('phoneAllowsNoticesProvider');
       for (final s in sources) {
         expect(page, contains('  $s,\n'), reason: '$s no está en la copia');
       }

@@ -48,7 +48,8 @@ Future<ProviderContainer> openAt(
     size: size,
     textScale: textScale,
     overrides: overrides,
-    prefs: prefs,
+    // Aquí se confirma con la huella: solo se ofrece a quien la encendió.
+    prefs: {'biometrics_enabled': true, ...prefs},
   );
   await push(tester, container, route, extra: extra);
   return container;
