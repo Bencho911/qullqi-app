@@ -127,6 +127,25 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('entre dos, el lector no oye lo mismo varias veces', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.group('g-casa'));
+      // La cifra y la fila ya dicen cómo va cada quien: el dibujo no lo repite.
+      expect(find.bySemanticsLabel(RegExp('Cómo va cada')), findsNothing);
+      expect(
+        find.bySemanticsLabel('Laura te debe 30.000 pesos'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Quedar a mano');
+      await tapText(tester, 'Ya me pagó');
+      // "Casa" se oye como título de la pantalla, no otra vez sobre la frase.
+      expect(find.text('Están a mano'), findsOneWidget);
+      expect(find.bySemanticsLabel('Casa'), findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets('quedar a mano muestra lo que se anota, y se deshace', (
       tester,
     ) async {
