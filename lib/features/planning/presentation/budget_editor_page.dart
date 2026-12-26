@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/dates.dart';
@@ -20,6 +22,8 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/planning/presentation/planning_controller.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -144,24 +148,29 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
       _start(editing, budgets.requireValue, txs.value ?? const [], now);
     }
     if (!_ready) {
+      final title = _isNew ? 'Presupuesto nuevo' : 'Cambiar el tope';
+      if (gone || budgets.failed) {
+        return PlanStatePage(
+          title: title,
+          modal: true,
+          value: budgets,
+          what: 'tus presupuestos',
+          onRetry: () => ref.invalidate(budgetsProvider),
+          gone: const BudgetGone(),
+        );
+      }
       return AppPage(
-        title: _isNew ? 'Presupuesto nuevo' : 'Cambiar el tope',
+        title: title,
         modal: true,
-        showTitle: !gone,
         children: [
-          if (gone)
-            const BudgetGone()
-          else if (budgets.hasError)
-            LoadError(
-              what: 'tus presupuestos',
-              onRetry: () => ref.invalidate(budgetsProvider),
-            )
-          else
-            Semantics(
-              label: 'Cargando',
-              liveRegion: true,
-              child: const SkeletonRows(count: 3),
+          Semantics(
+            label: 'Cargando',
+            liveRegion: true,
+            child: SkeletonRows(
+              count: 3,
+              onRetry: () => retryAll(ref, budgetSources),
             ),
+          ),
         ],
       );
     }
@@ -196,6 +205,8 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
           ),
         ),
         children: [
+          // De ahí sale cuánto se suele gastar.
+          FreshnessNotice(budgetSources),
           if (_isNew) ...[
             OwnershipField(
               value: _ownership,

@@ -76,7 +76,8 @@ class PaymentsSliver extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return switch (ref.watch(homeDataProvider)) {
+    final data = ref.watch(homeDataProvider);
+    return switch (data) {
       AsyncValue(:final value?) when !value.hasAnyAccount => SliverToBoxAdapter(
         child: StateView(
           title: 'Conecta una cuenta',
@@ -93,6 +94,7 @@ class PaymentsSliver extends ConsumerWidget {
       AsyncError() => SliverToBoxAdapter(
         child: LoadError(
           what: 'tus pagos',
+          retrying: data.isLoading,
           onRetry: () => retryAll(ref, homeSources),
         ),
       ),

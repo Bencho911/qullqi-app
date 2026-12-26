@@ -42,7 +42,6 @@ class BudgetsView {
     required this.scope,
     required this.items,
     required this.ideas,
-    this.stale = false,
   });
 
   final DateTime now;
@@ -53,9 +52,6 @@ class BudgetsView {
 
   /// Categorías sin tope en las que se va plata, de mayor a menor.
   final List<BudgetIdea> ideas;
-
-  /// La última actualización falló: se ve lo anterior.
-  final bool stale;
 
   int get limit => items.fold(0, (s, b) => s + b.budget.limit);
   int get spent => items.fold(0, (s, b) => s + b.spent);
@@ -88,7 +84,6 @@ final budgetsViewProvider = Provider<AsyncValue<BudgetsView>>((ref) {
         scope: scope,
         now: now,
       ),
-      stale: anyStale([budgets, txs]),
     );
   });
 });

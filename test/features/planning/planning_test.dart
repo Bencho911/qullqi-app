@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
-    show ProviderContainer, ProviderScope;
+    show ProviderContainer, ProviderScope, Ref;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -154,6 +154,26 @@ class _FlakyBills implements BillsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Falla y, cuando se le vuelve a pedir, todavía no responde.
+Stream<T> Function(Ref) failsThenWaits<T>() {
+  var asked = false;
+  return (ref) {
+    if (asked) return const Stream.empty();
+    asked = true;
+    return Stream.error(Exception('falla'));
+  };
+}
+
+/// Trae los datos una vez y, desde la siguiente, falla.
+Stream<T> Function(Ref) worksOnce<T>(Stream<T> Function() data) {
+  var asked = false;
+  return (ref) {
+    if (asked) return Stream.error(Exception('falla'));
+    asked = true;
+    return data();
+  };
 }
 
 class _FailingTransactions implements TransactionsRepository {
@@ -696,6 +716,44 @@ void main() {
       expect(rowOf('Suscripciones'), findsNothing);
       await tapText(tester, 'Deshacer');
       expect(rowOf('Suscripciones'), findsOneWidget);
+      expect(
+        find.text('Devolvimos el presupuesto de Suscripciones'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si se va mientras se elimina, igual puede deshacer', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      await open(
+        tester,
+        Routes.budgets,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              budgets: const [
+                Budget(
+                  id: 'b',
+                  categoryId: 'mercado',
+                  limit: 100000,
+                  ownership: Ownership.personal,
+                ),
+              ],
+              onSave: () => gate.future,
+            ),
+          ),
+        ],
+      );
+      await tapText(tester, 'Mercado');
+      await tapNamed(tester, 'Eliminar presupuesto');
+      await goBack(tester);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Eliminamos el presupuesto de Mercado'), findsOneWidget);
+      expect(find.text('Deshacer'), findsOneWidget);
+      // Y no se llevó por delante la pestaña a la que volvió.
+      expect(rowOf('Mercado'), findsOneWidget);
     });
 
     testWidgets('cerrar con cambios pregunta; sin cambios, no', (tester) async {
@@ -1061,6 +1119,121 @@ void main() {
       expect(find.text('Esta meta ya no existe'), findsOneWidget);
       await tapText(tester, 'Ver tus metas');
       expect(find.byType(GoalRow), findsWidgets);
+    });
+  });
+
+  group('Lo que no carga o ya no existe', () {
+    final pages = <String, (String, Override Function())>{
+      'Pagos': (
+        Routes.payments,
+        () => billsProvider.overrideWith(failsThenWaits()),
+      ),
+      'Presupuestos': (
+        Routes.budgets,
+        () => transactionsProvider.overrideWith(failsThenWaits()),
+      ),
+      'Metas': (
+        Routes.goals,
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+      'un presupuesto': (
+        Routes.budget('b-mercado'),
+        () => transactionsProvider.overrideWith(failsThenWaits()),
+      ),
+      'cambiar un tope': (
+        Routes.editBudget('b-mercado'),
+        () => budgetsProvider.overrideWith(failsThenWaits()),
+      ),
+      'una meta': (
+        Routes.goal('g-emergencia'),
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+      'separar plata': (
+        Routes.contribute('g-emergencia'),
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+    };
+    for (final MapEntry(key: name, value: (route, broken)) in pages.entries) {
+      testWidgets('$name: el cielo llega arriba y Reintentar responde', (
+        tester,
+      ) async {
+        await open(tester, route, overrides: [broken()]);
+        expect(find.textContaining('No pudimos cargar'), findsOneWidget);
+        expect(tester.widget<AppPage>(find.byType(AppPage)).sky, isTrue);
+        await tester.ensureVisible(find.text('Reintentar'));
+        await tester.tap(find.text('Reintentar'));
+        await tester.pump();
+        // Las demás fuentes sí responden; esta sigue en camino.
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(find.text('Cargando…'), findsOneWidget);
+        expect(find.textContaining('No pudimos cargar'), findsOneWidget);
+      });
+    }
+
+    for (final (route, title) in [
+      (Routes.budget('nada'), 'Este presupuesto ya no existe'),
+      (Routes.editBudget('nada'), 'Este presupuesto ya no existe'),
+      (Routes.goal('nada'), 'Esta meta ya no existe'),
+      (Routes.contribute('nada'), 'Esta meta ya no existe'),
+    ]) {
+      testWidgets('$route: «$title», con el cielo hasta arriba', (
+        tester,
+      ) async {
+        await open(tester, route);
+        expect(find.text(title), findsOneWidget);
+        expect(tester.widget<AppPage>(find.byType(AppPage)).sky, isTrue);
+      });
+    }
+
+    testWidgets('un presupuesto que no se actualizó lo dice', (tester) async {
+      final seed = MockTransactionsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      for (final (route, text) in [
+        (Routes.budget('b-mercado'), 'Te queda en Mercado'),
+        (Routes.editBudget('b-mercado'), 'Tope de Mercado'),
+      ]) {
+        final container = await open(
+          tester,
+          route,
+          overrides: [transactionsProvider.overrideWith(worksOnce(seed.watch))],
+        );
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        container.invalidate(transactionsProvider);
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsWidgets);
+        expect(
+          find.text('No pudimos actualizar tus movimientos'),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('una meta que no se actualizó lo dice', (tester) async {
+      final seed = MockPlansRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      for (final (route, text) in [
+        (Routes.goals, 'Fondo de emergencia'),
+        (Routes.goal('g-emergencia'), 'Llevas para Fondo de emergencia'),
+        (
+          Routes.contribute('g-emergencia'),
+          '¿Cuánto separas para Fondo de emergencia?',
+        ),
+      ]) {
+        final container = await open(
+          tester,
+          route,
+          overrides: [goalsProvider.overrideWith(worksOnce(seed.watchGoals))],
+        );
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        container.invalidate(goalsProvider);
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsOneWidget);
+        expect(find.text('No pudimos actualizar tus metas'), findsOneWidget);
+      }
     });
   });
 

@@ -57,6 +57,13 @@ Goal _trip(List<Contribution> contributions) => Goal(
   deadline: DateTime(testNow.year + 1, 6),
 );
 
+/// Deja que termine de abrirse una pantalla que se queda cargando: su
+/// animación no termina y no se puede esperar a que todo se quede quieto.
+Future<void> _arrive(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 600));
+}
+
 /// Baja hasta ver [f] y lo toca: en una lista larga la fila se arma al llegar.
 Future<void> _tapBelow(WidgetTester t, Finder f) async {
   await t.scrollUntilVisible(
@@ -201,6 +208,15 @@ final List<AppScreen> homeScreens = [
       ),
     ],
   ),
+  AppScreen(
+    '40e-presupuesto-carga',
+    Routes.budget('b-mercado'),
+    settle: false,
+    overrides: [
+      transactionsProvider.overrideWith((ref) => const Stream.empty()),
+    ],
+    act: _arrive,
+  ),
   const AppScreen('41-presupuesto-editor', Routes.budgetEditor),
   AppScreen('41b-presupuesto-tope', Routes.editBudget('b-mercado')),
   AppScreen(
@@ -233,6 +249,13 @@ final List<AppScreen> homeScreens = [
     ],
   ),
   AppScreen('42e-meta-ya-no-existe', Routes.goal('nada')),
+  AppScreen(
+    '42f-meta-carga',
+    Routes.goal('g-emergencia'),
+    settle: false,
+    overrides: [goalsProvider.overrideWith((ref) => const Stream.empty())],
+    act: _arrive,
+  ),
   const AppScreen('43-meta-nueva', Routes.newGoal),
   AppScreen(
     '43b-meta-nueva-lista',

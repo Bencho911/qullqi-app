@@ -32,7 +32,8 @@ class BudgetsHeader extends ConsumerWidget {
     return switch (ref.watch(budgetsViewProvider)) {
       AsyncValue(:final value?) when value.items.isNotEmpty => _Left(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const SkySkeleton(),
+      // Con el aire de la barra.
+      _ => const SkySkeleton(chart: 62),
     };
   }
 }
@@ -87,12 +88,14 @@ class BudgetsSliver extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(budgetsViewProvider);
     return SliverToBoxAdapter(
-      child: switch (ref.watch(budgetsViewProvider)) {
+      child: switch (view) {
         AsyncValue(:final value?) when value.items.isEmpty => _Empty(value),
         AsyncValue(:final value?) => _BudgetsList(value),
         AsyncError() => LoadError(
           what: 'tus presupuestos',
+          retrying: view.isLoading,
           onRetry: () => retryAll(ref, budgetSources),
         ),
         _ => const LoadingRows(what: 'tus presupuestos', count: 5),

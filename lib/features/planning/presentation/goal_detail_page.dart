@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -18,6 +19,7 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_landscape.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 
 /// Una meta: cuánto llevas, cuánto falta y qué pasa si sigues igual.
 class GoalDetailPage extends ConsumerStatefulWidget {
@@ -37,6 +39,10 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
   bool _leaving = false;
 
   Future<void> _delete(Goal g) async {
+    if (busy) return;
+    final repo = ref.read(plansRepositoryProvider);
+    // El aviso sale aunque la persona ya se haya ido de aquí.
+    final root = lastingContext(context);
     final ok = await confirmDestructive(
       context,
       title: '¿Eliminar ${g.name}?',
@@ -49,13 +55,13 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
     if (!ok || !mounted) return;
     _leaving = true;
     final done = await runBusy(
-      () => ref.read(plansRepositoryProvider).deleteGoal(g.id),
+      () => repo.deleteGoal(g.id),
       failed: 'No pudimos eliminar ${g.name}. Sigue como estaba.',
     );
     _leaving = done;
-    if (!done || !mounted) return;
-    showToast(context, 'Eliminamos ${g.name}');
-    context.leave();
+    if (!done) return;
+    if (root.mounted) showToast(root, 'Eliminamos ${g.name}');
+    if (mounted) context.finish();
   }
 
   @override
@@ -69,28 +75,15 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
     if (goal != null) {
       return _Detail(goal: goal, now: now, onDelete: () => _delete(goal));
     }
-    return switch (goals) {
-      AsyncValue(hasValue: true) => const AppPage(
-        title: 'Meta',
-        showTitle: false,
-        children: [GoalGone()],
-      ),
-      AsyncError() => AppPage(
-        title: 'Meta',
-        showTitle: false,
-        children: [
-          LoadError(
-            what: 'esta meta',
-            onRetry: () => ref.invalidate(goalsProvider),
-          ),
-        ],
-      ),
-      _ => const AppPage.sky(
-        title: 'Meta',
-        header: SkySkeleton(),
-        children: [LoadingRows(what: 'esta meta', count: 5)],
-      ),
-    };
+    return PlanStatePage(
+      title: 'Meta',
+      value: goals,
+      what: 'esta meta',
+      onRetry: () => ref.invalidate(goalsProvider),
+      // El paisaje y la tierra de `GoalLandscape`.
+      skeleton: const SkySkeleton(caption: false, chart: 164, ground: 98),
+      gone: const GoalGone(),
+    );
   }
 }
 
@@ -149,6 +142,7 @@ class _Detail extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              FreshnessNotice([goalsProvider]),
               if (g.done) const _WhenDone() else _Outlook(goal: g, now: now),
               if (separated.isNotEmpty)
                 Section(

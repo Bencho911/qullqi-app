@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
@@ -12,6 +13,7 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/goal_detail_page.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 
 /// Separar plata para una meta. No mueve nada: solo lo anota.
 class ContributePage extends ConsumerStatefulWidget {
@@ -75,24 +77,13 @@ class _ContributePageState extends ConsumerState<ContributePage>
     final goal =
         _sent ?? goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
     if (goal == null) {
-      return AppPage(
+      return PlanStatePage(
         title: 'Separar plata',
         modal: true,
-        showTitle: false,
-        children: [
-          switch (goals) {
-            AsyncValue(hasValue: true) => const GoalGone(),
-            AsyncError() => LoadError(
-              what: 'esta meta',
-              onRetry: () => ref.invalidate(goalsProvider),
-            ),
-            _ => Semantics(
-              label: 'Cargando la meta',
-              liveRegion: true,
-              child: const SkeletonRows(count: 2),
-            ),
-          },
-        ],
+        value: goals,
+        what: 'esta meta',
+        onRetry: () => ref.invalidate(goalsProvider),
+        gone: const GoalGone(),
       );
     }
 
@@ -131,6 +122,7 @@ class _ContributePageState extends ConsumerState<ContributePage>
               : 'Te faltan ${Cop.format(goal.missing)} para completarla.',
         ),
         fields: [
+          FreshnessNotice([goalsProvider, ...homeSources]),
           if (!goal.done)
             _Shortcuts(
               children: [
