@@ -21,6 +21,8 @@ class InlineNotice extends StatelessWidget {
     this.actionLabel,
     this.busyLabel,
     this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
     this.margin = AppSpace.side,
   });
 
@@ -36,6 +38,10 @@ class InlineNotice extends StatelessWidget {
   /// puede tocar.
   final String? busyLabel;
   final VoidCallback? onAction;
+
+  /// La otra salida ("Fueron dos compras"), debajo de la principal.
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
   final EdgeInsets margin;
 
   @override
@@ -48,6 +54,11 @@ class InlineNotice extends StatelessWidget {
       MessageTone.danger => (c.dangerSoft, c.dangerInk, AppIcons.error),
     };
     final mark = ExcludeSemantics(child: Icon(icon ?? defaultIcon, color: fg));
+    Widget button(String label, VoidCallback? onPressed) => Transform.translate(
+      // Alinea el texto del botón con el mensaje.
+      offset: const Offset(-AppSpace.sm, 0),
+      child: AppButton.text(label: label, onPressed: onPressed, color: fg),
+    );
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -63,18 +74,14 @@ class InlineNotice extends StatelessWidget {
             style: AppTypography.small.copyWith(color: c.ink),
           ),
         if (actionLabel != null)
-          Transform.translate(
-            // Alinea el texto del botón con el mensaje.
-            offset: const Offset(-AppSpace.sm, 0),
-            child: Semantics(
-              liveRegion: busyLabel != null,
-              child: AppButton.text(
-                label: busyLabel ?? actionLabel!,
-                onPressed: busyLabel == null ? onAction : null,
-                color: fg,
-              ),
+          Semantics(
+            liveRegion: busyLabel != null,
+            child: button(
+              busyLabel ?? actionLabel!,
+              busyLabel == null ? onAction : null,
             ),
           ),
+        if (secondaryLabel != null) button(secondaryLabel!, onSecondary),
       ],
     );
     return Padding(
@@ -150,6 +157,7 @@ class TrustNote extends StatelessWidget {
           Expanded(
             child: Text(
               text,
+              semanticsLabel: Cop.spokenIn(text),
               style: AppTypography.small.copyWith(color: c.inkMuted),
             ),
           ),
