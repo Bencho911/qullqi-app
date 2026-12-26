@@ -141,7 +141,7 @@ class RecurringPage extends ConsumerWidget {
   }
 }
 
-class _ChargeRow extends StatelessWidget {
+class _ChargeRow extends ConsumerWidget {
   const _ChargeRow({
     required this.charge,
     required this.now,
@@ -153,14 +153,14 @@ class _ChargeRow extends StatelessWidget {
   final bool showOwnership;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final r = charge;
     final days = daysBetween(now, r.nextDate);
     final soon = days >= 0 && days <= _soonDays;
     final business = showOwnership && r.ownership == Ownership.business;
     return RowTile(
-      onTap: () => unawaited(_showHistory(context, r, now)),
+      onTap: () => unawaited(_showHistory(context, ref, r, now)),
       semanticLabel: Cop.spokenRow([
         r.title,
         '${Cop.spoken(r.amount)} al mes',
@@ -189,9 +189,23 @@ class _ChargeRow extends StatelessWidget {
   }
 }
 
+/// Deja de contarlo entre los cobros que se repiten: sale del total y ya no se
+/// avisa. Inti lo dedujo de los movimientos y se puede equivocar.
+Future<void> _notFixed(BuildContext context, WidgetRef ref, RecurringCharge r) {
+  final dismissed = ref.read(dismissedChargesProvider.notifier);
+  return changeAndTell(
+    context,
+    () => dismissed.add(r.id),
+    done: 'Ya no contamos ${r.title} como cobro fijo',
+    undo: () => dismissed.remove(r.id),
+    undone: '${r.title} vuelve a tus cobros que se repiten',
+  );
+}
+
 /// Los últimos cobros de un comercio: si subió, se ve cuándo.
 Future<void> _showHistory(
   BuildContext context,
+  WidgetRef ref,
   RecurringCharge r,
   DateTime now,
 ) => showAppSheet<void>(
@@ -219,6 +233,17 @@ Future<void> _showHistory(
           onPressed: () {
             Navigator.of(sheet).pop();
             unawaited(context.push(Routes.transaction(r.history.first.id)));
+          },
+        ),
+      ),
+      const SizedBox(height: AppSpace.xs),
+      Padding(
+        padding: AppSpace.side,
+        child: AppButton.secondary(
+          label: 'No es un cobro fijo',
+          onPressed: () {
+            Navigator.of(sheet).pop();
+            unawaited(_notFixed(context, ref, r));
           },
         ),
       ),

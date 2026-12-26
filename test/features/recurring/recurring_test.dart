@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -14,6 +15,7 @@ import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/home/domain/forecast.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/notifications/data/notices.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -329,6 +331,31 @@ void main() {
       expect(find.text('Netflix'), findsWidgets);
       expect(find.text('Te cobran cada mes'), findsNothing);
       handle.dispose();
+    });
+
+    testWidgets('si no es un cobro fijo, se dice: sale del total y se puede '
+        'deshacer', (tester) async {
+      await openRoute(tester, Routes.recurring);
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('Te cobran cada mes')),
+      );
+      await tapText(tester, 'Netflix');
+      await tapText(tester, 'No es un cobro fijo');
+      expect(
+        find.text('Ya no contamos Netflix como cobro fijo'),
+        findsOneWidget,
+      );
+      expect(find.text('Netflix'), findsNothing);
+      // Quedan los $16.900 de Spotify.
+      expect(semanticsLabel('16.900 pesos'), findsOneWidget);
+      // Es la misma lista de los avisos y los recordatorios.
+      expect(
+        container.read(recurringProvider).requireValue.map((c) => c.title),
+        ['Spotify'],
+      );
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Netflix'), findsOneWidget);
+      expect(semanticsLabel('55.800 pesos'), findsOneWidget);
     });
 
     testWidgets('el Inicio dice cómo va el mes, con su plazo', (tester) async {
