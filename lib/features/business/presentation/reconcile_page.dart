@@ -20,7 +20,6 @@ import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// Pagos por confirmar: de a uno, si este depósito es el pago de esa factura.
@@ -98,7 +97,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
         title: 'Pagos por confirmar',
         header: suggestions.hasValue || suggestions.hasError
             ? const SizedBox.shrink()
-            : const FigureSkeleton(),
+            : const SkySkeleton(),
         children: [
           AsyncView(
             value: suggestions,

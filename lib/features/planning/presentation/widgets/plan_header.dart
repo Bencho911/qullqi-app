@@ -4,7 +4,6 @@ import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/widgets.dart';
 
 /// La cifra de una sección, con el aire que la separa del contenido.
 class PlanHeader extends StatelessWidget {
@@ -16,47 +15,6 @@ class PlanHeader extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpace.lg),
     child: child,
-  );
-}
-
-/// La cabecera mientras carga: mismas medidas, sin cifras.
-class PlanHeaderSkeleton extends StatelessWidget {
-  const PlanHeaderSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) => const PlanHeader(
-    child: Padding(
-      padding: AppSpace.side,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(height: AppSpace.xs),
-          Skeleton(width: 212, height: 18, onSky: true),
-          SizedBox(height: AppSpace.sm),
-          Skeleton(width: 248, height: 44, onSky: true),
-          SizedBox(height: AppSpace.sm),
-          Skeleton(width: 284, onSky: true),
-        ],
-      ),
-    ),
-  );
-}
-
-/// Las filas mientras cargan.
-class PlanRowsSkeleton extends StatelessWidget {
-  const PlanRowsSkeleton(this.what, {super.key});
-
-  /// "tus pagos".
-  final String what;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Cargando $what',
-    liveRegion: true,
-    child: const Padding(
-      padding: EdgeInsets.only(top: AppSpace.lg),
-      child: SkeletonRows(count: 5),
-    ),
   );
 }
 

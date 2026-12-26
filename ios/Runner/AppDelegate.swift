@@ -16,5 +16,26 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Abre los ajustes de Inti en el teléfono (ver phone_settings.dart).
+    let phone = FlutterMethodChannel(
+      name: "co.inti.app/telefono",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    phone.setMethodCallHandler { call, result in
+      guard call.method == "ajustes" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      var address = UIApplication.openSettingsURLString
+      if #available(iOS 16.0, *), call.arguments as? String == "avisos" {
+        address = UIApplication.openNotificationSettingsURLString
+      }
+      guard let url = URL(string: address) else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url) { opened in result(opened) }
+    }
   }
 }

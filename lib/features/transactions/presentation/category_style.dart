@@ -8,11 +8,12 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// Tono de cada categoría. Son seis colores para once categorías: el ícono
 /// dice cuál es, el color ayuda a encontrarla en una lista larga.
 Hue categoryHue(String id) => switch (id) {
-  'mercado' || 'honorarios' => Hue.green,
+  // El verde es solo para la plata que entra.
+  'honorarios' => Hue.green,
   'transporte' || 'entre-personas' => Hue.blue,
   'salidas' => Hue.orange,
   'salud' => Hue.red,
-  'hogar' => Hue.ochre,
+  'mercado' || 'hogar' => Hue.ochre,
   'software' || 'suscripciones' => Hue.violet,
   _ => Hue.neutral,
 };

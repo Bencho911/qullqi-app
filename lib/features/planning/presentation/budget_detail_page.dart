@@ -115,8 +115,8 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
       ),
       _ => const AppPage.sky(
         title: 'Presupuesto',
-        header: PlanHeaderSkeleton(),
-        children: [PlanRowsSkeleton('este presupuesto')],
+        header: SkySkeleton(),
+        children: [LoadingRows(what: 'este presupuesto', count: 5)],
       ),
     };
   }

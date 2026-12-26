@@ -144,7 +144,7 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
           const SizedBox(height: AppSpace.lg),
           const FieldLabel('¿Para cuándo?'),
           ChoiceChips<int?>(
-            label: 'Plazo',
+            label: '¿Para cuándo?',
             options: [for (final (m, label) in _terms) Choice(m, label)],
             selected: _months,
             onSelected: (m) => setState(() => _months = m),

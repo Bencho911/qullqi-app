@@ -60,7 +60,7 @@ class HomePage extends ConsumerWidget {
           onExplain: () => _explain(context, value.summary, saved: saved),
         ),
         AsyncData() || AsyncError() => const SizedBox.shrink(),
-        _ => const _HeaderSkeleton(),
+        _ => const SkySkeleton(info: true, chart: 74, ground: 84),
       },
       children: switch (data) {
         AsyncData(:final value) when !value.hasAnyAccount => [
@@ -313,40 +313,6 @@ class _Split extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// La cabecera mientras carga: mismas medidas, sin cifras.
-class _HeaderSkeleton extends StatelessWidget {
-  const _HeaderSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: AppSpace.side,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(height: 14),
-              Skeleton(width: 168, height: 20, onSky: true),
-              SizedBox(height: AppSpace.md),
-              Skeleton(width: 264, height: 44, onSky: true),
-              SizedBox(height: AppSpace.md),
-              Skeleton(width: 300, onSky: true),
-              SizedBox(height: 74),
-            ],
-          ),
-        ),
-        ColoredBox(
-          color: c.skySoft,
-          child: const SizedBox(width: double.infinity, height: 84),
-        ),
-      ],
     );
   }
 }

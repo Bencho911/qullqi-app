@@ -18,7 +18,6 @@ import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/put_aside_page.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Una meta entre varias personas: cuánto llevan, cuánto ha puesto cada quien
 /// y cuánto le falta a cada quien.
@@ -99,8 +98,8 @@ class _SharedGoalDetailPageState extends ConsumerState<SharedGoalDetailPage>
       ),
       _ => const AppPage.sky(
         title: 'Meta compartida',
-        header: SkyFigureSkeleton(),
-        children: [LoadingRows('esta meta', count: 3)],
+        header: SkySkeleton(),
+        children: [LoadingRows(what: 'esta meta', count: 3)],
       ),
     };
   }

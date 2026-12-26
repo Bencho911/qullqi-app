@@ -14,7 +14,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
@@ -53,7 +52,7 @@ class IvaPage extends ConsumerWidget {
           ? _IvaHeader(iva, now: now)
           : open.hasError
           ? const SizedBox.shrink()
-          : const FigureSkeleton(),
+          : const SkySkeleton(),
       footer: !payable
           ? null
           : ActionBar(

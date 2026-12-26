@@ -58,7 +58,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final news = [...?list?.where((n) => !n.actionable)];
     final actions = [
       CircleButton(
-        icon: AppIcons.filter,
+        icon: AppIcons.settings,
         tooltip: 'Elegir qué avisos recibir',
         onTap: () => unawaited(context.push(Routes.notificationSettings)),
       ),

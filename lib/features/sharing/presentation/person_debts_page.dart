@@ -16,7 +16,6 @@ import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/net_figure.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
 /// Deudas entre personas: quién te debe, a quién le debes y cuánto.
@@ -121,7 +120,7 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
             value: debts,
             what: 'tus deudas',
             onRetry: () => ref.invalidate(personDebtsProvider),
-            loading: const LoadingRows('tus deudas'),
+            loading: const LoadingRows(what: 'tus deudas'),
             builder: (_) => StateView(
               title: 'Que no se te olvide nadie',
               message:

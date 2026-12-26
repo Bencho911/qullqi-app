@@ -8,7 +8,6 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/account_view.dart';
 import 'package:inti/features/accounts/presentation/card_view.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 
 /// Detalle de una cuenta o de una tarjeta.
 class AccountDetailPage extends ConsumerStatefulWidget {
@@ -43,7 +42,7 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage> {
     return AppPage.sky(
       title: 'Cuenta',
       header: accounts.isLoading && !accounts.hasValue
-          ? const SkySkeleton(identity: true)
+          ? const SkySkeleton(identity: true, caption: false)
           : const SizedBox.shrink(),
       children: [
         AsyncView(

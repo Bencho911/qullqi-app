@@ -28,6 +28,7 @@ abstract final class AppIcons {
   static const IconData search = LucideIcons.search;
   static const IconData filter = LucideIcons.slidersHorizontal;
   static const IconData more = LucideIcons.ellipsis;
+  static const IconData settings = LucideIcons.settings;
   static const IconData bell = LucideIcons.bell;
 
   // Acciones.
@@ -108,13 +109,14 @@ abstract final class AppIcons {
   static const IconData quote = LucideIcons.fileCheck;
   static const IconData invoiceTemplate = LucideIcons.calendarSync;
   static const IconData paymentLink = LucideIcons.link;
-  static const IconData reconcile = LucideIcons.gitMerge;
-  static const IconData bill = LucideIcons.fileInput;
+  static const IconData reconcile = LucideIcons.banknoteCheck;
+  static const IconData bill = LucideIcons.truck;
   static const IconData accountant = LucideIcons.briefcaseBusiness;
   static const IconData vat = LucideIcons.badgePercent;
 
   // Seguridad, perfil y datos.
-  static const IconData biometrics = LucideIcons.fingerprintPattern;
+  static const IconData fingerprint = LucideIcons.fingerprintPattern;
+  static const IconData face = LucideIcons.scanFace;
   static const IconData pin = LucideIcons.keyRound;
   static const IconData lock = LucideIcons.lockKeyhole;
   static const IconData shield = LucideIcons.shieldCheck;
@@ -139,7 +141,7 @@ abstract final class AppIcons {
   static const IconData health = LucideIcons.heartPulse;
   static const IconData household = LucideIcons.lamp;
   static const IconData software = LucideIcons.laptop;
-  static const IconData fees = LucideIcons.banknote;
+  static const IconData fees = LucideIcons.banknoteArrowUp;
   static const IconData betweenPeople = LucideIcons.usersRound;
   static const IconData subscriptions = LucideIcons.repeat;
   static const IconData other = LucideIcons.shapes;

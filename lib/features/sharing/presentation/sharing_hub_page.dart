@@ -19,7 +19,6 @@ import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/net_figure.dart';
 import 'package:inti/features/sharing/presentation/widgets/people_terrain.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Con otras personas: cuánto te deben, cuánto debes y con quién falta quedar
 /// a mano.
@@ -64,8 +63,8 @@ class SharingHubPage extends ConsumerWidget {
       ),
       _ => const AppPage.sky(
         title: _title,
-        header: SkyFigureSkeleton(ground: true),
-        children: [LoadingRows('lo que compartes')],
+        header: SkySkeleton(chart: AppSpace.section, ground: 84),
+        children: [LoadingRows(what: 'lo que compartes')],
       ),
     };
   }

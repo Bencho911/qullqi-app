@@ -47,7 +47,7 @@ class TransactionsPage extends ConsumerWidget {
           onFilter: filters.set,
         ),
         AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-        _ => const PeriodHeaderSkeleton(),
+        _ => const SkySkeleton(info: true, chart: 92),
       },
       slivers: switch (view) {
         AsyncValue(:final value?) when value.isEmpty => [

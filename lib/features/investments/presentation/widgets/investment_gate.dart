@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 
@@ -28,7 +27,7 @@ class InvestmentGate extends ConsumerWidget {
     modal: modal,
     header: investments.hasValue || investments.hasError
         ? const SizedBox.shrink()
-        : const SkySkeleton(identity: true, parts: true),
+        : const SkySkeleton(identity: true, caption: false, parts: true),
     children: [
       AsyncView(
         value: investments,

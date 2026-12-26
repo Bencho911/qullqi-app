@@ -11,7 +11,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/networth/data/net_worth_provider.dart';
 import 'package:inti/features/networth/domain/net_worth.dart';
 
@@ -38,7 +37,7 @@ class AccountsHeader extends ConsumerWidget {
         worth: value,
       ),
       AsyncError() => const SizedBox.shrink(),
-      _ => const SkySkeleton(caption: true, parts: true),
+      _ => const SkySkeleton(parts: true),
     };
   }
 }

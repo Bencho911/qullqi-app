@@ -95,7 +95,10 @@ class _MoneyTextState extends State<MoneyText>
 /// El monto usa todo el ancho que tenga: si no cabe (cifras de cientos de
 /// millones o texto muy grande) se ajusta, porque una cifra partida en dos
 /// líneas se lee mal.
-class Figure extends StatelessWidget {
+///
+/// Si cambia con la pantalla abierta (otro mes, otra vista), el lector la dice
+/// sin que haya que ir a buscarla.
+class Figure extends StatefulWidget {
   const Figure({
     required this.label,
     required this.value,
@@ -106,6 +109,7 @@ class Figure extends StatelessWidget {
     this.infoLabel = 'Cómo lo calculamos',
     this.trailing,
     this.signed = false,
+    this.short = false,
     this.animate = true,
     this.style = AppTypography.display,
     this.padding = AppSpace.side,
@@ -126,20 +130,63 @@ class Figure extends StatelessWidget {
   /// siguiente). Van en la línea del nombre, pegados al margen derecho.
   final Widget? trailing;
   final bool signed;
+
+  /// Falta plata o se pasó de un tope: nombre y cifra en rojo, con un ícono.
+  /// Sin signo menos: el nombre ya lo dice ("Te faltan $120.000").
+  final bool short;
   final bool animate;
   final TextStyle style;
   final EdgeInsets padding;
 
   @override
+  State<Figure> createState() => _FigureState();
+}
+
+class _FigureState extends State<Figure> {
+  /// Cambió con la pantalla abierta.
+  bool _changed = false;
+
+  String get _spoken {
+    final w = widget;
+    return '${Cop.spokenIn(w.label) ?? w.label}: ${Cop.spoken(w.value)}';
+  }
+
+  void _remember() {
+    final store = context.getInheritedWidgetOfExactType<FigureMemory>()?.store;
+    if (store?.changes(_spoken) ?? false) _changed = true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _remember();
+  }
+
+  @override
+  void didUpdateWidget(Figure old) {
+    super.didUpdateWidget(old);
+    _remember();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final w = widget;
+    final Figure(:label, :value, :caption, :trailing, :onInfo) = w;
+    final ink = w.short ? c.danger : c.ink;
     final name = Row(
       children: [
+        if (w.short) ...[
+          ExcludeSemantics(
+            child: Icon(AppIcons.warning, size: AppSize.iconSm, color: ink),
+          ),
+          const SizedBox(width: AppSpace.xs),
+        ],
         Flexible(
           child: Text(
             label,
             semanticsLabel: Cop.spokenIn(label),
-            style: AppTypography.strong.copyWith(color: c.ink),
+            style: AppTypography.strong.copyWith(color: ink),
           ),
         ),
         if (onInfo != null)
@@ -147,13 +194,13 @@ class Figure extends StatelessWidget {
             icon: AppIcons.info,
             iconSize: AppSize.iconSm + 2,
             foreground: c.onSkyMuted,
-            tooltip: infoLabel,
+            tooltip: w.infoLabel,
             onTap: onInfo,
           ),
       ],
     );
     return Padding(
-      padding: padding,
+      padding: w.padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -174,25 +221,30 @@ class Figure extends StatelessWidget {
                     ],
                   ),
           ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: MoneyText(
-              value,
-              signed: signed,
-              animate: animate,
-              style: style,
-              color: c.ink,
+          Semantics(
+            liveRegion: _changed ? true : null,
+            label: _changed ? _spoken : null,
+            excludeSemantics: _changed,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: MoneyText(
+                value,
+                signed: w.signed,
+                animate: w.animate,
+                style: w.style,
+                color: ink,
+              ),
             ),
           ),
           if (caption != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.xxs),
               child: Text(
-                caption!,
-                semanticsLabel: Cop.spokenIn(caption!),
+                caption,
+                semanticsLabel: Cop.spokenIn(caption),
                 style: AppTypography.body.copyWith(
-                  color: captionColor ?? c.onSkyMuted,
+                  color: w.captionColor ?? c.onSkyMuted,
                 ),
               ),
             ),
@@ -200,4 +252,28 @@ class Figure extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Recuerda la última cifra del encabezado de una página, aunque el encabezado
+/// se arme de nuevo (al cambiar de vista es otro).
+class FigureStore {
+  String? _last;
+
+  /// Anota [spoken] y dice si es distinta de la anterior. La primera no cuenta:
+  /// al abrir, el lector ya dice el nombre de la pantalla.
+  bool changes(String spoken) {
+    final before = _last;
+    _last = spoken;
+    return before != null && before != spoken;
+  }
+}
+
+/// Le pasa a [Figure] la memoria de su página.
+class FigureMemory extends InheritedWidget {
+  const FigureMemory({required this.store, required super.child, super.key});
+
+  final FigureStore store;
+
+  @override
+  bool updateShouldNotify(FigureMemory old) => false;
 }

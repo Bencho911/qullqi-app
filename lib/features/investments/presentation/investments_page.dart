@@ -14,7 +14,6 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/refresh_investments.dart';
@@ -43,7 +42,7 @@ class InvestmentsPage extends ConsumerWidget {
         actions: const [ScopeAction()],
         header: investments.hasValue || investments.hasError
             ? const SizedBox.shrink()
-            : const SkySkeleton(parts: true),
+            : const SkySkeleton(caption: false, parts: true),
         children: [
           AsyncView(
             value: investments,

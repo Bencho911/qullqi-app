@@ -10,6 +10,7 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_overview.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
@@ -20,7 +21,6 @@ import 'package:inti/features/sharing/presentation/widgets/group_header.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_log.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_sheets.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Un grupo: cómo vas tú, quién le debe a quién y en qué se ha ido la plata.
 class GroupDetailPage extends ConsumerStatefulWidget {
@@ -250,8 +250,8 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       ),
       _ => const AppPage.sky(
         title: 'Grupo',
-        header: SkyFigureSkeleton(ground: true),
-        children: [LoadingRows('este grupo')],
+        header: SkySkeleton(chart: AppSpace.section, ground: 84),
+        children: [LoadingRows(what: 'este grupo')],
       ),
     };
   }

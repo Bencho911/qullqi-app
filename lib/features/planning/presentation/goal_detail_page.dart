@@ -18,7 +18,6 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_landscape.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
-import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 
 /// Una meta: cuánto llevas, cuánto falta y qué pasa si sigues igual.
 class GoalDetailPage extends ConsumerStatefulWidget {
@@ -88,8 +87,8 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
       ),
       _ => const AppPage.sky(
         title: 'Meta',
-        header: PlanHeaderSkeleton(),
-        children: [PlanRowsSkeleton('esta meta')],
+        header: SkySkeleton(),
+        children: [LoadingRows(what: 'esta meta', count: 5)],
       ),
     };
   }

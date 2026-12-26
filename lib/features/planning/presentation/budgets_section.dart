@@ -32,7 +32,7 @@ class BudgetsHeader extends ConsumerWidget {
     return switch (ref.watch(budgetsViewProvider)) {
       AsyncValue(:final value?) when value.items.isNotEmpty => _Left(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const PlanHeaderSkeleton(),
+      _ => const SkySkeleton(),
     };
   }
 }
@@ -94,7 +94,7 @@ class BudgetsSliver extends ConsumerWidget {
           what: 'tus presupuestos',
           onRetry: () => retryAll(ref, budgetSources),
         ),
-        _ => const PlanRowsSkeleton('tus presupuestos'),
+        _ => const LoadingRows(what: 'tus presupuestos', count: 5),
       },
     );
   }

@@ -181,7 +181,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
           const SizedBox(height: AppSpace.lg),
           const FieldLabel('Van a'),
           ChoiceChips<String>(
-            label: 'Categoría',
+            label: 'Van a',
             options: [
               for (final c in Categories.pickable)
                 Choice(c.id, c.name, icon: c.icon),

@@ -21,6 +21,7 @@ export 'pin_entry.dart';
 export 'pressable.dart';
 export 'rows.dart';
 export 'sheets.dart';
+export 'sky_skeleton.dart';
 export 'states.dart';
 export 'step_switcher.dart';
 export 'tap_target.dart';

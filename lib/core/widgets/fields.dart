@@ -604,18 +604,31 @@ class PickField extends StatelessWidget {
 }
 
 /// Título de un bloque dentro de un formulario ("¿De quién es?").
+///
+/// El grupo de opciones de abajo lleva la misma pregunta en su `label`, así que
+/// el lector la oye ahí, una sola vez. Con [spoken] la dice también aquí: para
+/// lo que no es un grupo.
 class FieldLabel extends StatelessWidget {
-  const FieldLabel(this.text, {super.key, this.padding = AppSpace.side});
+  const FieldLabel(
+    this.text, {
+    super.key,
+    this.padding = AppSpace.side,
+    this.spoken = false,
+  });
 
   final String text;
   final EdgeInsets padding;
+  final bool spoken;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: padding.copyWith(bottom: AppSpace.xxs),
-    child: Text(
-      text,
-      style: AppTypography.label.copyWith(color: context.colors.inkMuted),
+  Widget build(BuildContext context) => ExcludeSemantics(
+    excluding: !spoken,
+    child: Padding(
+      padding: padding.copyWith(bottom: AppSpace.xxs),
+      child: Text(
+        text,
+        style: AppTypography.label.copyWith(color: context.colors.inkMuted),
+      ),
     ),
   );
 }

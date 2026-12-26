@@ -138,7 +138,7 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
           const FieldLabel('¿Qué día del mes la registras?'),
           const SizedBox(height: AppSpace.xxs),
           ChoiceChips<int>(
-            label: 'Día del mes',
+            label: '¿Qué día del mes la registras?',
             options: [for (final d in _days) Choice(d, 'El $d')],
             selected: _day,
             onSelected: (d) => setState(() => _day = d),
@@ -147,7 +147,7 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
           const FieldLabel('¿Cuántos días tiene para pagarte?'),
           const SizedBox(height: AppSpace.xxs),
           ChoiceChips<int>(
-            label: 'Plazo para pagarte',
+            label: '¿Cuántos días tiene para pagarte?',
             options: [for (final d in _terms) Choice(d, '$d días')],
             selected: _term,
             onSelected: (d) => setState(() => _term = d),

@@ -120,7 +120,7 @@ class _Group extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(header: true, child: FieldLabel(title)),
+        Semantics(header: true, child: FieldLabel(title, spoken: true)),
         child,
       ],
     ),

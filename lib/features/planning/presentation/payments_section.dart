@@ -38,7 +38,7 @@ class PaymentsHeader extends ConsumerWidget {
     return switch (ref.watch(homeDataProvider)) {
       AsyncValue(:final value?) when value.hasAnyAccount => _Due(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const PlanHeaderSkeleton(),
+      _ => const SkySkeleton(),
     };
   }
 }
@@ -96,7 +96,9 @@ class PaymentsSliver extends ConsumerWidget {
           onRetry: () => retryAll(ref, homeSources),
         ),
       ),
-      _ => const SliverToBoxAdapter(child: PlanRowsSkeleton('tus pagos')),
+      _ => const SliverToBoxAdapter(
+        child: LoadingRows(what: 'tus pagos', count: 5),
+      ),
     };
   }
 }

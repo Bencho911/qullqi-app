@@ -181,7 +181,7 @@ class _BiometricsTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => SwitchTile(
-    leading: const LeadingIcon(AppIcons.biometrics),
+    leading: LeadingIcon(biometricsIcon(context)),
     title: 'Entrar con ${biometricsName(context)}',
     subtitle: 'También sirve para confirmar cuando mueves plata.',
     value: ref.watch(biometricsEnabledProvider),

@@ -19,7 +19,6 @@ import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_row.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_header.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_sections.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 

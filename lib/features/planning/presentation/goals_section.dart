@@ -49,7 +49,7 @@ class GoalsHeader extends ConsumerWidget {
         ),
       ),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const PlanHeaderSkeleton(),
+      _ => const SkySkeleton(),
     };
   }
 }
@@ -134,7 +134,9 @@ class GoalsSliver extends ConsumerWidget {
           onRetry: () => ref.invalidate(goalsProvider),
         ),
       ),
-      _ => const SliverToBoxAdapter(child: PlanRowsSkeleton('tus metas')),
+      _ => const SliverToBoxAdapter(
+        child: LoadingRows(what: 'tus metas', count: 5),
+      ),
     };
   }
 }

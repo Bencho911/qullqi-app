@@ -95,7 +95,7 @@ class _NewGroupPageState extends ConsumerState<NewGroupPage>
           const SizedBox(height: AppSpace.lg),
           const FieldLabel('¿Qué es?'),
           ChoiceChips<GroupKind>(
-            label: 'Qué es',
+            label: '¿Qué es?',
             options: [
               for (final k in GroupKind.values)
                 Choice(k, k.label, icon: k.icon),

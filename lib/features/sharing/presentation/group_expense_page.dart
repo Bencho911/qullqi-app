@@ -12,7 +12,6 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/ask_sheet.dart';
 import 'package:inti/features/sharing/presentation/widgets/share_rows.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// En qué se suele ir la plata de un grupo, para no escribirlo.
 const _ideas = <GroupKind, List<String>>{
@@ -155,14 +154,14 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
           const SizedBox(height: AppSpace.xs),
           const FieldLabel('¿Quién pagó?'),
           ChoiceChips<String>(
-            label: 'Quién pagó',
+            label: '¿Quién pagó?',
             scroll: true,
             options: [for (final m in g.members) Choice(m.id, m.label)],
             selected: _paidBy,
             onSelected: (id) => setState(() => _paidBy = id),
           ),
           const SizedBox(height: AppSpace.sm),
-          const FieldLabel('¿Entre quiénes se reparte?'),
+          const FieldLabel('¿Entre quiénes se reparte?', spoken: true),
           for (final m in g.members)
             ShareRow(
               person: m,
@@ -215,7 +214,7 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
           what: 'este grupo',
           onRetry: () => ref.invalidate(groupsProvider),
         ),
-        _ => const LoadingRows('este grupo', count: 3),
+        _ => const LoadingRows(what: 'este grupo', count: 3),
       },
     ],
   );

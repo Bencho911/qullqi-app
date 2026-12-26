@@ -18,7 +18,6 @@ import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/presentation/widgets/ask_account.dart';
 import 'package:inti/features/business/presentation/widgets/due_landscape.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/home/presentation/widgets/payment_row.dart'
@@ -115,7 +114,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       title: 'Pagos a proveedores',
       header: switch (bills) {
         AsyncValue(:final value?) when value.isNotEmpty => _Owing(value, now),
-        AsyncValue(hasValue: false, hasError: false) => const FigureSkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty

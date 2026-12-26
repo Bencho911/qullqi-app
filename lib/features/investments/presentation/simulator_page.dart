@@ -10,7 +10,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/rates.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/widgets/growth_header.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
@@ -91,7 +90,7 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
     if (goals != null && !goals.hasValue && !goals.hasError) {
       return const AppPage.sky(
         title: 'Simular una inversión',
-        header: SkySkeleton(caption: true, ground: true),
+        header: SkySkeleton(chart: AppSpace.xxl, ground: 160),
         children: [LoadingRows(what: 'tu meta')],
       );
     }

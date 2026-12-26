@@ -229,25 +229,3 @@ class PeriodGround extends StatelessWidget {
     );
   }
 }
-
-/// La cabecera mientras carga: mismas medidas, sin cifras.
-class PeriodHeaderSkeleton extends StatelessWidget {
-  const PeriodHeaderSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: AppSpace.side,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(height: 14),
-        Skeleton(width: 168, height: 20, onSky: true),
-        SizedBox(height: AppSpace.md),
-        Skeleton(width: 232, height: 44, onSky: true),
-        SizedBox(height: AppSpace.sm),
-        Skeleton(width: 212, onSky: true),
-        SizedBox(height: 92),
-      ],
-    ),
-  );
-}

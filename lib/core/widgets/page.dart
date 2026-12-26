@@ -11,8 +11,10 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/money_text.dart';
 import 'package:inti/core/widgets/offline_note.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
+import 'package:inti/core/widgets/step_switcher.dart';
 
 /// Margen que deja el contenido centrado en tabletas y en horizontal, sin que
 /// lo tapen la cámara o la isla. [width] es el ancho disponible.
@@ -136,6 +138,9 @@ class _AppPageState extends ConsumerState<AppPage> {
 
   /// Debajo del pie sigue habiendo contenido: lo separa una línea.
   bool _more = false;
+
+  /// La última cifra del encabezado, para decir en voz alta cuando cambia.
+  final FigureStore _figure = FigureStore();
 
   /// Cuánto mide el pie, para saber si con el teclado abierto cabe.
   double _footerHeight = AppSize.button + AppSpace.lg;
@@ -265,6 +270,7 @@ class _AppPageState extends ConsumerState<AppPage> {
               : Semantics(
                   namesRoute: barNames ? true : null,
                   header: barNames ? true : null,
+                  liveRegion: barNames && StepScope.of(context) ? true : null,
                   label: barNames ? spokenTitle : null,
                   excludeSemantics: true,
                   child: AnimatedOpacity(
@@ -285,7 +291,7 @@ class _AppPageState extends ConsumerState<AppPage> {
             child: Padding(
               padding: gutter,
               child: w.sky
-                  ? w.header
+                  ? FigureMemory(store: _figure, child: w.header!)
                   : w.showTitle
                   ? _LargeTitle(title: w.title, subtitle: w.subtitle)
                   : const SizedBox.shrink(),
@@ -462,6 +468,7 @@ class _LargeTitle extends StatelessWidget {
           Semantics(
             header: true,
             namesRoute: true,
+            liveRegion: StepScope.of(context) ? true : null,
             child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),

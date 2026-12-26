@@ -10,7 +10,6 @@ import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
-import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/access_draft.dart';
@@ -223,7 +222,7 @@ class _LockPageState extends ConsumerState<LockPage> {
                     label: _waiting
                         ? 'Confirmando…'
                         : 'Usar ${biometricsName(context)}',
-                    icon: AppIcons.biometrics,
+                    icon: biometricsIcon(context),
                     onPressed: _waiting ? null : _useBiometrics,
                   ),
                 if (failed)

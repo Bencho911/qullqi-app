@@ -11,7 +11,6 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/shared_goal_celebration.dart';
-import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Separar plata para una meta compartida, tuya o de otra persona. No mueve
 /// nada: solo lo anota.
@@ -121,7 +120,7 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
           const SizedBox(height: AppSpace.sm),
           const FieldLabel('¿De quién es esta plata?'),
           ChoiceChips<String>(
-            label: 'De quién es esta plata',
+            label: '¿De quién es esta plata?',
             scroll: true,
             options: [for (final m in g.members) Choice(m.id, m.label)],
             selected: who.id,
@@ -169,7 +168,7 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
           what: 'esta meta',
           onRetry: () => ref.invalidate(sharedGoalsProvider),
         ),
-        _ => const LoadingRows('esta meta', count: 2),
+        _ => const LoadingRows(what: 'esta meta', count: 2),
       },
     ],
   );

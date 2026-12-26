@@ -16,7 +16,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/rates.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 import 'package:inti/features/debts/domain/card_debts.dart';
 import 'package:inti/features/debts/domain/debt_plan.dart';
 import 'package:inti/features/debts/presentation/widgets/debt_chart.dart';
@@ -59,7 +58,7 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
         actions: const [ScopeAction()],
         header: accounts.hasValue || accounts.hasError
             ? const SizedBox.shrink()
-            : const SkySkeleton(caption: true, ground: true),
+            : const SkySkeleton(chart: AppSpace.xxl, ground: 160),
         children: [
           AsyncView(
             value: accounts,

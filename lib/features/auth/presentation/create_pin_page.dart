@@ -11,7 +11,6 @@ import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
-import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -115,7 +114,7 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
             const SizedBox(height: AppSpace.lg),
             AppButton(
               label: 'Usar $sensor',
-              icon: AppIcons.biometrics,
+              icon: biometricsIcon(context),
               onPressed: () => Navigator.of(sheet).pop(true),
             ),
             const SizedBox(height: AppSpace.xs),

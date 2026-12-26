@@ -17,7 +17,6 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/due_landscape.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
@@ -67,7 +66,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
       title: 'Facturas',
       header: switch (invoices) {
         AsyncValue(:final value?) when value.isNotEmpty => _Owed(value, now),
-        AsyncValue(hasValue: false, hasError: false) => const FigureSkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty

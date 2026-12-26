@@ -14,7 +14,6 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/sales/data/billing.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
@@ -35,7 +34,7 @@ class QuoteDetailPage extends ConsumerWidget {
       title: 'Cotización',
       header: quotes.hasValue || quotes.hasError
           ? const SizedBox.shrink()
-          : const FigureSkeleton(),
+          : const SkySkeleton(),
       children: [
         AsyncView(
           value: quotes,

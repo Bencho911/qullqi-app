@@ -16,7 +16,6 @@ import 'package:inti/features/accounts/presentation/manual_account_page.dart';
 import 'package:inti/features/accounts/presentation/widgets/connect_account_steps.dart';
 import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/accounts/presentation/widgets/institution_list.dart';
-import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
 
 enum _Step {
   /// Buscar y elegir el banco.

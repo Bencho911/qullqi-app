@@ -11,6 +11,7 @@ import 'package:inti/core/widgets/landscape.dart';
 import 'package:inti/core/widgets/number_pad.dart';
 import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
+import 'package:inti/core/widgets/step_switcher.dart';
 
 /// Pantalla de monto: la cifra arriba sobre el cielo, los datos en el medio y
 /// el teclado y el botón fijos abajo.
@@ -129,6 +130,7 @@ class _KeypadPageState extends State<KeypadPage> {
       title: Semantics(
         namesRoute: true,
         header: true,
+        liveRegion: StepScope.of(context) ? true : null,
         label: w.title,
         explicitChildNodes: true,
         child: hiddenAmount != null

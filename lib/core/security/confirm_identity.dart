@@ -52,6 +52,12 @@ String biometricsName(BuildContext context) {
   return view.viewPadding.bottom > 0 ? 'Face ID' : 'Touch ID';
 }
 
+/// El ícono de ese mismo sensor: un rostro si el teléfono pide el rostro.
+IconData biometricsIcon(BuildContext context) =>
+    biometricsName(context).startsWith('Face ID')
+    ? AppIcons.face
+    : AppIcons.fingerprint;
+
 enum _Outcome { confirmed, exhausted }
 
 class _ConfirmBody extends ConsumerStatefulWidget {
@@ -145,7 +151,7 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
                     if (_biometricError != null) PinError(_biometricError),
                     AppButton.text(
                       label: _waiting ? 'Confirmando…' : 'Usar $sensor',
-                      icon: AppIcons.biometrics,
+                      icon: biometricsIcon(context),
                       onPressed: _waiting ? null : _biometrics,
                     ),
                   ],

@@ -21,6 +21,7 @@ class AsyncView<T> extends StatelessWidget {
     required this.builder,
     super.key,
     this.loading,
+    this.section = false,
   });
 
   final AsyncValue<T> value;
@@ -33,9 +34,18 @@ class AsyncView<T> extends StatelessWidget {
   /// Carga con la forma del contenido. Por defecto, filas.
   final Widget? loading;
 
+  /// Es una parte de la pantalla: si falla, lo dice un aviso en su sitio y no
+  /// un paisaje, que parece el comienzo de otra pantalla.
+  final bool section;
+
   @override
   Widget build(BuildContext context) => switch (value.settled) {
     AsyncValue(:final value?) => builder(value),
+    final AsyncError<T> e when section => SectionError(
+      what: what,
+      retrying: e.isLoading,
+      onRetry: onRetry,
+    ),
     final AsyncError<T> e => LoadError(
       what: what,
       retrying: e.isLoading,
@@ -105,6 +115,30 @@ class _LoadErrorState extends State<LoadError> {
         widget.onRetry();
       },
     ),
+  );
+}
+
+/// Lo mismo para una parte de la pantalla: un aviso en el lugar de lo que
+/// falta.
+class SectionError extends StatelessWidget {
+  const SectionError({
+    required this.what,
+    required this.onRetry,
+    super.key,
+    this.retrying = false,
+  });
+
+  final String what;
+  final VoidCallback onRetry;
+  final bool retrying;
+
+  @override
+  Widget build(BuildContext context) => InlineNotice(
+    icon: AppIcons.offline,
+    title: 'No pudimos cargar $what',
+    actionLabel: 'Reintentar',
+    busyLabel: retrying ? 'Cargando…' : null,
+    onAction: onRetry,
   );
 }
 

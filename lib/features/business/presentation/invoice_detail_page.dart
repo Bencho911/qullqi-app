@@ -21,7 +21,6 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/ask_account.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
@@ -44,7 +43,7 @@ class InvoiceDetailPage extends ConsumerWidget {
       title: 'Factura',
       header: invoices.hasValue || invoices.hasError
           ? const SizedBox.shrink()
-          : const FigureSkeleton(),
+          : const SkySkeleton(),
       children: [
         AsyncView(
           value: invoices,

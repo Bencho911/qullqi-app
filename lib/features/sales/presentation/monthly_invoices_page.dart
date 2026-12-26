@@ -13,7 +13,6 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/sales/data/billing.dart';
@@ -134,7 +133,7 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
       title: 'Facturas mensuales',
       header: switch (templates) {
         AsyncValue(:final value?) when value.isNotEmpty => _Monthly(value, now),
-        AsyncValue(hasValue: false, hasError: false) => const FigureSkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty

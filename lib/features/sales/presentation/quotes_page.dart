@@ -12,7 +12,6 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/due_landscape.dart';
-import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
@@ -58,7 +57,7 @@ class QuotesPage extends ConsumerWidget {
           waiting,
           now,
         ),
-        AsyncValue(hasValue: false, hasError: false) => const FigureSkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty

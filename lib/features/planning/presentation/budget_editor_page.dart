@@ -214,7 +214,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
               )
             else
               ChoiceChips<String>(
-                label: 'Categoría',
+                label: '¿En qué categoría?',
                 options: choices,
                 selected: _categoryId,
                 onSelected: (id) => setState(() => _categoryId = id),

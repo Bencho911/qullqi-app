@@ -315,6 +315,27 @@ class _SkeletonRowsState extends State<SkeletonRows>
   );
 }
 
+/// Filas de carga bajo una cabecera, que dicen qué se está cargando.
+class LoadingRows extends StatelessWidget {
+  const LoadingRows({super.key, this.what, this.count = 4, this.onRetry});
+
+  /// "tus cuentas". Dentro de un `AsyncView` no hace falta: él ya lo dice.
+  final String? what;
+  final int count;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = Padding(
+      padding: const EdgeInsets.only(top: AppSpace.lg),
+      child: SkeletonRows(count: count, onRetry: onRetry),
+    );
+    return what == null
+        ? rows
+        : Semantics(label: 'Cargando $what', liveRegion: true, child: rows);
+  }
+}
+
 /// Espera de una operación con el banco ("Conectando…"): qué pasa y cuánto
 /// puede tardar. Si tarda de más, lo dice y ofrece [onGiveUp]: nadie se queda
 /// encerrado en una espera.
