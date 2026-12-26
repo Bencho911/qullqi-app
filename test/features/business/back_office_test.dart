@@ -132,7 +132,7 @@ void main() {
         DateTime(2026, 10, 22),
         note: 'Llegó tarde. ${paymentNote(f)}',
       );
-      expect(invoicesPaidBy(d), {f.number});
+      expect(invoicesPaidBy(d, [f]), [f]);
       expect(
         suggestMatches(invoices: [paid, g], transactions: [d], now: now),
         isEmpty,

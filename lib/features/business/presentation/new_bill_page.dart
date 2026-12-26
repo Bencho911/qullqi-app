@@ -6,6 +6,7 @@ import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
     show isName;
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
@@ -30,7 +31,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
   final _conceptFocus = FocusNode();
   final _amountFocus = FocusNode();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
-  late DateTime _due = _today.add(const Duration(days: _usualTerm));
+  late DateTime _due = daysAfter(_today, _usualTerm);
   int _amount = 0;
   String _categoryId = Categories.other.id;
   bool _tried = false;

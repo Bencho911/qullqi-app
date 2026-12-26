@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/memory_list.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 
 /// Siguiente número consecutivo con prefijo: "C-0004".
@@ -87,7 +88,7 @@ class MockQuotesRepository implements QuotesRepository {
       lines: lines,
       chargesIva: chargesIva,
       issued: today,
-      validUntil: today.add(Duration(days: validDays)),
+      validUntil: daysAfter(today, validDays),
       status: send ? QuoteStatus.sent : QuoteStatus.draft,
     );
     _store.prepend(quote);
@@ -367,7 +368,7 @@ class MockPaymentLinksRepository implements PaymentLinksRepository {
       concept: concept.trim(),
       amount: amount,
       createdAt: today,
-      expiresAt: today.add(Duration(days: validDays)),
+      expiresAt: daysAfter(today, validDays),
       status: PaymentLinkStatus.active,
       url: _url('q${(4096 + n * 37).toRadixString(36)}'),
       client: client,

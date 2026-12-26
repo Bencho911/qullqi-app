@@ -8,6 +8,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
     show isName;
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
@@ -64,15 +65,19 @@ class _LinkForm extends ConsumerStatefulWidget {
 
 class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
   late final Invoice? _invoice = widget.invoice;
-  late final String _firstConcept = _invoice == null
-      ? ''
-      : 'Factura ${_invoice.number}';
+
+  /// Lo va a leer el cliente: sin el número de Inti, que en su factura no está.
+  late final String _firstConcept = switch (_invoice) {
+    null => '',
+    Invoice(:final concept?, ownNumber: false) => concept,
+    final i => i.ownNumber ? 'Factura ${i.number}' : 'Factura',
+  };
   late final int _firstAmount = _invoice?.total ?? 0;
   late final _concept = TextEditingController(text: _firstConcept);
   final _amountFocus = FocusNode();
   late int _amount = _firstAmount;
   late final DateTime _today = dateOnly(ref.read(nowProvider));
-  late DateTime _until = _today.add(const Duration(days: _usualTerm));
+  late DateTime _until = daysAfter(_today, _usualTerm);
   bool _tried = false;
 
   @override

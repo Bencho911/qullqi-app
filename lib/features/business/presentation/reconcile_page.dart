@@ -218,6 +218,7 @@ class _Evidence extends ConsumerWidget {
     final account = (ref.watch(accountsProvider).value ?? const [])
         .where((a) => a.id == m.deposit.accountId)
         .firstOrNull;
+    final now = ref.watch(nowProvider);
     final gap = Cop.format(m.difference.abs());
     final late = daysBetween(m.invoice.due, m.deposit.date) > 0;
 
@@ -253,11 +254,11 @@ class _Evidence extends ConsumerWidget {
           RowTile(
             leading: const LeadingIcon(AppIcons.calendar),
             title:
-                'Entró el ${Dates.dayMonth(m.deposit.date)}'
+                'Entró el ${Dates.day(m.deposit.date, now)}'
                 '${account == null ? '' : ' a ${account.shortName}'}',
             subtitle:
                 'La factura ${late ? 'venció' : 'vence'} el '
-                '${Dates.dayMonth(m.invoice.due)}',
+                '${Dates.day(m.invoice.due, now)}',
           ),
           if (isLargeText(context))
             Padding(

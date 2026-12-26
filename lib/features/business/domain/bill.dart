@@ -4,6 +4,10 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 
+/// Id del gasto que se anota al decir "ya le pagué". Sale de la compra:
+/// repetirlo no lo duplica, y con él se llega de uno a la otra.
+String billPaymentId(String billId) => 'pago-proveedor-$billId';
+
 enum BillStatus { pending, overdue, paid }
 
 /// Pago pendiente: lo que el negocio le debe a un proveedor.

@@ -255,7 +255,7 @@ class _InvoiceRow extends StatelessWidget {
     final i = invoice;
     final paid = i.paidOn != null;
     final when = paid
-        ? 'Pagada el ${Dates.dayMonth(i.paidOn!)}'
+        ? 'Pagada el ${Dates.day(i.paidOn!, now)}'
         : Dates.dueLabel(i.due, now);
     return RowTile(
       onTap: () => context.push(Routes.invoice(i.id)),

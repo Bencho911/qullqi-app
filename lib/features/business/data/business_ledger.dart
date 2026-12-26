@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -28,9 +30,6 @@ class BusinessLedger {
   final DateTime Function() now;
   final _once = OneAtATime();
 
-  static String _incomeId(String invoiceId) => 'pago-factura-$invoiceId';
-  static String _expenseId(String billId) => 'pago-proveedor-$billId';
-
   /// El cliente pagó: la plata entró a [accountId].
   Future<void> collect(String invoiceId, {required String accountId}) =>
       _once.run('factura:$invoiceId', 'cobrar', () async {
@@ -40,7 +39,7 @@ class BusinessLedger {
         if (i == null || i.paidOn != null) return;
         await _settle(
           Transaction(
-            id: _incomeId(i.id),
+            id: invoicePaymentId(i.id),
             title: 'Pago ${i.client}',
             amount: i.total,
             kind: TransactionKind.income,
@@ -58,7 +57,7 @@ class BusinessLedger {
   /// Deshace [collect]: quita el ingreso y la factura vuelve a deberse.
   Future<void> undoCollect(String invoiceId) =>
       _once.run('factura:$invoiceId', 'deshacer cobro', () async {
-        await _forget(_incomeId(invoiceId));
+        await _forget(invoicePaymentId(invoiceId));
         await invoices.reopen(invoiceId);
       });
 
@@ -70,9 +69,7 @@ class BusinessLedger {
         await invoices.markPaid(s.invoice.id, on: s.deposit.date);
         try {
           await ledger.transactions.update(
-            s.deposit.copyWith(
-              note: s.deposit.note == null ? note : '${s.deposit.note}. $note',
-            ),
+            s.deposit.copyWith(note: sentences([?s.deposit.note, note])),
           );
         } on Object {
           await invoices.reopen(s.invoice.id);
@@ -96,7 +93,7 @@ class BusinessLedger {
         if (b == null || b.paidOn != null) return;
         await _settle(
           Transaction(
-            id: _expenseId(b.id),
+            id: billPaymentId(b.id),
             title: b.supplier,
             amount: b.amount,
             kind: TransactionKind.expense,
@@ -114,7 +111,7 @@ class BusinessLedger {
   /// Deshace [pay]: quita el gasto y el pago vuelve a quedar pendiente.
   Future<void> undoPay(String billId) =>
       _once.run('proveedor:$billId', 'deshacer pago', () async {
-        await _forget(_expenseId(billId));
+        await _forget(billPaymentId(billId));
         await bills.reopen(billId);
       });
 

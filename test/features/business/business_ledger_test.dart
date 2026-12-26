@@ -226,7 +226,7 @@ void main() {
         final paid = await w.invoice('f-41');
         expect(paid.paidOn, s.deposit.date);
         final deposit = (await w.movementsOf(1071000)).single;
-        expect(invoicesPaidBy(deposit), {'F-0041'});
+        expect(invoicesPaidBy(deposit, [paid]), [paid]);
         expect(await w.balance(_account), before);
       },
     );

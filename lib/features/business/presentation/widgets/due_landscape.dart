@@ -281,10 +281,10 @@ class _Axis extends StatelessWidget {
 
     final half = measure('Hoy') / 2 + AppSpace.sm;
     final first = daysBetween(now, dates.first) < 0
-        ? Dates.dayMonth(dates.first)
+        ? Dates.day(dates.first, now)
         : null;
     final last = daysBetween(now, dates.last) > 0
-        ? Dates.dayMonth(dates.last)
+        ? Dates.day(dates.last, now)
         : null;
     return BleedBox(
       color: c.ground,

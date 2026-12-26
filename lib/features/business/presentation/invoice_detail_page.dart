@@ -65,9 +65,8 @@ class InvoiceDetailPage extends ConsumerWidget {
 /// El mensaje que se le manda al cliente. Amable siempre: puede que ya haya
 /// pagado y no se haya visto.
 String reminderText(Invoice i, DateTime now) {
-  final what = i.concept == null ? '' : ' de ${i.concept}';
-  final bill = 'la factura ${i.number}$what por ${Cop.format(i.total)}';
-  final day = Dates.dayMonth(i.due);
+  final bill = 'la ${i.forClient} por ${Cop.format(i.total)}';
+  final day = Dates.day(i.due, now);
   return switch (i.statusAt(now)) {
     InvoiceStatus.overdue =>
       'Hola. Te escribo por $bill, que venció el $day. ¿Me ayudas a '
@@ -149,7 +148,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     button,
     ref,
     reminderText(_invoice, ref.read(nowProvider)),
-    subject: 'Factura ${_invoice.number}',
+    subject: 'Recordatorio de tu ${_invoice.forClient}',
     copied: 'Copiamos el recordatorio para que lo pegues en un mensaje',
   );
 
@@ -192,7 +191,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               label: i.client,
               value: i.total,
               caption: status == InvoiceStatus.paid
-                  ? 'Pagada el ${Dates.dayMonth(i.paidOn!)}.'
+                  ? 'Pagada el ${Dates.day(i.paidOn!, now)}.'
                   : '${Dates.dueLabel(i.due, now)}.',
               captionColor: status == InvoiceStatus.overdue ? c.danger : null,
             ),
@@ -244,7 +243,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               icon: AppIcons.reconcile,
               title: 'Parece que ya te pagó',
               message:
-                  'El ${Dates.dayMonth(match.deposit.date)} entraron '
+                  'El ${Dates.day(match.deposit.date, now)} entraron '
                   '${Cop.format(match.deposit.amount)}: '
                   '«${match.deposit.title}». ¿Es el pago de esta factura?',
             ),
@@ -258,8 +257,11 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               FactRow.money('IVA del 19 %', i.iva)
             else
               const FactRow('IVA', 'No cobra'),
-            if (status == InvoiceStatus.paid)
-              FactRow('Vencía el', Dates.dayMonth(i.due)),
+            // Sin pagar, las dos fechas están en los extremos del plazo.
+            if (status == InvoiceStatus.paid) ...[
+              FactRow('La hiciste el', Dates.day(i.issued, now)),
+              FactRow('Vencía el', Dates.day(i.due, now)),
+            ],
           ],
         ),
         if (status == InvoiceStatus.paid) _Payment(i, now: now),
@@ -300,7 +302,7 @@ class _Payment extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final payment = (ref.watch(transactionsProvider).value ?? const [])
-        .where((t) => invoicesPaidBy(t).contains(invoice.number))
+        .where((t) => invoicesPaidBy(t, [invoice]).isNotEmpty)
         .firstOrNull;
     if (payment == null) return const SizedBox.shrink();
     return Section(

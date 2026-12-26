@@ -60,8 +60,8 @@ class TermMeter extends StatelessWidget {
                 alignment: WrapAlignment.spaceBetween,
                 spacing: AppSpace.sm,
                 children: [
-                  Text(Dates.dayMonth(from), style: style),
-                  Text(Dates.dayMonth(to), style: style),
+                  Text(Dates.day(from, now), style: style),
+                  Text(Dates.day(to, now), style: style),
                 ],
               ),
             ),

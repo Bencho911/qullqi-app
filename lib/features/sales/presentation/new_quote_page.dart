@@ -6,6 +6,7 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart';
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
@@ -33,7 +34,7 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
   final _client = TextEditingController();
   final _lines = [LineDraft()];
   late final DateTime _today = dateOnly(ref.read(nowProvider));
-  late DateTime _until = _today.add(const Duration(days: _usualTerm));
+  late DateTime _until = daysAfter(_today, _usualTerm);
   late final bool _usualIva = usuallyChargesIva(ref);
   late bool _iva = _usualIva;
   bool _sent = false;

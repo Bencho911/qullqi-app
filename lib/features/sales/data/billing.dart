@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 
 /// Días que tiene el cliente para pagar la factura que sale de una cotización.
@@ -38,7 +39,7 @@ class Billing {
           concept: q.concept,
           base: q.base,
           chargesIva: q.chargesIva,
-          due: dateOnly(now()).add(const Duration(days: quoteTermDays)),
+          due: daysAfter(now(), quoteTermDays),
           requestId: 'cotizacion:$quoteId',
         );
         await quotes.linkInvoice(quoteId, invoice.id);
@@ -68,7 +69,7 @@ class Billing {
           concept: t.concept,
           base: t.base,
           chargesIva: t.chargesIva,
-          due: today.add(Duration(days: t.termDays)),
+          due: daysAfter(today, t.termDays),
           requestId: 'mensual:$templateId:${today.year}-${today.month}',
         );
         await templates.markIssued(templateId);

@@ -499,7 +499,10 @@ void main() {
       expect(find.text('1.785.000'), findsOneWidget);
       // Sin cambiar nada no hay nada que descartar.
       await tapText(tester, 'Crear y compartir enlace');
-      expect(shared.texts.single, contains(r'Factura F-0042 por $1.785.000'));
+      expect(
+        shared.texts.single,
+        contains(r'Asesoría de marca de octubre por $1.785.000'),
+      );
       // De vuelta en la factura, ya no ofrece crear otro.
       expect(find.text('Enlace de pago activo'), findsOneWidget);
       expect(find.text('Crear enlace de pago'), findsNothing);

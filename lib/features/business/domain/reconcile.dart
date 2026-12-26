@@ -7,16 +7,46 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show normalizeForSearch;
 
-/// La nota con la que un movimiento dice qué factura pagó. Con ella se llega
-/// de la factura a su pago y el mismo depósito no se usa dos veces.
-String paymentNote(Invoice i) => 'Factura ${i.number}';
+const _collected = 'pago-factura-';
 
-final _paymentNote = RegExp(r'Factura (F-\d+)');
+/// Id del ingreso que se anota al decir "ya me pagaron". Sale de la factura:
+/// repetirlo no lo duplica, y con él se llega de una al otro.
+String invoicePaymentId(String invoiceId) => '$_collected$invoiceId';
 
-/// Números de las facturas que pagó [t], según su nota.
-Set<String> invoicesPaidBy(Transaction t) => {
-  for (final m in _paymentNote.allMatches(t.note ?? '')) m.group(1)!,
-};
+const _noted = 'Factura ';
+
+/// La nota con la que un depósito dice qué factura pagó. Con ella se llega de
+/// la factura a su pago y el mismo depósito no se usa dos veces.
+String paymentNote(Invoice i) => '$_noted${i.number}';
+
+/// Lo que sigue es parte del mismo número: "Factura FE-12" no está en
+/// "Factura FE-123" ni en "Factura FE-12-3".
+final _goesOn = RegExp(r'^[-/.]?[\p{L}\d]', unicode: true);
+
+bool _mentions(String note, String mark) {
+  for (var at = note.indexOf(mark); at >= 0; at = note.indexOf(mark, at + 1)) {
+    if (!_goesOn.hasMatch(note.substring(at + mark.length))) return true;
+  }
+  return false;
+}
+
+/// Las facturas de [invoices] que pagó [t].
+///
+/// Solo cuenta la plata que entró: la nota de un gasto puede nombrar la factura
+/// de un proveedor, con un número igual.
+List<Invoice> invoicesPaidBy(Transaction t, Iterable<Invoice> invoices) {
+  if (t.kind != TransactionKind.income) return const [];
+  final note = t.note ?? '';
+  // Lo barato primero: casi ningún movimiento nombra una factura.
+  final noted = note.contains(_noted);
+  if (!noted && !t.id.startsWith(_collected)) return const [];
+  return [
+    for (final i in invoices)
+      if (t.id == invoicePaymentId(i.id) ||
+          noted && _mentions(note, paymentNote(i)))
+        i,
+  ];
+}
 
 /// Qué tan segura es la coincidencia.
 enum MatchConfidence {
@@ -77,10 +107,7 @@ List<ReconcileSuggestion> suggestMatches({
   required DateTime now,
   Set<String> dismissed = const {},
 }) {
-  final paid = {
-    for (final i in invoices)
-      if (i.paidOn != null) i.number,
-  };
+  final paid = invoices.where((i) => i.paidOn != null).toList();
   final deposits = transactions
       .where(
         (t) =>
@@ -88,7 +115,7 @@ List<ReconcileSuggestion> suggestMatches({
             t.ownership == Ownership.business &&
             !t.needsReview &&
             // Ya pagó otra: con dos facturas iguales, no vale para ambas.
-            !invoicesPaidBy(t).any(paid.contains),
+            invoicesPaidBy(t, paid).isEmpty,
       )
       .toList();
   final open = invoices.where((i) => i.paidOn == null).toList()
