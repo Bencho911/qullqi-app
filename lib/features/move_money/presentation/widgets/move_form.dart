@@ -89,7 +89,7 @@ class MoveForm extends StatelessWidget {
         warning: online
             ? null
             : 'Sin internet. Puedes dejarlo listo y '
-                  '${paying ? 'pagar' : 'moverla'} cuando vuelva.',
+                  '${paying ? 'pagar' : 'mover la plata'} cuando vuelva.',
         error: onAccounts ? null : text,
       ),
       belowAmount: paying
