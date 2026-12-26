@@ -20,8 +20,15 @@ enum MarkStyle {
   /// Lo mismo en una sola tinta: ícono temático de Android 13.
   themed,
 
-  /// Silueta con esquinas redondeadas: barra de estado de Android.
+  /// Medio sol sobre el horizonte, en blanco sólido: barra de estado de
+  /// Android. A 24 puntos las terrazas son una mancha.
   glyph,
+
+  /// Cuadro completo de noche: ícono oscuro de iOS.
+  night,
+
+  /// En grises sobre negro: iOS lo pinta del color que eligió la persona.
+  tinted,
 }
 
 /// Símbolo de Inti ("sol" en quechua): el sol sale detrás de dos terrazas.
@@ -70,20 +77,48 @@ class IntiMarkPainter extends CustomPainter {
 
   static const double _ground = 0.3;
 
+  /// Medidas sobre un cuadro de 24: dibujo de 20 × 15, centrado.
+  static void _paintGlyph(Canvas canvas, Size size) {
+    final u = size.width / 24;
+    final paint = Paint()..color = Palette.white;
+    canvas
+      ..drawArc(
+        Rect.fromCircle(center: Offset(12 * u, 13.5 * u), radius: 8 * u),
+        3.14159265,
+        3.14159265,
+        true,
+        paint,
+      )
+      ..drawRRect(
+        RRect.fromLTRBR(2 * u, 15 * u, 22 * u, 17 * u, Radius.circular(u)),
+        paint,
+      )
+      ..drawRRect(
+        RRect.fromLTRBR(6 * u, 18.5 * u, 18 * u, 20.5 * u, Radius.circular(u)),
+        paint,
+      );
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (style == MarkStyle.glyph) {
+      _paintGlyph(canvas, size);
+      return;
+    }
     final box = Offset.zero & size;
-    final mono = style == MarkStyle.themed || style == MarkStyle.glyph;
+    final mono = style == MarkStyle.themed || style == MarkStyle.tinted;
+    final night = style == MarkStyle.night;
     // Android recorta el ícono y lo mueve: fuera del cuadro sigue el paisaje.
     final spill = style == MarkStyle.foreground || style == MarkStyle.themed
         ? size.width / 2
         : 0.0;
     Color tint(Color color, double alpha) =>
         mono ? Palette.white.withValues(alpha: alpha) : color;
-    final ground = tint(Palette.laguna26, 0.78);
+    // De noche la tierra es clara, como dentro de la app.
+    final ground = tint(night ? Palette.cielo90 : Palette.laguna26, 0.78);
 
     canvas.save();
-    if (style == MarkStyle.badge || style == MarkStyle.glyph) {
+    if (style == MarkStyle.badge) {
       canvas.clipRSuperellipse(
         RSuperellipse.fromRectAndRadius(
           box,
@@ -91,8 +126,14 @@ class IntiMarkPainter extends CustomPainter {
         ),
       );
     }
-    if (style == MarkStyle.badge || style == MarkStyle.full) {
-      canvas.drawRect(box, Paint()..color = sky);
+    final background = switch (style) {
+      MarkStyle.badge || MarkStyle.full => sky,
+      MarkStyle.night => Palette.laguna15,
+      MarkStyle.tinted => const Color(0xFF000000),
+      _ => null,
+    };
+    if (background != null) {
+      canvas.drawRect(box, Paint()..color = background);
     }
     if (spill > 0) {
       canvas.drawRect(
@@ -122,13 +163,13 @@ class IntiMarkPainter extends CustomPainter {
             reach: 0.26,
             top: 0.62,
             bottom: 0.46,
-            color: tint(Palette.laguna58, 0.4),
+            color: tint(night ? Palette.laguna50 : Palette.laguna58, 0.4),
           ),
           Terrace(
             reach: 0.44,
             top: 0.46,
             bottom: _ground,
-            color: tint(Palette.laguna49, 0.58),
+            color: tint(night ? Palette.laguna66 : Palette.laguna49, 0.58),
           ),
         ],
       ),
