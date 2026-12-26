@@ -383,6 +383,50 @@ void main() {
       expect(find.textContaining('En Todo hay'), findsNothing);
     });
 
+    testWidgets('si todo está en la otra vista, lleva allá; con el negocio '
+        'oculto no lo nombra', (tester) async {
+      final business = FakeTransactions(
+        items: [
+          for (final id in ['a', 'b'])
+            Transaction(
+              id: id,
+              title: 'Hosting',
+              amount: 50000,
+              kind: TransactionKind.expense,
+              accountId: 'davivienda',
+              categoryId: 'software',
+              ownership: Ownership.business,
+              date: DateTime(2026, 10, 20),
+            ),
+        ],
+      );
+      final container = await openTransactions(
+        tester,
+        prefs: {'scope': 'personal'},
+        overrides: [using(business)],
+      );
+      expect(find.text('Nada en Personal todavía'), findsOneWidget);
+      expect(
+        find.text('Los 2 movimientos que tienes están en Negocio.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Ver Negocio');
+      expect(container.read(scopeProvider), Scope.business);
+      expect(find.text('Hosting'), findsNWidgets(2));
+      await openTransactions(
+        tester,
+        prefs: {
+          'session_user': jsonEncode({
+            ...testUser.toJson(),
+            'hasBusiness': false,
+          }),
+        },
+        overrides: [using(business)],
+      );
+      expect(find.text('Aquí verás en qué se va tu plata'), findsOneWidget);
+      expect(find.textContaining('Negocio'), findsNothing);
+    });
+
     testWidgets('si falla una actualización, sigue lo que había y lo dice', (
       tester,
     ) async {

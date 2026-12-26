@@ -12,10 +12,9 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
-import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/add/presentation/widgets/details_sheet.dart';
-import 'package:inti/features/transactions/domain/foreign_money.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/presentation/widgets/account_choice.dart';
 
 /// Un dato con sus opciones a un toque, en una sola fila: el nombre a la
 /// izquierda y las opciones, que se deslizan, a la derecha. Así caben todos los
@@ -113,7 +112,13 @@ class PaidWithField extends ConsumerWidget {
           padding: EdgeInsets.only(
             bottom: warning == null && !missing ? 0 : AppSpace.xs,
           ),
-          child: _field(),
+          child: AccountChoice(
+            label: label,
+            account: account,
+            error: missing ? 'Elige una cuenta para guardarlo.' : null,
+            warning: warning,
+            onTap: onTap,
+          ),
         ),
         AsyncError(:final isLoading) => Padding(
           padding: const EdgeInsets.only(bottom: AppSpace.xs),
@@ -131,25 +136,6 @@ class PaidWithField extends ConsumerWidget {
           child: const SkeletonRows(count: 1),
         ),
       };
-
-  /// Lo que hay se dice en la moneda de la cuenta: es en la que se escribe.
-  Widget _field() {
-    final a = account;
-    final verb = a?.isCard ?? false ? 'Debes' : 'Tienes';
-    return PickField(
-      label: label,
-      value: a?.shortName ?? 'Elige una cuenta',
-      placeholder: a == null,
-      detail: a == null ? null : '$verb ${holdsText(a)}',
-      semanticValue: a == null
-          ? 'Sin elegir'
-          : '${a.spokenName}. $verb ${holdsSpoken(a)}',
-      leading: a == null ? const LeadingIcon(AppIcons.wallet) : AccountBadge(a),
-      error: missing ? 'Elige una cuenta para guardarlo.' : null,
-      warning: warning,
-      onTap: onTap,
-    );
-  }
 }
 
 /// Dónde fue y la nota, en una fila que abre su hoja.

@@ -1161,6 +1161,8 @@ void main() {
       await tester.pumpAndSettle();
       await tapText(tester, '¿De qué cuenta es?');
       await tapText(tester, 'Wise');
+      // El saldo, en la misma moneda en que viene el extracto.
+      expect(find.text('Tienes USD 300'), findsOneWidget);
       await tapText(tester, 'Elegir archivo');
       expect(find.text('−USD 20,50'), findsOneWidget);
       expect(
