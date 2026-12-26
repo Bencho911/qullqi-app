@@ -22,12 +22,14 @@ String _nextNumber(String prefix, Iterable<String> existing) {
 abstract interface class QuotesRepository {
   Stream<List<Quote>> watch();
 
+  /// Con [requestId], repetir la misma solicitud devuelve la que ya se creó.
   Future<Quote> create({
     required String client,
     required List<QuoteLine> lines,
     required bool chargesIva,
     required int validDays,
     required bool send,
+    String? requestId,
   });
 
   /// Cambia el estado. Una aceptada ya tiene su factura y no cambia más.
@@ -66,6 +68,7 @@ class MockQuotesRepository implements QuotesRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<Quote> _store;
+  final _byRequest = <String, String>{};
   int _seq = 0;
 
   @override
@@ -78,11 +81,15 @@ class MockQuotesRepository implements QuotesRepository {
     required bool chargesIva,
     required int validDays,
     required bool send,
+    String? requestId,
   }) async {
     await _store.roundTrip();
+    final made = _byRequest[requestId];
+    final same = _store.items.where((q) => q.id == made).firstOrNull;
+    if (same != null) return same;
     final today = dateOnly(now());
     final quote = Quote(
-      id: 'q-${_seq++}',
+      id: 'q-new-${_seq++}',
       client: client.trim(),
       number: _nextNumber('C', _store.items.map((q) => q.number)),
       lines: lines,
@@ -91,6 +98,7 @@ class MockQuotesRepository implements QuotesRepository {
       validUntil: daysAfter(today, validDays),
       status: send ? QuoteStatus.sent : QuoteStatus.draft,
     );
+    if (requestId != null) _byRequest[requestId] = quote.id;
     _store.prepend(quote);
     return quote;
   }
@@ -186,6 +194,7 @@ class MockQuotesRepository implements QuotesRepository {
 abstract interface class InvoiceTemplatesRepository {
   Stream<List<InvoiceTemplate>> watch();
 
+  /// Con [requestId], repetir la misma solicitud devuelve la que ya se creó.
   Future<InvoiceTemplate> create({
     required String client,
     required String concept,
@@ -193,6 +202,7 @@ abstract interface class InvoiceTemplatesRepository {
     required bool chargesIva,
     required int dayOfMonth,
     required int termDays,
+    String? requestId,
   });
 
   Future<void> setActive(String id, {required bool active});
@@ -232,6 +242,7 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<InvoiceTemplate> _store;
+  final _byRequest = <String, String>{};
   int _seq = 0;
 
   @override
@@ -245,8 +256,12 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
     required bool chargesIva,
     required int dayOfMonth,
     required int termDays,
+    String? requestId,
   }) async {
     await _store.roundTrip();
+    final made = _byRequest[requestId];
+    final same = _store.items.where((t) => t.id == made).firstOrNull;
+    if (same != null) return same;
     final t = InvoiceTemplate(
       id: 'tpl-${_seq++}',
       client: client.trim(),
@@ -256,6 +271,7 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
       dayOfMonth: dayOfMonth,
       termDays: termDays,
     );
+    if (requestId != null) _byRequest[requestId] = t.id;
     _store.prepend(t);
     return t;
   }
@@ -322,12 +338,14 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
 abstract interface class PaymentLinksRepository {
   Stream<List<PaymentLink>> watch();
 
+  /// Con [requestId], repetir la misma solicitud devuelve el que ya se creó.
   Future<PaymentLink> create({
     required String concept,
     required int amount,
     required int validDays,
     String? client,
     String? invoiceId,
+    String? requestId,
   });
 
   /// Lo desactiva. Uno que ya se pagó no cambia.
@@ -354,6 +372,7 @@ class MockPaymentLinksRepository implements PaymentLinksRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<PaymentLink> _store;
+  final _byRequest = <String, String>{};
   int _seq = 0;
 
   static String _url(String code) => 'https://pago.inti.app/l/$code';
@@ -368,8 +387,12 @@ class MockPaymentLinksRepository implements PaymentLinksRepository {
     required int validDays,
     String? client,
     String? invoiceId,
+    String? requestId,
   }) async {
     await _store.roundTrip();
+    final made = _byRequest[requestId];
+    final same = _store.items.where((l) => l.id == made).firstOrNull;
+    if (same != null) return same;
     final today = dateOnly(now());
     final n = _seq++;
     final link = PaymentLink(
@@ -383,6 +406,7 @@ class MockPaymentLinksRepository implements PaymentLinksRepository {
       client: client,
       invoiceId: invoiceId,
     );
+    if (requestId != null) _byRequest[requestId] = link.id;
     _store.prepend(link);
     return link;
   }

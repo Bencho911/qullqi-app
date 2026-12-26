@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -30,6 +31,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
   final _concept = TextEditingController();
   final _conceptFocus = FocusNode();
   final _amountFocus = FocusNode();
+  final _request = RequestKey();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _boughtOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
@@ -88,6 +90,14 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             boughtOn: _boughtOn,
             due: _due,
             categoryId: _categoryId,
+            requestId: _request.of((
+              _supplier.text,
+              _concept.text,
+              _amount,
+              _boughtOn,
+              _due,
+              _categoryId,
+            )),
           ),
       failed: 'No pudimos registrar el pago. Lo que escribiste sigue aquí.',
     );

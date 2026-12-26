@@ -21,6 +21,7 @@ abstract interface class BillsRepository {
   Stream<List<Bill>> watch();
 
   /// Registra una compra por pagar, hecha el día [boughtOn] (por defecto, hoy).
+  /// Con [requestId], repetir la misma solicitud devuelve la que ya se creó.
   Future<Bill> create({
     required String supplier,
     required String concept,
@@ -28,6 +29,7 @@ abstract interface class BillsRepository {
     required DateTime due,
     required String categoryId,
     DateTime? boughtOn,
+    String? requestId,
   });
 
   /// Lo deja pagado. Si ya lo estaba, no cambia nada.
@@ -62,6 +64,7 @@ class MockBillsRepository implements BillsRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<Bill> _store;
+  final _byRequest = <String, String>{};
   int _seq = 0;
 
   @override
@@ -75,8 +78,12 @@ class MockBillsRepository implements BillsRepository {
     required DateTime due,
     required String categoryId,
     DateTime? boughtOn,
+    String? requestId,
   }) async {
     await _store.roundTrip();
+    final made = _byRequest[requestId];
+    final same = _store.items.where((b) => b.id == made).firstOrNull;
+    if (same != null) return same;
     final bill = Bill(
       id: 'b-new-${_seq++}',
       supplier: supplier.trim(),
@@ -86,6 +93,7 @@ class MockBillsRepository implements BillsRepository {
       categoryId: categoryId,
       boughtOn: dateOnly(boughtOn ?? now()),
     );
+    if (requestId != null) _byRequest[requestId] = bill.id;
     _store.prepend(bill);
     return bill;
   }

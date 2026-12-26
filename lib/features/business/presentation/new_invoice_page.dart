@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -37,6 +38,7 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
   final _conceptFocus = FocusNode();
   final _valueFocus = FocusNode();
   final _numberFocus = FocusNode();
+  final _request = RequestKey();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _madeOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
@@ -112,6 +114,15 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
             chargesIva: _iva,
             issued: _madeOn,
             due: _due,
+            requestId: _request.of((
+              _client.text,
+              _concept.text,
+              _number.text,
+              _base,
+              _iva,
+              _madeOn,
+              _due,
+            )),
           ),
       failed: 'No pudimos registrar la factura. Lo que escribiste sigue aquí.',
     );

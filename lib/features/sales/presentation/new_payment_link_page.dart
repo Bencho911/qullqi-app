@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -75,6 +76,7 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
   late final int _firstAmount = _invoice?.total ?? 0;
   late final _concept = TextEditingController(text: _firstConcept);
   final _amountFocus = FocusNode();
+  final _request = RequestKey();
   late int _amount = _firstAmount;
   late final DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _until = daysAfter(_today, _usualTerm);
@@ -105,6 +107,7 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
             validDays: daysBetween(_today, _until),
             client: _invoice?.client,
             invoiceId: _invoice?.id,
+            requestId: _request.of((_concept.text, _amount, _until)),
           ),
       failed: 'No pudimos crear el enlace. Lo que escribiste sigue aquí.',
     );

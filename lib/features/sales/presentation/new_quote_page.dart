@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -33,6 +34,7 @@ class NewQuotePage extends ConsumerStatefulWidget {
 class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
   final _client = TextEditingController();
   final _lines = [LineDraft()];
+  final _request = RequestKey();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _until = daysAfter(_today, _usualTerm);
   late final bool _usualIva = usuallyChargesIva(ref);
@@ -77,19 +79,30 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
   Future<void> _save() async {
     setState(() => _tried = true);
     if (!_valid) return revealErrors(context);
+    final lines = [
+      for (final l in _lines)
+        if (l.isComplete) l.toLine(),
+    ];
     late final Quote quote;
     final ok = await runBusy(
       () async => quote = await ref
           .read(quotesRepositoryProvider)
           .create(
             client: _client.text,
-            lines: [
-              for (final l in _lines)
-                if (l.isComplete) l.toLine(),
-            ],
+            lines: lines,
             chargesIva: _iva,
             validDays: daysBetween(_today, _until),
             send: _sent,
+            requestId: _request.of((
+              _client.text,
+              [
+                for (final l in lines)
+                  '${l.description}\n${l.quantity}\n${l.amount}',
+              ].join('\n'),
+              _iva,
+              _until,
+              _sent,
+            )),
           ),
       failed: 'No pudimos crear la cotización. Lo que escribiste sigue aquí.',
     );
