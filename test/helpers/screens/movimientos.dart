@@ -12,6 +12,8 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
+import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -330,7 +332,23 @@ final List<AppScreen> transactionScreens = [
     act: (t) => tapOn(t, find.text('Filtros')),
   ),
   const AppScreen('46-reglas', Routes.rules),
+  AppScreen('46b-reglas-con-reglas', Routes.rules, overrides: [_rules]),
+  AppScreen(
+    '46c-reglas-sin-contar',
+    Routes.rules,
+    overrides: [_rules, _transactionsFail],
+  ),
   const AppScreen('47-regla-nueva', Routes.newRule),
+  AppScreen(
+    '47b-regla-sin-datos',
+    Routes.newRule,
+    act: (t) => tapOn(t, find.text('Crear regla')),
+  ),
+  AppScreen(
+    '47c-regla-cambiar',
+    Routes.newRuleFor(keyword: 'Rappi', categoryId: 'mercado'),
+    overrides: [_rules],
+  ),
   const AppScreen('48-resumenes', Routes.summaries),
   AppScreen(
     '48b-resumen-categoria',
@@ -387,6 +405,23 @@ final List<Transaction> _toReview = [
       source: TransactionSource.imported,
     ),
 ];
+
+/// Una regla que cubre, una que se creó sin cambiar lo que ya había y una que
+/// aún no nombra a nadie.
+final Override _rules = categoryRulesProvider.overrideWith(_SomeRules.new);
+
+class _SomeRules extends CategoryRulesNotifier {
+  @override
+  List<CategoryRule> build() => const [
+    CategoryRule(keyword: 'Éxito', categoryId: 'mercado'),
+    CategoryRule(keyword: 'Rappi pedido', categoryId: 'salidas'),
+    CategoryRule(keyword: 'Rappi', categoryId: 'mercado'),
+    CategoryRule(
+      keyword: 'Administración Conjunto Residencial Alameda',
+      categoryId: 'hogar',
+    ),
+  ];
+}
 
 /// Toca teclas del teclado de montos, por su nombre. En una pantalla muy baja
 /// el teclado también se desliza.

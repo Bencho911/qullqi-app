@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/statements/domain/statement_cells.dart';
+import 'package:inti/features/transactions/domain/plain_words.dart';
 
 /// Qué trae cada columna del archivo. `null` si no hay una para eso.
 @immutable

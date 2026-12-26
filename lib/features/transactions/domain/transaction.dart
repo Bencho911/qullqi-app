@@ -89,8 +89,14 @@ abstract final class Categories {
   static List<Category> get pickable =>
       all.where((c) => c != internal).toList();
 
+  /// Si es una de las que la persona puede elegir. Un enlace puede traer
+  /// cualquier cosa.
+  static bool canPick(String? id) => pickable.any((c) => c.id == id);
+
+  /// Una que no conocemos es "Otros": llamarla "Mercado" sumaría en una
+  /// categoría algo que nadie puso ahí.
   static Category byId(String id) =>
-      all.firstWhere((c) => c.id == id, orElse: () => groceries);
+      all.firstWhere((c) => c.id == id, orElse: () => other);
 }
 
 /// Movimiento de dinero en una cuenta.
