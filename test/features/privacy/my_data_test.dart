@@ -42,6 +42,19 @@ class FakeShare implements ShareService {
   Future<bool> text(String text, {String? subject, Rect? origin}) async => true;
 }
 
+class SlowAuth extends MockAuthRepository {
+  SlowAuth() : super(latency: Duration.zero);
+
+  final done = Completer<void>();
+  int asked = 0;
+
+  @override
+  Future<void> deleteAccount() {
+    asked++;
+    return done.future;
+  }
+}
+
 class FailingAuth extends MockAuthRepository {
   FailingAuth() : super(latency: Duration.zero);
 
@@ -259,6 +272,33 @@ void main() {
     final left = container.read(sharedPreferencesProvider).getKeys();
     expect(left.difference({'theme_mode', 'haptics'}), isEmpty);
     expect(container.read(categoryRulesProvider), isEmpty);
+  });
+
+  testWidgets('mientras se elimina lo dice y no se puede pedir otra vez', (
+    tester,
+  ) async {
+    final auth = SlowAuth();
+    final container = await openMyData(
+      tester,
+      overrides: [authRepositoryProvider.overrideWithValue(auth)],
+    );
+    await tapText(tester, 'Eliminar mi cuenta de Inti');
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Eliminar mi cuenta de Inti'),
+    );
+    await tester.pumpAndSettle();
+    await typePin(tester, '123456');
+    expect(find.text('Eliminando tu cuenta…'), findsOneWidget);
+    await tester.tap(find.text('Eliminando tu cuenta…'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar tu cuenta de Inti?'), findsNothing);
+    // Salir de la pantalla no la deja a medias: la cuenta ya no existe.
+    await goBack(tester);
+    auth.done.complete();
+    await tester.pumpAndSettle();
+    expect(auth.asked, 1);
+    expect(container.read(sessionProvider).status, SessionStatus.signedOut);
+    expect(find.text('Eliminamos tu cuenta de Inti'), findsOneWidget);
   });
 
   testWidgets('si no se pudo eliminar, todo sigue como estaba', (tester) async {

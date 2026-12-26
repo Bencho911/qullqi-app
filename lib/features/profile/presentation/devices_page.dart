@@ -35,22 +35,27 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
       confirmLabel: 'Cerrar sesión en los demás',
     );
     if (!ok || !mounted) return;
+    // Cómo salió se dice aunque ya no esté en esta pantalla, y al volver a ella
+    // la lista es la de ahora.
+    final app = lastingContext(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     final closed = await runBusy(
       () => ref.read(devicesRepositoryProvider).closeOthers(),
       failed: 'No pudimos cerrarlas. Los demás siguen con tu sesión abierta.',
     );
-    if (!closed || !mounted) return;
-    ref.invalidate(otherDevicesProvider);
-    showToast(context, 'Cerramos la sesión en los demás');
+    if (!closed) return;
+    container.invalidate(otherDevicesProvider);
+    if (app.mounted) showToast(app, 'Cerramos la sesión en los demás');
   }
 
   Future<void> _changePassword() async {
+    final app = lastingContext(context);
     final email = ref.read(currentUserProvider).email;
     final sent = await runBusy(
       () => ref.read(authRepositoryProvider).sendPasswordReset(email),
       failed: 'No pudimos enviar el enlace. Tu contraseña sigue igual.',
     );
-    if (sent && mounted) showToast(context, 'Te enviamos un enlace a $email');
+    if (sent && app.mounted) showToast(app, 'Te enviamos un enlace a $email');
   }
 
   void _retry() => ref.invalidate(otherDevicesProvider);

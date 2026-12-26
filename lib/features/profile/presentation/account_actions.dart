@@ -7,7 +7,6 @@ import 'package:inti/core/security/pin_guard.dart';
 import 'package:inti/core/session/forget_person.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/auth/data/auth_repository.dart';
 
 /// Qué se pierde y qué se conserva al cerrar la sesión. Se dice igual en el
 /// perfil y en el bloqueo.
@@ -41,9 +40,9 @@ Future<void> signOutFlow(BuildContext context, WidgetRef ref) async {
   if (ok) await endSession(identity, session);
 }
 
-/// Eliminar la cuenta de Inti: dice qué se borra y qué no, pide el PIN y, al
-/// terminar, lo confirma en la bienvenida.
-Future<void> deleteAccountFlow(BuildContext context, WidgetRef ref) async {
+/// Eliminar la cuenta de Inti: dice qué se borra y qué no, y pide el PIN.
+/// `true` si la persona está segura.
+Future<bool> confirmDeletion(BuildContext context) async {
   final sure = await confirmDestructive(
     context,
     title: '¿Eliminar tu cuenta de Inti?',
@@ -55,27 +54,22 @@ Future<void> deleteAccountFlow(BuildContext context, WidgetRef ref) async {
     confirmLabel: 'Eliminar mi cuenta de Inti',
     cancelLabel: 'Conservar mi cuenta',
   );
-  if (!sure || !context.mounted) return;
-  final ok = await confirmIdentity(
+  if (!sure || !context.mounted) return false;
+  return await confirmIdentity(
     context,
     reason: 'Confirma que quieres eliminar tu cuenta de Inti.',
     pinOnly: true,
   );
-  if (!ok || !context.mounted) return;
+}
 
-  // La pantalla se va al cerrar la sesión: el aviso sale desde la app.
-  final app = Navigator.of(context, rootNavigator: true).context;
-  final container = ProviderScope.containerOf(context, listen: false);
-  final identity = ref.read(identityVerifierProvider);
-  final session = ref.read(sessionProvider.notifier);
-  final auth = ref.read(authRepositoryProvider);
-  final deleted = await runOrExplain(
-    context,
-    auth.deleteAccount,
-    failed: 'No pudimos eliminar tu cuenta. Sigue como estaba.',
+/// La cuenta ya no existe: en este teléfono tampoco queda nada, y se dice en la
+/// bienvenida. [app] es un contexto que sigue vivo (ver [lastingContext]): la
+/// pantalla que lo pidió se va al cerrar la sesión, o ya se fue.
+Future<void> leaveNothing(BuildContext app, ProviderContainer container) async {
+  await endSession(
+    container.read(identityVerifierProvider),
+    container.read(sessionProvider.notifier),
   );
-  if (!deleted) return;
-  await endSession(identity, session);
   await forgetPerson(container);
   if (app.mounted) showToast(app, 'Eliminamos tu cuenta de Inti');
 }
