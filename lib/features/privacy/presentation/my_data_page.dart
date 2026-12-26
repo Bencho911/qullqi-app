@@ -14,6 +14,7 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/privacy/data/my_data.dart';
 import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
@@ -162,24 +163,56 @@ class MyDataPage extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsBlock(
+        const SettingsBlock(
           title: 'Eliminar tu cuenta',
           note:
               'Se borra todo lo que registraste y no se puede deshacer. Tu '
               'plata y tus cuentas en los bancos siguen igual.',
-          children: [
-            RowTile(
-              leading: LeadingIcon(
-                AppIcons.delete,
-                tint: Tint(context.colors.dangerInk, context.colors.dangerSoft),
-              ),
-              title: 'Eliminar mi cuenta de Inti',
-              showChevron: false,
-              onTap: () => unawaited(deleteAccountFlow(context, ref)),
-            ),
-          ],
+          children: [_DeleteRow()],
         ),
       ],
+    );
+  }
+}
+
+/// Eliminar la cuenta. Mientras el servidor la borra lo dice, y no deja pedirlo
+/// dos veces.
+class _DeleteRow extends ConsumerStatefulWidget {
+  const _DeleteRow();
+
+  @override
+  ConsumerState<_DeleteRow> createState() => _DeleteRowState();
+}
+
+class _DeleteRowState extends ConsumerState<_DeleteRow> with BusyAction {
+  Future<void> _delete() async {
+    if (!await confirmDeletion(context) || !mounted) return;
+    // Si la persona sale de aquí mientras tanto, igual se termina: la cuenta ya
+    // no existe y la sesión no puede quedar abierta.
+    final app = lastingContext(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final deleted = await runBusy(
+      ref.read(authRepositoryProvider).deleteAccount,
+      failed: 'No pudimos eliminar tu cuenta. Sigue como estaba.',
+    );
+    if (deleted && app.mounted) await leaveNothing(app, container);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      liveRegion: busy,
+      child: RowTile(
+        leading: LeadingIcon(
+          AppIcons.delete,
+          tint: Tint(c.dangerInk, c.dangerSoft),
+        ),
+        title: busy ? 'Eliminando tu cuenta…' : 'Eliminar mi cuenta de Inti',
+        showChevron: false,
+        enabled: !busy,
+        onTap: () => unawaited(_delete()),
+      ),
     );
   }
 }

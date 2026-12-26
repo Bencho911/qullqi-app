@@ -562,13 +562,14 @@ saved = {
   ),
 };
 
-/// Un archivo del proyecto, igual con cualquier final de línea.
-String _read(String path) =>
+/// Un archivo de la app, con los saltos de línea de siempre (en Windows, git
+/// los puede traer distintos).
+String source(String path) =>
     File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
 /// Los campos que declara una clase, leídos de su archivo.
 Set<String> fieldsOf(String file, String name) {
-  final code = _read('lib/features/$file');
+  final code = source('lib/features/$file');
   final from = code.indexOf('class $name {');
   expect(from, greaterThanOrEqualTo(0), reason: 'no está $name en $file');
   final body = code.substring(from, code.indexOf('\n}', from));
@@ -600,10 +601,12 @@ void main() {
               '$name cambió de campos: ponlos en buildDataExport y en esta '
               'prueba',
         );
-        final said = valuesIn(first(section)).toSet();
+        // Cada valor se gasta al encontrarlo: dos casillas en "sí" piden dos.
+        final said = valuesIn(first(section)).toList();
         for (final e in fields.entries) {
           if (e.value == null) continue;
           expect(said, contains(e.value), reason: '$name.${e.key}');
+          said.remove(e.value);
         }
       });
     }
@@ -635,12 +638,12 @@ void main() {
       for (final f in Directory('lib/features').listSync(recursive: true)) {
         if (f is! File || !f.path.endsWith('.dart')) continue;
         for (final m in RegExp(
-          r'final (\w+) = (?:Stream|Future)Provider<',
-        ).allMatches(f.readAsStringSync())) {
+          r'final (\w+) = (?:Stream|Future)Provider<\s*List<',
+        ).allMatches(source(f.path))) {
           sources.add(m.group(1)!);
         }
       }
-      final page = _read('lib/features/privacy/data/my_data.dart');
+      final page = source('lib/features/privacy/data/my_data.dart');
       // Lo contesta el teléfono cada vez: no es algo que Inti guarde.
       sources.remove('phoneAllowsNoticesProvider');
       for (final s in sources) {
