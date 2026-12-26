@@ -14,7 +14,7 @@ const List<Hue> _hues = [Hue.blue, Hue.violet, Hue.ochre, Hue.orange];
 /// deudas y en las metas, y no cambia aunque alguien se vaya.
 Hue personHue(String name) {
   var h = 0;
-  for (final unit in name.trim().toLowerCase().codeUnits) {
+  for (final unit in nameKey(name).codeUnits) {
     h = (h * 33 + unit) % 1000003;
   }
   return _hues[h % _hues.length];

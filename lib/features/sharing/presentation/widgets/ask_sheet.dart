@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
 /// Pide un dato corto en una hoja. En una pantalla de monto el teclado del
@@ -10,7 +11,8 @@ import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 ///
 /// Lo escrito vale apenas se escribe ([onChanged]): cerrar la hoja de
 /// cualquier forma no lo pierde. Devuelve `true` si se terminó con el botón, el
-/// teclado o una sugerencia, para lo que sí necesita una confirmación.
+/// teclado o una sugerencia, para lo que sí necesita una confirmación. En ese
+/// caso, [discard] pregunta antes de cerrar con algo escrito.
 Future<bool> askInSheet(
   BuildContext context, {
   required String title,
@@ -22,10 +24,13 @@ Future<bool> askInSheet(
   List<String> suggestions = const [],
   TextCapitalization capitalization = TextCapitalization.sentences,
   String? Function(String value)? validate,
+  String? Function(String value)? help,
+  ({String title, String message, String confirm})? discard,
 }) async {
   final confirmed = await showAppSheet<bool>(
     context,
     title: title,
+    guarded: discard != null,
     builder: (_) => _AskForm(
       label: label,
       value: value,
@@ -35,6 +40,8 @@ Future<bool> askInSheet(
       suggestions: suggestions,
       capitalization: capitalization,
       validate: validate,
+      help: help,
+      discard: discard,
     ),
   );
   return confirmed ?? false;
@@ -50,6 +57,8 @@ class _AskForm extends StatefulWidget {
     required this.suggestions,
     required this.capitalization,
     required this.validate,
+    required this.help,
+    required this.discard,
   });
 
   final String label;
@@ -59,7 +68,13 @@ class _AskForm extends StatefulWidget {
   final String? hint;
   final List<String> suggestions;
   final TextCapitalization capitalization;
+
+  /// Por qué lo escrito no sirve.
   final String? Function(String value)? validate;
+
+  /// Qué va a pasar con lo escrito, si conviene saberlo antes de seguir.
+  final String? Function(String value)? help;
+  final ({String title, String message, String confirm})? discard;
 
   @override
   State<_AskForm> createState() => _AskFormState();
@@ -92,14 +107,14 @@ class _AskFormState extends State<_AskForm> {
 
   @override
   Widget build(BuildContext context) {
-    final typed = _text.text.trim().toLowerCase();
+    final typed = _text.text.trim();
     // Al reabrirla con algo ya elegido se ven todas, no solo la elegida.
-    final all = typed == widget.value.toLowerCase();
+    final all = sameName(typed, widget.value);
     final suggestions = widget.suggestions
-        .where((s) => all || s.toLowerCase().contains(typed))
+        .where((s) => all || nameKey(s).contains(nameKey(typed)))
         .take(8)
         .toList();
-    return Column(
+    final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppField(
@@ -110,6 +125,7 @@ class _AskFormState extends State<_AskForm> {
           maxLength: 40,
           textCapitalization: widget.capitalization,
           textInputAction: TextInputAction.done,
+          help: widget.help?.call(typed),
           error: _error,
           onChanged: _changed,
           onSubmitted: _finish,
@@ -124,7 +140,7 @@ class _AskFormState extends State<_AskForm> {
                 for (final s in suggestions)
                   AppChip(
                     label: s,
-                    selected: s.toLowerCase() == typed,
+                    selected: sameName(s, typed),
                     onTap: () {
                       Haptics.select();
                       widget.onChanged(s);
@@ -143,6 +159,15 @@ class _AskFormState extends State<_AskForm> {
           ),
         ),
       ],
+    );
+    final discard = widget.discard;
+    if (discard == null) return form;
+    return DiscardGuard(
+      dirty: typed.isNotEmpty,
+      title: discard.title,
+      message: discard.message,
+      confirmLabel: discard.confirm,
+      child: form,
     );
   }
 }

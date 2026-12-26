@@ -29,6 +29,9 @@ abstract interface class GroupsRepository {
   });
 
   /// Agrega a alguien: cuenta para los gastos que vengan, no para los de antes.
+  ///
+  /// Quien ya estuvo en el grupo vuelve con sus cuentas, como con
+  /// [restoreMember]: nadie queda dos veces con el mismo nombre.
   Future<void> addMember({required String groupId, required String name});
 
   /// Saca a alguien. Sus gastos y lo que falta por pagar siguen en las
@@ -161,10 +164,14 @@ class MockGroupsRepository implements GroupsRepository {
   }
 
   @override
-  Future<void> addMember({required String groupId, required String name}) {
-    final person = Person(id: '$groupId-p${_seq++}', name: name.trim());
-    return _changeGroup(groupId, (g) => g.withMember(person));
-  }
+  Future<void> addMember({required String groupId, required String name}) =>
+      _changeGroup(groupId, (g) {
+        if (g.memberNamed(name) != null) return g;
+        return g.withMember(
+          g.formerNamed(name) ??
+              Person(id: '$groupId-p${_seq++}', name: name.trim()),
+        );
+      });
 
   @override
   Future<void> removeMember({

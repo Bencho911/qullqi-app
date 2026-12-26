@@ -172,9 +172,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   }
 
   Future<void> _addPerson(SharedGroup group) async {
-    bool inGroup(String name) =>
-        group.members.any((m) => m.label.toLowerCase() == name.toLowerCase());
+    const other = 'Si es otra persona, agrégale el apellido.';
     var name = '';
+    final suggested = <String>{};
     final confirmed = await askInSheet(
       context,
       title: '¿A quién agregas a ${group.name}?',
@@ -183,22 +183,50 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       done: 'Agregar al grupo',
       capitalization: TextCapitalization.words,
       onChanged: (v) => name = v,
-      suggestions: [
-        for (final known in ref.read(knownPeopleProvider))
-          if (!inGroup(known)) known,
-      ],
-      validate: (v) => v.length < 2
-          ? 'Escribe un nombre de al menos 2 letras.'
-          : inGroup(v)
-          ? 'Ya está $v. Si es otra persona, agrégale el apellido.'
-          : null,
+      suggestions:
+          [
+            // Primero quienes ya estuvieron: suelen ser quienes vuelven.
+            for (final p in group.former) p.name,
+            ...ref.read(knownPeopleProvider),
+          ].where((n) {
+            return group.memberNamed(n) == null && suggested.add(nameKey(n));
+          }).toList(),
+      validate: (v) {
+        if (v.length < 2) return 'Escribe un nombre de al menos 2 letras.';
+        if (isMyself(v)) return 'Tú ya estás. Escribe el de otra persona.';
+        final there = group.memberNamed(v);
+        return there == null ? null : 'Ya está ${there.name}. $other';
+      },
+      help: (v) {
+        final back = group.formerNamed(v);
+        return back == null
+            ? null
+            : '${back.name} ya estuvo en ${group.name}: vuelve con sus '
+                  'cuentas. $other';
+      },
+      discard: (
+        title: '¿Salir sin agregar a nadie?',
+        message: 'El nombre que escribiste no queda en ${group.name}.',
+        confirm: 'Salir sin agregar',
+      ),
     );
     if (!confirmed || !mounted) return;
+    final repo = _repo;
+    // Quien ya estuvo es la misma persona, con lo que debe y lo que le deben.
+    final back = group.formerNamed(name);
     final ok = await runBusy(
-      () => _repo.addMember(groupId: group.id, name: name),
+      () => back == null
+          ? repo.addMember(groupId: group.id, name: name)
+          : repo.restoreMember(groupId: group.id, personId: back.id),
       failed: 'No pudimos agregar a $name. Intenta de nuevo.',
     );
-    if (ok && mounted) showToast(context, '$name ya está en ${group.name}');
+    if (!ok || !mounted) return;
+    showToast(
+      context,
+      back == null
+          ? 'Agregamos a $name a ${group.name}'
+          : '${back.name} volvió a ${group.name}, con sus cuentas',
+    );
   }
 
   Future<void> _delete(GroupAccount a) async {

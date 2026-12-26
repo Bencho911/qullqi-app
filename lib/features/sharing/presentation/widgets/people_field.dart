@@ -6,6 +6,7 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_overview.dart';
+import 'package:inti/features/sharing/domain/sharing.dart';
 
 /// Las personas que se van agregando en un [PeopleField].
 ///
@@ -19,17 +20,19 @@ class PeopleDraft {
 
   String get typed => text.text.trim();
 
-  bool has(String name) =>
-      added.any((a) => a.toLowerCase() == name.toLowerCase());
+  /// Cómo quedó escrito alguien que ya se agregó, si es la misma persona.
+  String? _same(String name) =>
+      added.where((a) => sameName(a, name)).firstOrNull;
+
+  bool has(String name) => _same(name) != null;
 
   /// Por qué lo escrito no se puede agregar, si es así.
   String? get problem {
-    if (const {'tú', 'tu', 'yo'}.contains(typed.toLowerCase())) {
-      return 'Tú ya estás. Escribe a las demás personas.';
-    }
-    return has(typed)
-        ? 'Ya está $typed. Si es otra persona, agrégale el apellido.'
-        : null;
+    if (isMyself(typed)) return 'Tú ya estás. Escribe a las demás personas.';
+    final there = _same(typed);
+    return there == null
+        ? null
+        : 'Ya está $there. Si es otra persona, agrégale el apellido.';
   }
 
   List<String> get names => [
@@ -145,7 +148,7 @@ class _PeopleFieldState extends ConsumerState<PeopleField> {
       for (final name in ref.watch(knownPeopleProvider))
         if (!full &&
             !_draft.has(name) &&
-            name.toLowerCase().contains(typed.toLowerCase()))
+            nameKey(name).contains(nameKey(typed)))
           name,
     ].take(PeopleField._suggested);
 

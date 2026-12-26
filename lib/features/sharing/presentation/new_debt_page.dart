@@ -39,8 +39,14 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
 
   int get _amount => AmountInput.value(_digits);
   bool get _mine => _side == DebtDirection.theyOweMe;
-  bool get _personMissing => _person.length < 2;
   String get _question => _mine ? '¿Quién te debe?' : '¿A quién le debes?';
+
+  /// Por qué no sirve el nombre, si es así.
+  static String? _problemWith(String name) => name.length < 2
+      ? 'Escribe un nombre de al menos 2 letras.'
+      : isMyself(name)
+      ? 'Escribe el nombre de la otra persona.'
+      : null;
 
   Future<void> _askPerson(List<String> known) => askInSheet(
     context,
@@ -51,6 +57,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     capitalization: TextCapitalization.words,
     suggestions: known,
     onChanged: (v) => setState(() => _person = v),
+    validate: _problemWith,
   );
 
   Future<void> _askConcept() => askInSheet(
@@ -80,7 +87,9 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
 
   Future<void> _save() async {
     setState(() => _tried = true);
-    if (_amount <= 0 || _personMissing) return revealErrors(context);
+    if (_amount <= 0 || _problemWith(_person) != null) {
+      return revealErrors(context);
+    }
     final ok = await runBusy(
       () => ref
           .read(debtsRepositoryProvider)
@@ -159,9 +168,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
             value: _person.isEmpty ? 'Escribe o elige' : _person,
             placeholder: _person.isEmpty,
             semanticValue: _person.isEmpty ? 'Falta' : null,
-            error: _tried && _personMissing
-                ? 'Escribe un nombre de al menos 2 letras.'
-                : null,
+            error: _tried ? _problemWith(_person) : null,
             onTap: () => unawaited(_askPerson(known)),
           ),
           PickField(

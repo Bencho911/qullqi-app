@@ -160,6 +160,27 @@ void main() {
       expect(saved.date, DateTime(2026, 10, 3));
     });
 
+    testWidgets('no deja anotar una deuda contigo', (tester) async {
+      await openRoute(tester, Routes.newDebt);
+      await tapText(tester, 'Escribe o elige');
+      await writeIn(tester, 'Nombre', 'yo');
+      await tapText(tester, 'Usar este nombre');
+      expect(
+        find.text('Escribe el nombre de la otra persona.'),
+        findsOneWidget,
+      );
+      // Cerrar la hoja lo conserva, y al anotar vuelve a decirlo.
+      await closeSheet(tester);
+      await typeAmount(tester, 5000);
+      await tapText(tester, 'Anotar deuda');
+      expect(
+        find.text('Escribe el nombre de la otra persona.'),
+        findsOneWidget,
+      );
+      expect(find.text('Deuda nueva'), findsNothing);
+      expect(find.text('¿Quién te debe?'), findsOneWidget);
+    });
+
     testWidgets('sugiere a quienes ya conoces', (tester) async {
       await openRoute(tester, Routes.newDebt);
       await tapText(tester, 'Escribe o elige');

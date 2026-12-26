@@ -157,13 +157,13 @@ void main() {
 
     test('varias deudas con la misma persona son una sola cuenta', () {
       final o = SharingOverview.of(const [], [
-        debt('Ana', 50000, DebtDirection.theyOweMe),
-        debt('ana', 20000, DebtDirection.iOwe),
+        debt('Ángela', 50000, DebtDirection.theyOweMe),
+        debt('angela', 20000, DebtDirection.iOwe),
         debt('Beto', 10000, DebtDirection.theyOweMe),
         debt('Beto', 10000, DebtDirection.iOwe),
       ]);
       // Con Beto están a mano: no hay nada que cobrar ni que pagar.
-      expect(o.open.map((a) => (a.name, a.net)), [('Ana', 30000)]);
+      expect(o.open.map((a) => (a.name, a.net)), [('Ángela', 30000)]);
       expect(o.open.single.debts, hasLength(2));
     });
 

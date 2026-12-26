@@ -2,9 +2,22 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/widgets.dart' show IconData;
 
 import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart'
+    show normalizeForSearch;
 
 /// Identificador de quien usa la app dentro de un grupo.
 const String meId = 'me';
+
+/// Un nombre sin tildes, mayúsculas ni espacios de más. Así se comparan en toda
+/// el área: "andres" y "Andrés" son la misma persona.
+String nameKey(String name) =>
+    normalizeForSearch(name).replaceAll(RegExp(r'\s+'), ' ');
+
+/// Si dos nombres son de la misma persona.
+bool sameName(String a, String b) => nameKey(a) == nameKey(b);
+
+/// Si alguien se escribió a sí mismo: "tú", "yo".
+bool isMyself(String name) => const {'tu', 'yo'}.contains(nameKey(name));
 
 /// Una persona de un grupo o de una meta compartida.
 @immutable
@@ -64,13 +77,26 @@ class SharedGroup {
   Person? member(String id) =>
       [...members, ...former].where((m) => m.id == id).firstOrNull;
 
-  SharedGroup withMember(Person p) => _with(
-    members: [...members, p],
-    former: [
-      for (final f in former)
-        if (f.id != p.id) f,
-    ],
-  );
+  /// Quien se llama así y está hoy en el grupo.
+  Person? memberNamed(String name) => _named(members, name);
+
+  /// Quien se llama así y ya salió. Si lo agregan otra vez es la misma persona:
+  /// vuelve con sus gastos y con lo que falta por pagar, y no queda dos veces.
+  Person? formerNamed(String name) => _named(former, name);
+
+  static Person? _named(List<Person> people, String name) =>
+      people.where((p) => sameName(p.label, name)).firstOrNull;
+
+  /// Entra al grupo, o vuelve si ya había salido. Quien ya está no se repite.
+  SharedGroup withMember(Person p) => members.any((m) => m.id == p.id)
+      ? this
+      : _with(
+          members: [...members, p],
+          former: [
+            for (final f in former)
+              if (f.id != p.id) f,
+          ],
+        );
 
   /// Pasa a [former]: deja de aparecer en los gastos nuevos.
   SharedGroup withoutMember(String id) => _with(

@@ -308,6 +308,42 @@ void main() {
     });
   });
 
+  group('Quién es quién', () {
+    test('un nombre es el mismo sin tildes, mayúsculas ni espacios', () {
+      expect(sameName('Andrés', 'andres'), isTrue);
+      expect(sameName('Juan  Pérez ', 'juan perez'), isTrue);
+      expect(sameName('Laura', 'Laura Gómez'), isFalse);
+      expect(sameName('Ana', 'Anabel'), isFalse);
+    });
+
+    test('nadie se agrega a sí mismo', () {
+      for (final me in ['Tú', 'tu', 'Yo', ' yo ']) {
+        expect(isMyself(me), isTrue, reason: me);
+      }
+      expect(isMyself('Yolanda'), isFalse);
+      expect(isMyself(''), isFalse);
+    });
+
+    test('quien ya está en un grupo no entra dos veces', () {
+      final group = SharedGroup(
+        id: 'g',
+        name: 'Casa',
+        kind: GroupKind.home,
+        members: const [_me, _laura],
+        former: const [_andres],
+        createdAt: now,
+      );
+      expect(group.withMember(_laura).members, hasLength(2));
+      expect(group.memberNamed('LAURA')?.id, _laura.id);
+      expect(group.memberNamed('andres'), isNull);
+      expect(group.formerNamed('andres')?.id, _andres.id);
+      final back = group.withMember(_andres);
+      expect(back.members, hasLength(3));
+      expect(back.former, isEmpty);
+      expect(back.withMember(_andres).members, hasLength(3));
+    });
+  });
+
   group('El color de una persona', () {
     const names = [
       'Laura', 'Andrés', 'Juan Pérez', 'Ana', 'Beto', 'Sara', 'Inés', //
@@ -322,6 +358,7 @@ void main() {
 
     test('es el mismo aunque cambien las mayúsculas o los espacios', () {
       expect(personHue('laura '), personHue('Laura'));
+      expect(personHue('andres'), personHue('Andrés'));
       expect(personHue('Laura'), isNot(personHue('Andrés')));
     });
 
