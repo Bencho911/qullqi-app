@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/security/confirm_identity.dart';
@@ -17,6 +18,7 @@ import 'package:inti/features/privacy/data/my_data.dart';
 import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
 import 'package:inti/features/profile/presentation/widgets/settings_block.dart';
+import 'package:inti/features/taxes/data/tax_document_provider.dart';
 
 /// Lo que guarda Inti, dicho como se dice en la app, en el orden en que se
 /// muestra. La clave es la sección de la copia.
@@ -83,11 +85,14 @@ class MyDataPage extends ConsumerWidget {
     final day = ref.watch(nowProvider).toIso8601String().split('T').first;
     final counts = data.value?.export.counts ?? const <String, int>{};
     final movements = counts['movimientos'] ?? 0;
+    final document = ref.watch(taxDocumentProvider);
     return AppPage(
       title: 'Tu información en Inti',
       subtitle: 'Es tuya: mírala, llévate una copia o elimínala.',
       grouped: true,
       children: [
+        // La copia sale con lo último que se tiene: si no es de hoy, se dice.
+        FreshnessNotice(myDataSources),
         SettingsBlock(
           title: 'Qué guardamos',
           withLeading: false,
@@ -98,6 +103,8 @@ class MyDataPage extends ConsumerWidget {
             FactRow('Nombre', user.fullName),
             FactRow('Correo', breakableEmail(user.email)),
             FactRow('Celular', user.phone),
+            if (document != null)
+              FactRow('Documento para impuestos', document.masked),
             RowTile(
               title: 'Lo que has registrado',
               subtitle: switch (data) {

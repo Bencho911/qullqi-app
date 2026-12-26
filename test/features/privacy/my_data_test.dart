@@ -16,6 +16,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/privacy/data/my_data.dart';
 import 'package:inti/features/privacy/domain/data_export.dart';
+import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 
@@ -83,6 +84,11 @@ void main() {
     final container = await openMyData(
       tester,
       overrides: [shareServiceProvider.overrideWithValue(share)],
+      prefs: {
+        'tax_document': '{"type":"cedula","number":"1020304821"}',
+        'settled_payments': ['arriendo@2026-11-1'],
+        'notices_dismissed': ['big:t2'],
+      },
     );
     await tapText(tester, 'Todo, para otra app');
     await typePin(tester, '123456');
@@ -107,6 +113,50 @@ void main() {
     }
     final invoice = (doc['facturas'] as List<dynamic>).first;
     expect((invoice as Map<String, dynamic>).keys, contains('concepto'));
+    // Lo que vive en el teléfono también es suyo.
+    final settings = doc['ajustes'] as Map<String, dynamic>;
+    expect(settings['apariencia'], 'Día');
+    expect(settings['avisos_encendidos'], hasLength(NoticeKind.values.length));
+    final answers = doc['respuestas'] as Map<String, dynamic>;
+    expect(answers['pagos_que_ya_hizo'], ['arriendo@2026-11-1']);
+    expect(answers['avisos_resueltos'], ['big:t2']);
+    final person = doc['persona'] as Map<String, dynamic>;
+    expect(person['documento'], {'tipo': 'Cédula', 'numero': '1020304821'});
+  });
+
+  testWidgets('dice si tiene tu documento, sin mostrarlo entero', (
+    tester,
+  ) async {
+    await openMyData(tester);
+    expect(find.text('Documento para impuestos'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await openMyData(
+      tester,
+      prefs: {'tax_document': '{"type":"cedula","number":"1020304821"}'},
+    );
+    expect(find.text('Documento para impuestos'), findsOneWidget);
+    expect(find.textContaining('1020304821'), findsNothing);
+  });
+
+  testWidgets('si algo no se pudo actualizar, lo dice antes de copiar', (
+    tester,
+  ) async {
+    var works = true;
+    final container = await openMyData(
+      tester,
+      overrides: [
+        quotesProvider.overrideWith(
+          (ref) => works
+              ? Stream.value(const [])
+              : Stream.error(Exception('sin respuesta')),
+        ),
+      ],
+    );
+    expect(find.textContaining('No pudimos actualizar'), findsNothing);
+    works = false;
+    container.invalidate(quotesProvider);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No pudimos actualizar'), findsOneWidget);
   });
 
   testWidgets('los movimientos salen para Excel', (tester) async {
