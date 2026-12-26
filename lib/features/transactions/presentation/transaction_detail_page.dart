@@ -28,7 +28,6 @@ import 'package:inti/features/transactions/domain/transfer_guess.dart';
 import 'package:inti/features/transactions/presentation/category_sheet.dart';
 import 'package:inti/features/transactions/presentation/category_style.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
-import 'package:inti/features/transactions/presentation/widgets/from_to.dart';
 import 'package:inti/features/transactions/presentation/widgets/merchant_bars.dart';
 import 'package:inti/features/transactions/presentation/widgets/transfer_question.dart';
 
@@ -421,9 +420,9 @@ class _AccountRow extends StatelessWidget {
     }
     return RowTile(
       leading: AccountBadge(a),
-      title: keepEnding('$verb ${a.shortName}'),
+      title: '$verb ${a.shortName}',
       subtitle: a.secondaryLine,
-      semanticLabel: sayEnding('$verb ${a.shortName}. ${a.secondaryLine}'),
+      semanticLabel: '$verb ${a.spokenName}. ${a.spokenLine}',
       onTap: () => context.push(Routes.account(a.id)),
     );
   }

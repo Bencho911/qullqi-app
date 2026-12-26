@@ -137,8 +137,7 @@ class PayoffRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rate = 'Cobra ${perYear(debt.annualRate)}';
-    // El lector no sabe leer los puntos de "Visa •• 4521".
-    final spokenName = payoff.name.replaceAll('••', 'terminada en');
+    final spokenName = Cop.spokenIn(payoff.name) ?? payoff.name;
     return RowTile(
       leading: LeadingText('$position'),
       title: payoff.name,

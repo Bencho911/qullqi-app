@@ -499,8 +499,8 @@ void main() {
       );
       // La más cara (27 %) va primero.
       expect(
-        tester.getTopLeft(find.text('Visa •• 4521')).dy,
-        lessThan(tester.getTopLeft(find.text('Mastercard •• 8812')).dy),
+        tester.getTopLeft(find.text('Visa ••\u00A04521')).dy,
+        lessThan(tester.getTopLeft(find.text('Mastercard ••\u00A08812')).dy),
       );
       handle.dispose();
     });
@@ -509,8 +509,8 @@ void main() {
       await openRoute(tester, Routes.debtPlan);
       await tapText(tester, 'La más pequeña primero');
       expect(
-        tester.getTopLeft(find.text('Mastercard •• 8812')).dy,
-        lessThan(tester.getTopLeft(find.text('Visa •• 4521')).dy),
+        tester.getTopLeft(find.text('Mastercard ••\u00A08812')).dy,
+        lessThan(tester.getTopLeft(find.text('Visa ••\u00A04521')).dy),
       );
     });
 

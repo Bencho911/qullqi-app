@@ -51,6 +51,8 @@ void main() {
         tester.getSemantics(tab('Cuentas')),
         isSemantics(isButton: true, isSelected: true, hasTapAction: true),
       );
+      // La pestaña termina de cargar lo suyo.
+      await tester.pumpAndSettle();
       handle.dispose();
     });
 

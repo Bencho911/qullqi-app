@@ -43,19 +43,24 @@ abstract final class Cop {
     r'([−-]?)\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)( mil\b| M\b)?',
   );
 
-  /// Una frase con sus montos en palabras, para el lector de pantalla: "Aquí
-  /// sueles gastar $35.000." -> "Aquí sueles gastar 35.000 pesos.". `null` si
-  /// no trae montos: se lee como está escrita.
+  static final RegExp _ending = RegExp('•{2,}[ \u00A0]');
+
+  /// Una frase como se dice en voz alta, para el lector de pantalla: "Aquí
+  /// sueles gastar $35.000." -> "Aquí sueles gastar 35.000 pesos.", "Visa ••
+  /// 4521" -> "Visa terminada en 4521". `null` si no trae montos ni números de
+  /// cuenta: se lee como está escrita.
   static String? spokenIn(String text) {
-    if (!text.contains(r'$')) return null;
-    return text.replaceAllMapped(_inText, (m) {
-      final unit = switch (m[3]) {
-        ' mil' => ' mil pesos',
-        ' M' => ' millones de pesos',
-        _ => ' pesos',
-      };
-      return '${m[1]!.isEmpty ? '' : 'menos '}${m[2]}$unit';
-    });
+    if (!text.contains(r'$') && !text.contains('••')) return null;
+    return text
+        .replaceAllMapped(_inText, (m) {
+          final unit = switch (m[3]) {
+            ' mil' => ' mil pesos',
+            ' M' => ' millones de pesos',
+            _ => ' pesos',
+          };
+          return '${m[1]!.isEmpty ? '' : 'menos '}${m[2]}$unit';
+        })
+        .replaceAll(_ending, 'terminada en ');
   }
 
   /// Porcentaje con coma decimal: 3.7 -> "3,7 %".

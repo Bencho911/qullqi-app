@@ -472,7 +472,7 @@ void main() {
       expect(find.text('Después'), findsOneWidget);
       expect(
         find.bySemanticsLabel(
-          'Tarjeta Visa •• 4521. Vence en 3 días. 1.320.000 pesos. '
+          'Tarjeta Visa ••\u00A04521. Vence en 3 días. 1.320.000 pesos. '
           'Pago mínimo 180.000 pesos. Te quedan 6.300.000 pesos después de '
           'pagarlo',
         ),
@@ -483,7 +483,7 @@ void main() {
 
     testWidgets('un pago lleva a donde se resuelve', (tester) async {
       final container = await open(tester, Routes.payments);
-      await tapText(tester, 'Tarjeta Visa •• 4521');
+      await tapText(tester, 'Tarjeta Visa ••\u00A04521');
       expect(
         container.read(routerProvider).state.uri.toString(),
         Routes.account('visa'),

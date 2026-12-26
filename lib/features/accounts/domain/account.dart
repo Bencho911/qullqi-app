@@ -112,7 +112,9 @@ class Account {
   /// Lo que la cuenta suma al patrimonio (las tarjetas restan).
   int get netValue => isCard ? -balance : balance;
 
-  String get _digits => last4.isEmpty ? '' : ' •• $last4';
+  /// Con un espacio que no se parte: "••" en un renglón y "4521" en el otro no
+  /// dice nada.
+  String get _digits => last4.isEmpty ? '' : ' ••\u00A0$last4';
   String get _spokenDigits => last4.isEmpty ? '' : ' terminada en $last4';
 
   /// Nombre corto y único en toda la app: "Nequi" o "Tarjeta Visa •• 4521".

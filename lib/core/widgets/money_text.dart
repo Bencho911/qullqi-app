@@ -138,6 +138,7 @@ class Figure extends StatelessWidget {
         Flexible(
           child: Text(
             label,
+            semanticsLabel: Cop.spokenIn(label),
             style: AppTypography.strong.copyWith(color: c.ink),
           ),
         ),

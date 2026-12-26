@@ -85,16 +85,14 @@ void main() {
     final container = await pumpApp(tester, clock: () => today);
     expect(container.read(homeDataProvider).requireValue.now, testNow);
     today = testNow.add(const Duration(days: 2));
-    for (final s in [
+    [
       AppLifecycleState.inactive,
       AppLifecycleState.hidden,
       AppLifecycleState.paused,
       AppLifecycleState.hidden,
       AppLifecycleState.inactive,
       AppLifecycleState.resumed,
-    ]) {
-      tester.binding.handleAppLifecycleStateChanged(s);
-    }
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
     await tester.pumpAndSettle();
     expect(container.read(homeDataProvider).requireValue.now, today);
   });

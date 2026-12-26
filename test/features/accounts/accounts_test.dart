@@ -273,11 +273,11 @@ void main() {
   group('Cómo se nombra', () {
     test('el lector de pantalla no oye "••"', () {
       final card = _account('v', 'Bancolombia', kind: AccountKind.creditCard);
-      expect(card.shortName, 'Tarjeta Bancolombia •• 1234');
-      expect(card.listName, 'Bancolombia •• 1234');
+      expect(card.shortName, 'Tarjeta Bancolombia ••\u00A01234');
+      expect(card.listName, 'Bancolombia ••\u00A01234');
       expect(card.spokenName, 'Tarjeta Bancolombia terminada en 1234');
       final savings = _account('a', 'Bancolombia');
-      expect(savings.detail, 'Ahorros •• 1234');
+      expect(savings.detail, 'Ahorros ••\u00A01234');
       expect(savings.spokenDetail, 'Ahorros terminada en 1234');
     });
 
@@ -893,7 +893,7 @@ void main() {
     testWidgets('detalle de tarjeta y de cuenta', (tester) async {
       final handle = tester.ensureSemantics();
       await openAccounts(tester);
-      await tapText(tester, 'Visa •• 4521');
+      await tapText(tester, 'Visa ••\u00A04521');
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/account_card_detail.png'),

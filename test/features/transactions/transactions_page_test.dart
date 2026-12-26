@@ -389,7 +389,7 @@ void main() {
         findsOneWidget,
       );
       await tapText(tester, 'Registrar gasto');
-      expect(find.text('Tarjeta Mastercard •• 8812'), findsOneWidget);
+      expect(find.text('Tarjeta Mastercard ••\u00A08812'), findsOneWidget);
       // Venir con la cuenta puesta no cuenta como algo escrito.
       await closeTask(tester);
       expect(find.text('¿Descartar este gasto?'), findsNothing);

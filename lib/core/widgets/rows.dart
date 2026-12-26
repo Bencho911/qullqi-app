@@ -157,6 +157,7 @@ class RowTile extends StatelessWidget {
       children: [
         Text(
           title,
+          semanticsLabel: Cop.spokenIn(title),
           maxLines: large ? null : titleMaxLines,
           overflow: large ? null : TextOverflow.ellipsis,
           style: titleStyle,

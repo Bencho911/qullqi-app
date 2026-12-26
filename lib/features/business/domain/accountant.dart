@@ -94,8 +94,10 @@ final String accountantCsvHeader = const [
   'Estado',
 ].join(';');
 
-/// Escapa una celda de CSV: comas, comillas y saltos van entre comillas.
-String csvCell(String v) {
+/// Escapa una celda de CSV: comas, comillas y saltos van entre comillas. El
+/// espacio que no se parte es cosa de la pantalla: aquí va uno común.
+String csvCell(String text) {
+  final v = text.replaceAll('\u00A0', ' ');
   final needsQuotes = v.contains(RegExp('[,;"\n\r]'));
   final escaped = v.replaceAll('"', '""');
   return needsQuotes ? '"$escaped"' : escaped;

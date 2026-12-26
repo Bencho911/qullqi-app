@@ -55,7 +55,7 @@ void main() {
     final notices = container.read(noticesProvider).requireValue;
     final titles = notices.map((n) => n.title).toList();
     expect(titles.first, 'Reconecta Davivienda');
-    expect(titles, contains('Paga tu tarjeta Visa •• 4521'));
+    expect(titles, contains('Paga tu tarjeta Visa ••\u00A04521'));
     expect(titles, contains('Te pasaste en Suscripciones'));
     expect(titles, contains('Vas en el 85 % de Mercado'));
     expect(titles, contains('2 movimientos parecen traslados'));

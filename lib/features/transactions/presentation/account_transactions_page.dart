@@ -12,7 +12,6 @@ import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
-import 'package:inti/features/transactions/presentation/widgets/from_to.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 import 'package:inti/features/transactions/presentation/widgets/period_header.dart';
 import 'package:inti/features/transactions/presentation/widgets/transactions_list.dart';
@@ -39,9 +38,7 @@ class AccountTransactionsPage extends ConsumerWidget {
           view: value,
           title: account == null
               ? null
-              : keepEnding(
-                  'Gastaste con ${account.shortName} en ${value.flow.name}',
-                ),
+              : 'Gastaste con ${account.shortName} en ${value.flow.name}',
           card: account?.isCard ?? false,
           onFilter: filters.set,
         ),
@@ -125,7 +122,7 @@ class _Empty extends StatelessWidget {
       );
     }
     return StateView(
-      title: keepEnding('Aún no hay movimientos en ${a.shortName}'),
+      title: 'Aún no hay movimientos en ${a.shortName}',
       message: a.isManual
           ? 'Anota lo que gastes o trae lo que ya pasó con el extracto.'
           : 'En cuanto el banco los mande, los ves aquí.',

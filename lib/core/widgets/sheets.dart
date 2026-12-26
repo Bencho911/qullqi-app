@@ -77,7 +77,7 @@ class _SheetFrame extends StatelessWidget {
     final content = Semantics(
       scopesRoute: true,
       namesRoute: true,
-      label: title,
+      label: Cop.spokenIn(title) ?? title,
       explicitChildNodes: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -110,6 +110,7 @@ class _SheetFrame extends StatelessWidget {
                     header: true,
                     child: Text(
                       title,
+                      semanticsLabel: Cop.spokenIn(title),
                       style: AppTypography.heading.copyWith(color: c.ink),
                     ),
                   ),

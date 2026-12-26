@@ -60,7 +60,7 @@ Tint? noticeTint(BuildContext context, Notice n) {
 /// "Visa terminada en 4521" y al final qué se hace.
 String noticeSpoken(Notice n, {String? before}) {
   String said(String text) {
-    final s = (Cop.spokenIn(text) ?? text).replaceAll('••', 'terminada en');
+    final s = Cop.spokenIn(text) ?? text;
     return s.endsWith('.') ? s : '$s.';
   }
 

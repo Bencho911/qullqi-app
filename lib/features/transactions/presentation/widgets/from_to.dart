@@ -30,13 +30,6 @@ class RouteEnd {
   final String? note;
 }
 
-/// "Visa •• 4521" se oye "Visa terminada en 4521": los puntos no se entienden
-/// al oírlos.
-String sayEnding(String text) => text.replaceAll('••', 'terminada en');
-
-/// Los puntos y la terminación de una cuenta van en el mismo renglón.
-String keepEnding(String text) => text.replaceAll('•• ', '••\u00A0');
-
 /// De dónde sale y a dónde llega la plata: dos cuentas unidas por una línea.
 /// Los nombres siempre van completos: es lo que hay que comprobar.
 class FromTo extends StatelessWidget {
@@ -77,7 +70,7 @@ class _End extends StatelessWidget {
         '${end.label} $name',
         ?a?.secondaryLine,
         if (note != null) Cop.spokenIn(note) ?? note,
-      ].map(sayEnding).join('. '),
+      ].map((t) => Cop.spokenIn(t) ?? t).join('. '),
       excludeSemantics: true,
       child: IntrinsicHeight(
         child: Row(
@@ -115,7 +108,7 @@ class _End extends StatelessWidget {
                       style: AppTypography.small.copyWith(color: c.inkMuted),
                     ),
                     Text(
-                      keepEnding(name),
+                      name,
                       style: AppTypography.heading.copyWith(color: c.ink),
                     ),
                     if (note != null)

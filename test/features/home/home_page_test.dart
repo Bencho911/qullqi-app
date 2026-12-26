@@ -27,7 +27,7 @@ class _Accounts implements AccountsRepository {
   Stream<List<Account>> watch() => stream;
 
   @override
-  Future<void> sync() async => onSync?.call();
+  Future<void> sync() => onSync?.call() ?? Future<void>.value();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -169,7 +169,7 @@ void main() {
 
     testWidgets('tocar un pago lleva a donde se resuelve', (tester) async {
       await pumpApp(tester, size: tall);
-      await tapNamed(tester, RegExp(r'^Tarjeta Visa .* Vence en 3 días'));
+      await tapNamed(tester, RegExp('^Tarjeta Visa .* Vence en 3 días'));
       expect(find.text('Disponible para gastar'), findsNothing);
       await goBack(tester);
       // Un pago fijo no tiene pantalla: su detalle sale en una hoja.

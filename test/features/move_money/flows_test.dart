@@ -723,7 +723,7 @@ void main() {
     ) async {
       await openAt(tester, Routes.moveMoney);
       await tapText(tester, 'Hacia');
-      await tapText(tester, 'Tarjeta Mastercard •• 8812');
+      await tapText(tester, 'Tarjeta Mastercard ••\u00A08812');
       expect(find.text('¿Cuánto vas a pagar?'), findsOneWidget);
       expect(find.text(r'$450.000'), findsOneWidget);
     });

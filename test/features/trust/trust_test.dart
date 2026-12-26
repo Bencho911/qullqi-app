@@ -84,7 +84,7 @@ void main() {
       );
       expect(a.isForeign, isFalse);
       expect(a.foreignBalance, isNull);
-      expect(a.secondaryLine, 'Billetera •• 1234');
+      expect(a.secondaryLine, 'Billetera ••\u00A01234');
     });
 
     testWidgets('agregar una cuenta en dólares', (tester) async {

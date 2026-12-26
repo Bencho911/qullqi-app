@@ -54,6 +54,12 @@ void main() {
     expect(Cop.spokenIn(r'Cerca de $300 mil'), 'Cerca de 300 mil pesos');
     expect(Cop.spokenIn(r'Unos $1,3 M'), 'Unos 1,3 millones de pesos');
     expect(Cop.spokenIn(r'Pagar $900'), 'Pagar 900 pesos');
+    // Los números de una cuenta: el lector no sabe leer los puntos.
+    expect(
+      Cop.spokenIn('Paga tu tarjeta Visa ••\u00A04521: \$1.320.000.'),
+      'Paga tu tarjeta Visa terminada en 4521: 1.320.000 pesos.',
+    );
+    expect(Cop.spokenIn('Cédula •••• 4242'), 'Cédula terminada en 4242');
     // Sin montos se lee como está escrita.
     expect(Cop.spokenIn('Llega hoy mismo.'), isNull);
   });
