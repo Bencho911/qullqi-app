@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,9 +12,13 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/account_owner.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
+import 'package:inti/features/accounts/presentation/widgets/ask_movements.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Ajustes de una cuenta o tarjeta: de quién es, si se puede mover plata
 /// desde ella, actualizarla y quitarla.
@@ -37,35 +39,6 @@ class AccountSettings extends ConsumerStatefulWidget {
 }
 
 enum _Doing { payments, refresh, remove }
-
-/// Cambia de quién es la cuenta [a] y ofrece deshacerlo.
-///
-/// Recibe el contexto de la app y no el de la pantalla: "Deshacer" se puede
-/// tocar después de salir de ella.
-Future<void> _setOwner(
-  BuildContext app,
-  AccountsRepository repo,
-  Account a,
-  Ownership owner, {
-  bool undo = true,
-}) async {
-  final ok = await runOrExplain(
-    app,
-    () => repo.setOwnership(a.id, owner),
-    failed: 'No pudimos cambiarla. Sigue como estaba.',
-  );
-  if (!ok || !app.mounted) return;
-  showToast(
-    app,
-    owner == Ownership.business
-        ? '${a.shortName} ahora es del negocio'
-        : '${a.shortName} ahora es personal',
-    actionLabel: undo ? 'Deshacer' : null,
-    onAction: undo
-        ? () => unawaited(_setOwner(app, repo, a, a.ownership, undo: false))
-        : null,
-  );
-}
 
 class _AccountSettingsState extends ConsumerState<AccountSettings>
     with BusyAction {
@@ -140,11 +113,41 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       ],
     );
     if (picked == null || picked == before || !mounted) return;
-    await _setOwner(
-      Navigator.of(context, rootNavigator: true).context,
-      _repo,
-      a,
-      picked,
+    final List<Transaction> all;
+    try {
+      all =
+          ref.read(transactionsProvider).value ??
+          await ref.read(transactionsProvider.future);
+    } on Object {
+      // Sin verlos no se sabría qué queda del otro lado.
+      if (!mounted) return;
+      showToast(
+        context,
+        'No pudimos ver los movimientos de ${a.shortName}. Sigue como estaba.',
+        kind: ToastKind.failed,
+      );
+      return;
+    }
+    if (!mounted) return;
+    final mine = movementsWith(a, all);
+    final along = mine.isEmpty
+        ? false
+        : await askMovements(
+            context,
+            account: a,
+            to: picked,
+            count: mine.length,
+          );
+    if (along == null || !mounted) return;
+    final owner = ref.read(accountOwnerProvider);
+    final ids = {if (along) ...mine.map((t) => t.id)};
+    await changeAndTell(
+      context,
+      () => owner.change(a.id, from: before, to: picked, movements: ids),
+      done: ownerChanged(a, picked, movements: ids.length, all: mine.length),
+      undo: () => owner.change(a.id, from: picked, to: before, movements: ids),
+      undone: ownerRestored(a, movements: ids.length),
+      failed: 'No pudimos cambiarla. Sigue como estaba.',
     );
   }
 
@@ -156,13 +159,13 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
         : 'Tu plata sigue en ${a.institution}.';
     final sure = await confirmDestructive(
       context,
-      title: a.isManual ? '¿Eliminar $name?' : '¿Desconectar $name?',
+      title: a.isManual ? '¿Eliminar $name?' : '¿Quitar $name?',
       message: a.isManual
           ? 'Se borra su saldo de ${Cop.format(a.balance)} y deja de contar en '
                 'tu patrimonio. Se quedan los movimientos que ya registraste.'
           : 'Dejas de ver ${a.isCard ? 'lo que debes' : 'su saldo'} y los '
                 'movimientos nuevos. Se quedan los que ya tienes. $kept',
-      confirmLabel: a.isManual ? 'Eliminar $name' : 'Desconectar $name',
+      confirmLabel: a.isManual ? 'Eliminar $name' : 'Quitar $name',
     );
     if (!sure || !mounted) return;
     final ok = await _run(
@@ -170,10 +173,10 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       () => _repo.remove(a.id),
       failed: a.isManual
           ? 'No pudimos eliminar $name. Sigue aquí.'
-          : 'No pudimos desconectar $name. Sigue conectada.',
+          : 'No pudimos quitar $name. Sigue conectada.',
     );
     if (!ok || !mounted) return;
-    showToast(context, a.isManual ? 'Eliminamos $name' : 'Desconectamos $name');
+    showToast(context, a.isManual ? 'Eliminamos $name' : 'Quitamos $name');
     widget.onRemoved();
   }
 
@@ -186,9 +189,9 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
     final removing = _doing == _Doing.remove;
     final (remove, consequence) = a.isManual
         ? ('Eliminar', 'Deja de contar en tu patrimonio')
-        : ('Desconectar', 'Quita el permiso que le diste a Inti');
+        : ('Quitar', 'Se acaba el permiso que le diste a Inti');
     final removeNote = removing
-        ? (a.isManual ? 'Eliminando…' : 'Desconectando…')
+        ? (a.isManual ? 'Eliminando…' : 'Quitando…')
         : consequence;
     return Section(
       title: a.isCard ? 'Ajustes de la tarjeta' : 'Ajustes de la cuenta',
