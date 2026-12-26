@@ -2,11 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -17,6 +22,7 @@ import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -319,6 +325,33 @@ void main() {
     works = true;
     await tapText(tester, 'Reintentar');
     expect(find.text('Reconecta Davivienda'), findsOneWidget);
+  });
+
+  test('una falla se sabe desde el primer momento, aunque se esté '
+      'reintentando sola', () async {
+    SharedPreferences.setMockInitialValues({
+      'session_user': jsonEncode(testUser.toJson()),
+    });
+    // Como en la app: `pumpApp` no reintenta.
+    final container = ProviderContainer(
+      retry: retryPolicy,
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(
+          await SharedPreferences.getInstance(),
+        ),
+        clockProvider.overrideWithValue(() => testNow),
+        mockLatencyProvider.overrideWithValue(Duration.zero),
+        budgetsProvider.overrideWith(
+          (ref) => Stream.error(Exception('sin respuesta')),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(noticesProvider, (_, _) {});
+    await pumpEventQueue();
+    final notices = container.read(noticesProvider);
+    expect(notices.hasError, isTrue);
+    expect(notices.isLoading, isTrue, reason: 'el botón dice «Cargando…»');
   });
 
   testWidgets('si falla una actualización, no borra lo que se leía y lo dice', (

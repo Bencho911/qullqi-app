@@ -124,6 +124,22 @@ void main() {
       expect(find.text(blocked), findsOneWidget);
     });
 
+    testWidgets('al abrirla se lo pregunta al teléfono, no a la memoria', (
+      tester,
+    ) async {
+      final phone = FakePhone();
+      final container = await openSettings(tester, phone);
+      await goBack(tester);
+      // Un cambio que Inti no alcanzó a notar.
+      phone.allows = false;
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.notificationSettings),
+      );
+      await tester.pumpAndSettle();
+      expect(isOn(tester), isFalse);
+      expect(find.text(blocked), findsOneWidget);
+    });
+
     testWidgets('si los quitan afuera, al volver lo dice', (tester) async {
       final phone = FakePhone();
       await openSettings(tester, phone);

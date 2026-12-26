@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
+import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/widgets/widgets.dart';
 
 import '../helpers/actions.dart';
 import '../helpers/pump.dart';
+import '../helpers/screens.dart';
 
 Finder scopeOption(String label) =>
     find.descendant(of: find.byType(ScopeSwitcher), matching: find.text(label));
@@ -128,6 +132,107 @@ void main() {
       expect(find.text('¿Qué quieres hacer?'), findsNothing);
       await closeTask(tester);
       expect(onHome, findsOneWidget);
+    });
+
+    /// Lo que se puede crear, de izquierda a derecha.
+    List<String> creations(WidgetTester tester) => [
+      for (final e
+          in find
+              .descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(AppChip),
+              )
+              .evaluate())
+        (e.widget as AppChip).label,
+    ];
+
+    for (final (where, route, order) in [
+      ('Inicio', Routes.home, ['Presupuesto', 'Meta', 'Cuenta']),
+      ('Movimientos', Routes.transactions, ['Presupuesto', 'Meta', 'Cuenta']),
+      ('Pagos', Routes.payments, ['Presupuesto', 'Meta', 'Cuenta']),
+      ('Presupuestos', Routes.budgets, ['Presupuesto', 'Meta', 'Cuenta']),
+      ('Metas', Routes.goals, ['Meta', 'Presupuesto', 'Cuenta']),
+      ('Cuentas', Routes.accounts, ['Cuenta', 'Presupuesto', 'Meta']),
+    ]) {
+      testWidgets('«Crear» desde $where empieza por ${order.first}', (
+        tester,
+      ) async {
+        final container = await pumpApp(tester);
+        container.read(routerProvider).go(route);
+        await tester.pumpAndSettle();
+        await tapNamed(tester, 'Registrar o mover plata');
+        expect(creations(tester), order);
+      });
+    }
+
+    testWidgets('en Metas sigue siendo la primera tras tocar la pestaña', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      container.read(routerProvider).go(Routes.goals);
+      await tester.pumpAndSettle();
+      await tester.tap(tab('Planes'));
+      await tester.pumpAndSettle();
+      await tapNamed(tester, 'Registrar o mover plata');
+      expect(creations(tester).first, 'Meta');
+    });
+
+    for (final (what, title) in [
+      ('Presupuesto', 'Presupuesto nuevo'),
+      ('Meta', 'Meta nueva'),
+      ('Cuenta', 'Conectar un banco'),
+    ]) {
+      testWidgets('«Crear» $what abre su pantalla', (tester) async {
+        await pumpApp(tester);
+        await tapNamed(tester, 'Registrar o mover plata');
+        await tapText(tester, what);
+        expect(find.text('¿Qué quieres hacer?'), findsNothing);
+        expect(find.text(title), findsWidgets);
+      });
+    }
+
+    testWidgets('el lector oye cada una completa', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester);
+      await tapNamed(tester, 'Registrar o mover plata');
+      for (final name in [
+        'Crear un presupuesto',
+        'Crear una meta',
+        'Agregar una cuenta',
+      ]) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(name)),
+          isSemantics(isButton: true, hasTapAction: true),
+          reason: name,
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('en un teléfono de 640 de alto se ve entera, sin bajar', (
+      tester,
+    ) async {
+      try {
+        await openScreen(
+          tester,
+          screens.firstWhere((s) => s.name == '20-hoja-agregar'),
+          size: const Size(360, 640),
+        );
+      } finally {
+        resetPlatform();
+      }
+      final list = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(list.position.maxScrollExtent, 0);
+      // Lo de todos los días, arriba.
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      expect(top('Registrar gasto'), lessThan(top('Mover plata')));
+      expect(top('Mover plata'), lessThan(top('Dividir una cuenta')));
+      expect(top('Importar extracto'), lessThan(top('Crear')));
     });
   });
 
