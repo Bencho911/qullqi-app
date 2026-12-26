@@ -21,7 +21,6 @@ import 'package:inti/features/sharing/presentation/widgets/group_log.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_sheets.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
 import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
-import 'package:inti/features/sharing/presentation/widgets/undo.dart';
 
 /// Un grupo: cómo vas tú, quién le debe a quién y en qué se ha ido la plata.
 class GroupDetailPage extends ConsumerStatefulWidget {
@@ -79,7 +78,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     }, failed: 'No pudimos anotar el pago. Las cuentas siguen como estaban.');
     if (!ok || !mounted) return;
     final t = paid.first;
-    showUndoable(
+    showUndo(
       context,
       paid.length == a.transfers.length
           ? 'Quedaron a mano en ${a.group.name}'
@@ -87,6 +86,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
           ? 'Anotamos ${paid.length} pagos'
           : paidBackLine(a.person(t.from), a.person(t.to), t.amount),
       undo: () => repo.deleteSettlements({for (final s in done) s.id}),
+      undone: 'Las cuentas de ${a.group.name} quedaron como estaban',
       failed: 'No pudimos deshacerlo. El pago sigue anotado.',
     );
   }
@@ -100,10 +100,11 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       failed: 'No pudimos eliminar ${e.title}. Sigue en las cuentas.',
     );
     if (!ok || !mounted) return;
-    showUndoable(
+    showUndo(
       context,
       'Eliminamos ${e.title}',
       undo: () => repo.restoreExpense(e.id),
+      undone: '${e.title} volvió a las cuentas',
       failed: 'No pudimos recuperar ${e.title}. Anótalo de nuevo.',
     );
   }
@@ -117,10 +118,11 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       failed: 'No pudimos eliminar el pago. Sigue anotado.',
     );
     if (!ok || !mounted) return;
-    showUndoable(
+    showUndo(
       context,
       'Eliminamos el pago',
       undo: () => repo.restoreSettlements({s.id}),
+      undone: 'El pago volvió a las cuentas',
       failed: 'No pudimos recuperar el pago. Anótalo de nuevo.',
     );
   }
@@ -160,10 +162,11 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       failed: 'No pudimos sacar a ${p.name}. Sigue en el grupo.',
     );
     if (!ok || !mounted) return;
-    showUndoable(
+    showUndo(
       context,
       'Sacamos a ${p.name} de ${group.name}',
       undo: () => repo.restoreMember(groupId: group.id, personId: p.id),
+      undone: '${p.name} sigue en ${group.name}',
       failed: 'No pudimos deshacerlo. Agrega a ${p.name} de nuevo.',
     );
   }

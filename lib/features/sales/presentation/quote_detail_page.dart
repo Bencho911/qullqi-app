@@ -16,7 +16,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
-import 'package:inti/features/business/presentation/widgets/undo.dart';
 import 'package:inti/features/sales/data/billing.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
@@ -126,7 +125,6 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
       done,
       undo: () => repo.setStatus(q.id, q.status),
       undone: 'La cotización ${q.number} quedó como estaba',
-      failed: 'No pudimos deshacerlo. Intenta de nuevo.',
     );
   }
 

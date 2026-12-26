@@ -21,7 +21,6 @@ import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
-import 'package:inti/features/business/presentation/widgets/undo.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// Pagos por confirmar: de a uno, si este depósito es el pago de esa factura.
@@ -83,7 +82,6 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
         if (mounted) setState(() => _answers.remove(s.id));
       },
       undone: 'Te lo preguntamos otra vez',
-      failed: 'No pudimos deshacerlo. Intenta de nuevo.',
     );
   }
 

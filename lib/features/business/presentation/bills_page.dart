@@ -21,7 +21,6 @@ import 'package:inti/features/business/presentation/widgets/due_landscape.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
-import 'package:inti/features/business/presentation/widgets/undo.dart';
 import 'package:inti/features/home/presentation/widgets/payment_row.dart'
     show urgentDays;
 import 'package:inti/features/transactions/domain/transaction.dart';

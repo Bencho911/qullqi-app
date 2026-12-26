@@ -23,7 +23,6 @@ import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/ask_account.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
-import 'package:inti/features/business/presentation/widgets/undo.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/payment_link_sheet.dart';
@@ -144,7 +143,6 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
       'Listo, no es el de ${s.invoice.number}',
       undo: () => dismissed.restore(s.id),
       undone: 'Te lo preguntamos otra vez',
-      failed: 'No pudimos deshacerlo. Intenta de nuevo.',
     );
   }
 

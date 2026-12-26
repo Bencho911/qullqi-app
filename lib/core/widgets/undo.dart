@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/toast.dart';
 
 /// Contexto que sigue vivo aunque se cierre la pantalla: para avisar cómo
-/// salió algo que terminó después de salir.
+/// salió algo, y deshacerlo, desde donde la persona haya quedado.
 BuildContext lastingContext(BuildContext context) =>
     Navigator.of(context, rootNavigator: true).context;
 
@@ -18,7 +19,7 @@ void showUndo(
   String message, {
   required Future<void> Function() undo,
   required String undone,
-  required String failed,
+  String failed = 'No pudimos deshacerlo. Intenta de nuevo.',
 }) {
   final root = lastingContext(context);
   showToast(
@@ -37,6 +38,29 @@ Future<void> _undo(
 ) async {
   final ok = await runOrExplain(root, undo, failed: failed);
   if (ok && root.mounted) showToast(root, undone, kind: ToastKind.info);
+}
+
+/// Hace un cambio y avisa, con "Deshacer" si se puede. Si falla, dice qué no se
+/// hizo. Sirve aunque la pantalla se cierre mientras tanto.
+///
+/// [done] es cómo quedó, y [undone], cómo queda si se deshace.
+Future<bool> changeAndTell(
+  BuildContext context,
+  Future<void> Function() change, {
+  required String done,
+  Future<void> Function()? undo,
+  String undone = 'Quedó como estaba',
+  String failed = 'No pudimos guardar el cambio. Intenta de nuevo.',
+}) async {
+  final root = lastingContext(context);
+  final ok = await runOrExplain(root, change, failed: failed);
+  if (!ok || !root.mounted) return ok;
+  if (undo == null) {
+    showToast(root, done);
+  } else {
+    showUndo(root, done, undo: undo, undone: undone);
+  }
+  return ok;
 }
 
 /// Elimina algo que se puede devolver: lo hace de una vez y ofrece

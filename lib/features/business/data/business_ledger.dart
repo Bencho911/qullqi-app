@@ -1,10 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/data/one_step.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -127,14 +126,11 @@ class BusinessLedger {
   }) async {
     // Pudo quedar de un intento que se cortó a la mitad.
     await _forget(tx.id);
-    await ledger.transactions.add(tx);
-    var moved = false;
+    await ledger.post(tx);
     try {
-      await ledger.accounts.applyDelta(tx.accountId, tx.signedAmount);
-      moved = true;
       await close();
     } on Object {
-      await (moved ? ledger.remove(tx) : ledger.transactions.delete(tx.id));
+      await ledger.remove(tx);
       rethrow;
     }
   }

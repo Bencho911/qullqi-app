@@ -18,7 +18,6 @@ import 'package:inti/features/sharing/presentation/widgets/net_figure.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
 import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
-import 'package:inti/features/sharing/presentation/widgets/undo.dart';
 
 /// Deudas entre personas: quién te debe, a quién le debes y cuánto.
 class PersonDebtsPage extends ConsumerStatefulWidget {
@@ -84,7 +83,13 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
   }) async {
     final ok = await runBusy(action, failed: failed);
     if (!ok || !mounted) return;
-    showUndoable(context, done, undo: undo, failed: undoFailed);
+    showUndo(
+      context,
+      done,
+      undo: undo,
+      undone: 'La deuda quedó como estaba',
+      failed: undoFailed,
+    );
   }
 
   @override
