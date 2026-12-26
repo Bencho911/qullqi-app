@@ -124,6 +124,70 @@ void main() {
       expect(s.single.invoice.id, '1');
     });
 
+    test('el pago justo va a la que cuadra, no a la más vieja', () {
+      final old = invoice('1', 'Café Origen', 1000000, DateTime(2026, 10, 4));
+      final same = invoice('2', 'Café Origen', 1030000, DateTime(2026, 10, 14));
+      final s = suggestMatches(
+        invoices: [old, same],
+        transactions: [
+          deposit('d', 'Pago Café Origen', same.total, DateTime(2026, 10, 22)),
+        ],
+        now: now,
+      );
+      expect(s.single.invoice.id, '2');
+      expect(s.single.confidence, MatchConfidence.exact);
+    });
+
+    test('con el mismo valor, gana la del cliente que nombra el banco', () {
+      final other = invoice('1', 'Tienda Ruda', 900000, DateTime(2026, 10));
+      final s = suggestMatches(
+        invoices: [other, f],
+        transactions: [
+          deposit('d', 'Pago Cafe Origen', f.total, DateTime(2026, 10, 22)),
+          deposit('e', 'Transferencia', f.total, DateTime(2026, 10, 23)),
+        ],
+        now: now,
+      );
+      expect(
+        {for (final m in s) m.invoice.client: m.deposit.id},
+        {'Tienda Ruda': 'e', 'Café Origen S.A.S.': 'd'},
+      );
+    });
+
+    test('si se parece a dos, va a la de menor diferencia', () {
+      final far = invoice('1', 'Café Origen', 1000000, DateTime(2026, 10, 4));
+      final near = invoice('2', 'Café Origen', 1030000, DateTime(2026, 10, 5));
+      final s = suggestMatches(
+        invoices: [far, near],
+        transactions: [
+          deposit(
+            'd',
+            'Pago Café Origen',
+            near.total - 5000,
+            DateTime(2026, 10, 22),
+          ),
+        ],
+        now: now,
+      );
+      expect(s.single.invoice.id, '2');
+      expect(s.single.confidence, MatchConfidence.likely);
+    });
+
+    test('el cliente de cada mes: el primer pago es de la primera', () {
+      final september = invoice('1', 'Studio Norte', 800000, DateTime(2026, 9));
+      final october = invoice('2', 'Studio Norte', 800000, DateTime(2026, 10));
+      final s = suggestMatches(
+        invoices: [october, september],
+        // Como llegan de los movimientos: el más reciente primero.
+        transactions: [
+          deposit('d2', 'Studio Norte', october.total, DateTime(2026, 10, 20)),
+          deposit('d1', 'Studio Norte', october.total, DateTime(2026, 9, 20)),
+        ],
+        now: now,
+      );
+      expect([for (final m in s) m.id], ['1:d1', '2:d2']);
+    });
+
     test('el depósito que ya pagó una factura no sirve para otra igual', () {
       final g = invoice('2', 'Café Origen S.A.S.', 900000, f.issued);
       final paid = f.paid(DateTime(2026, 10, 22));

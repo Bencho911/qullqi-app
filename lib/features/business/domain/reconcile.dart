@@ -99,8 +99,38 @@ bool _names(Transaction deposit, String client) {
   return key.isNotEmpty && normalizeForSearch(deposit.title).contains(key);
 }
 
-/// Cruza facturas sin pagar con depósitos del negocio que llegaron después de
-/// registrarlas. Un depósito se usa una sola vez y gana el de mismo valor.
+/// Qué tan bien calza un depósito con una factura: 0 si trae el mismo valor y
+/// nombra al cliente, 1 si trae el mismo valor y 2 si se parece. `null` si no
+/// calza.
+int? _fit(Transaction deposit, Invoice i) {
+  final gap = (deposit.amount - i.total).abs();
+  if (gap == 0) return _names(deposit, i.client) ? 0 : 1;
+  final similar = gap <= i.total * _likelyTolerance;
+  return similar && _names(deposit, i.client) ? 2 : null;
+}
+
+/// Un depósito que calza con una factura: qué tan bien, y el puesto de ella
+/// entre las que se deben, de la más vieja a la más nueva.
+typedef _Candidate = ({int fit, int order, ReconcileSuggestion match});
+
+/// De lo más seguro a lo menos (ver [suggestMatches]).
+int _bestFirst(_Candidate a, _Candidate b) {
+  final byFit = a.fit.compareTo(b.fit);
+  if (byFit != 0) return byFit;
+  final byGap = a.match.difference.abs().compareTo(b.match.difference.abs());
+  if (byGap != 0) return byGap;
+  final byInvoice = a.order.compareTo(b.order);
+  if (byInvoice != 0) return byInvoice;
+  return a.match.deposit.date.compareTo(b.match.deposit.date);
+}
+
+/// Cruza facturas sin pagar con depósitos del negocio que llegaron desde el día
+/// en que se hicieron. Cada depósito se propone para una sola factura.
+///
+/// Se reparten de lo más seguro a lo menos: primero lo que cuadra exacto y
+/// después lo que se parece, de la menor diferencia a la mayor. Así una factura
+/// vieja no se queda con el pago justo de otra. Si dos cuadran igual, el primer
+/// depósito es de la primera factura.
 List<ReconcileSuggestion> suggestMatches({
   required List<Invoice> invoices,
   required List<Transaction> transactions,
@@ -120,35 +150,31 @@ List<ReconcileSuggestion> suggestMatches({
       .toList();
   final open = invoices.where((i) => i.paidOn == null).toList()
     ..sort((a, b) => a.issued.compareTo(b.issued));
+  final candidates = <_Candidate>[
+    for (final (order, i) in open.indexed)
+      for (final d in deposits)
+        if (_fit(d, i) case final fit?
+            when !dismissed.contains('${i.id}:${d.id}') &&
+                !dateOnly(d.date).isBefore(dateOnly(i.issued)) &&
+                daysBetween(d.date, now) >= 0)
+          (
+            fit: fit,
+            order: order,
+            match: ReconcileSuggestion(
+              invoice: i,
+              deposit: d,
+              confidence: fit < 2
+                  ? MatchConfidence.exact
+                  : MatchConfidence.likely,
+            ),
+          ),
+  ]..sort(_bestFirst);
+
+  final found = <int, ReconcileSuggestion>{};
   final used = <String>{};
-  final out = <ReconcileSuggestion>[];
-  for (final i in open) {
-    Transaction? exact;
-    Transaction? likely;
-    for (final d in deposits) {
-      if (used.contains(d.id)) continue;
-      if (dismissed.contains('${i.id}:${d.id}')) continue;
-      if (dateOnly(d.date).isBefore(dateOnly(i.issued))) continue;
-      if (daysBetween(d.date, now) < 0) continue;
-      if (d.amount == i.total) {
-        exact ??= d;
-      } else if ((d.amount - i.total).abs() <= i.total * _likelyTolerance &&
-          _names(d, i.client)) {
-        likely ??= d;
-      }
-    }
-    final pick = exact ?? likely;
-    if (pick == null) continue;
-    used.add(pick.id);
-    out.add(
-      ReconcileSuggestion(
-        invoice: i,
-        deposit: pick,
-        confidence: exact != null
-            ? MatchConfidence.exact
-            : MatchConfidence.likely,
-      ),
-    );
+  for (final c in candidates) {
+    if (found.containsKey(c.order) || !used.add(c.match.deposit.id)) continue;
+    found[c.order] = c.match;
   }
-  return out;
+  return [for (final order in found.keys.toList()..sort()) found[order]!];
 }
