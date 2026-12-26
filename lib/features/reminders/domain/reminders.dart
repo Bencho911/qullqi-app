@@ -85,8 +85,9 @@ DateTime _at(DateTime day, int hour) =>
 
 /// Los recordatorios que hay que programar a partir de lo que viene.
 ///
-/// Respeta qué tipos de aviso quiere la persona y no programa nada en el
-/// pasado. Del más próximo al más lejano, hasta [maxReminders].
+/// Respeta qué tipos de aviso quiere la persona, no programa nada en el pasado
+/// y no recuerda lo que ya se dio por visto ([dismissed], los ids de los
+/// avisos cerrados). Del más próximo al más lejano, hasta [maxReminders].
 List<Reminder> buildReminders({
   required DateTime now,
   required List<UpcomingPayment> payments,
@@ -96,6 +97,7 @@ List<Reminder> buildReminders({
   required List<Obligation> obligations,
   required Set<NoticeKind> enabled,
   required bool hasBusiness,
+  Set<String> dismissed = const {},
 }) {
   final out = <Reminder>[];
 
@@ -126,13 +128,21 @@ List<Reminder> buildReminders({
     for (final p in payments) {
       if (p.ownership == Ownership.business && !hasBusiness) continue;
       final due = dateOnly(p.due);
-      final title = p.kind == PaymentKind.card
-          ? 'Paga tu ${lowerFirst(p.title)}'
-          : p.title;
+      final amount = Cop.format(p.amount);
       final route = p.route ?? Routes.payments;
-      final body = p.minimum == null
-          ? Cop.format(p.amount)
-          : '${Cop.format(p.amount)} · mínimo ${Cop.format(p.minimum!)}';
+      final (title, body) = p.minimumCovered
+          ? (
+              'Evita los intereses de tu ${lowerFirst(p.title)}',
+              'Ya cubriste el mínimo. Faltan $amount del pago total.',
+            )
+          : p.kind == PaymentKind.card
+          ? (
+              'Paga tu ${lowerFirst(p.title)}',
+              p.minimum == null
+                  ? amount
+                  : '$amount, mínimo ${Cop.format(p.minimum!)}',
+            )
+          : (p.title, amount);
       add(
         key: 'pago:${p.id}:3',
         kind: NoticeKind.payments,
@@ -175,7 +185,7 @@ List<Reminder> buildReminders({
   if (enabled.contains(NoticeKind.investments)) {
     for (final i in investments) {
       final m = i.maturity;
-      if (m == null) continue;
+      if (m == null || dismissed.contains(maturityNoticeId(i))) continue;
       add(
         key: 'cdt:${i.id}',
         kind: NoticeKind.investments,
@@ -185,7 +195,9 @@ List<Reminder> buildReminders({
         ),
         title: 'Se acerca el vencimiento de ${i.name}',
         subtitle: 'Vence el ${Dates.dayMonth(m)}',
-        body: 'Decide si lo renuevas o lo retiras en ${i.place}.',
+        body: fullSentences([
+          'Decide si lo renuevas o lo retiras en ${i.place}',
+        ]),
         route: Routes.investment(i.id),
       );
     }
@@ -210,6 +222,7 @@ List<Reminder> buildReminders({
 
   if (enabled.contains(NoticeKind.obligations)) {
     for (final o in obligations) {
+      if (dismissed.contains(taxNoticeId(o))) continue;
       final due = dateOnly(o.due);
       add(
         key: 'impuesto:${o.id}:7',
@@ -220,7 +233,10 @@ List<Reminder> buildReminders({
         ),
         title: o.title,
         subtitle: 'Vence el ${Dates.dayMonth(due)}',
-        body: '${o.detail}. Fecha de referencia: confírmala en la DIAN.',
+        body: fullSentences([
+          o.detail,
+          'Fecha de referencia: confírmala en la DIAN',
+        ]),
         route: Routes.taxes,
       );
     }

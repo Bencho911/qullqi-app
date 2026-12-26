@@ -5,7 +5,6 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
-import 'package:inti/core/storage/stored_set.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
@@ -13,6 +12,7 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/notifications/data/dismissed_notices.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
@@ -20,6 +20,8 @@ import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+
+export 'package:inti/features/notifications/data/dismissed_notices.dart';
 
 /// Fuentes de los avisos (para reintentar si alguna falla).
 final List<ProviderBase<Object?>> noticeSources = [
@@ -32,29 +34,18 @@ final List<ProviderBase<Object?>> noticeSources = [
   billsProvider,
 ];
 
-/// Avisos que la persona dio por resueltos sin que cambiara nada en sus datos:
-/// "fueron dos compras", "ya sé que vence".
-final dismissedNoticesProvider =
-    NotifierProvider<DismissedNoticesNotifier, Set<String>>(
-      DismissedNoticesNotifier.new,
-    );
-
-class DismissedNoticesNotifier extends StoredSet {
-  DismissedNoticesNotifier() : super('notices_dismissed');
-}
-
 /// Avisos vigentes, ya filtrados por lo que la persona eligió recibir y por lo
 /// que ya dio por resuelto.
 final noticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
+  final all = ref.watch(_allNoticesProvider);
   final dismissed = ref.watch(dismissedNoticesProvider);
-  return ref
-      .watch(_allNoticesProvider)
-      .whenData(
-        (all) => [
-          for (final n in all)
-            if (!dismissed.contains(n.id)) n,
-        ],
-      );
+  return combineAsync(
+    [all],
+    () => [
+      for (final n in all.requireValue)
+        if (!dismissed.contains(n.id)) n,
+    ],
+  );
 });
 
 final _allNoticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
@@ -135,10 +126,3 @@ final pendingNoticesCountProvider = Provider<int>(
       .where((n) => n.actionable)
       .length,
 );
-
-/// Novedades que aún no se han visto.
-final unreadNotificationsProvider = Provider<int>((ref) {
-  final notices = ref.watch(noticesProvider).value ?? const <Notice>[];
-  final seen = ref.watch(seenNoticesProvider);
-  return notices.where((n) => !seen.contains(n.id)).length;
-});

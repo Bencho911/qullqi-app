@@ -120,7 +120,7 @@ final widgetSnapshotProvider = Provider<WidgetSnapshot?>((ref) {
   if (data == null) return null;
   return buildWidgetSnapshot(
     data: data,
-    unread: ref.watch(unreadNotificationsProvider),
+    unread: ref.watch(pendingNoticesCountProvider),
     firstName: ref.watch(currentUserProvider).firstName,
     showAmounts: ref.watch(widgetAmountsProvider),
   );

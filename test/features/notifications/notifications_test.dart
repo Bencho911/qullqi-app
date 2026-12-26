@@ -7,12 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -150,6 +154,126 @@ void main() {
     handle.dispose();
   });
 
+  group('Los que no se van solos se pueden cerrar', () {
+    testWidgets('desde Avisos, con Deshacer', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await pumpApp(tester, size: const Size(390, 2400));
+      int bell() => container.read(pendingNoticesCountProvider);
+      final before = bell();
+      await openNotifications(tester);
+      expect(find.text('Se acerca el vencimiento de CDT Confiar'), findsOne);
+      // El lector sabe de qué aviso es el botón.
+      expect(
+        tester.getSemantics(find.text('Ya lo sé')),
+        isSemantics(
+          label: 'Ya lo sé',
+          hint: 'Se acerca el vencimiento de CDT Confiar',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      await tapText(tester, 'Ya lo sé');
+      expect(
+        find.text('Se acerca el vencimiento de CDT Confiar'),
+        findsNothing,
+      );
+      expect(find.text('Listo, no te lo recordamos más'), findsOneWidget);
+      expect(bell(), before - 1);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Se acerca el vencimiento de CDT Confiar'), findsOne);
+      expect(bell(), before);
+      handle.dispose();
+    });
+
+    testWidgets('se recuerda al volver a abrir la app', (tester) async {
+      final container = await pumpApp(
+        tester,
+        prefs: {
+          'notices_dismissed': ['maturity:cdt-confiar:2026-10-30'],
+        },
+      );
+      expect(
+        container.read(noticesProvider).requireValue.map((n) => n.title),
+        isNot(contains('Se acerca el vencimiento de CDT Confiar')),
+      );
+    });
+
+    testWidgets('un cobro duplicado se aclara en el movimiento y se va de '
+        'todas partes', (tester) async {
+      final container = await pumpApp(tester, size: const Size(390, 2400));
+      final duplicate = container
+          .read(noticesProvider)
+          .requireValue
+          .firstWhere((n) => n.title.startsWith('Posible cobro duplicado'));
+      unawaited(container.read(routerProvider).push<void>(duplicate.route));
+      await tester.pumpAndSettle();
+      expect(find.text('Puede estar cobrado dos veces'), findsOneWidget);
+      await tapText(tester, 'Fueron dos compras');
+      expect(find.text('Puede estar cobrado dos veces'), findsNothing);
+      expect(
+        container.read(noticesProvider).requireValue.map((n) => n.id),
+        isNot(contains(duplicate.id)),
+      );
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Puede estar cobrado dos veces'), findsOneWidget);
+    });
+  });
+
+  testWidgets('resolver todo deja la campana en cero', (tester) async {
+    final container = await pumpApp(tester, size: const Size(390, 2400));
+    int bell() => container.read(pendingNoticesCountProvider);
+    expect(bell(), 8);
+    unawaited(
+      container.read(accountsRepositoryProvider).reconnect('davivienda'),
+    );
+    unawaited(
+      container
+          .read(investmentsRepositoryProvider)
+          .reconnect('pension-proteccion'),
+    );
+    final business = container.read(businessLedgerProvider);
+    final bill = container
+        .read(billsProvider)
+        .requireValue
+        .firstWhere((b) => b.supplier == 'Papelería El Norte');
+    unawaited(business.pay(bill.id, accountId: 'daviplata'));
+    unawaited(
+      business.confirm(
+        container.read(reconcileSuggestionsProvider).requireValue.single,
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Con el mínimo de la tarjeta alcanza para que deje de insistir.
+    unawaited(
+      container.read(accountsRepositoryProvider).applyDelta('visa', 180000),
+    );
+    final transactions = container.read(transactionsRepositoryProvider);
+    for (final t in container.read(transactionsProvider).requireValue) {
+      if (t.needsReview) {
+        unawaited(transactions.update(t.copyWith(needsReview: false)));
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(bell(), 2);
+    await openNotifications(tester);
+    expect(
+      find.text(
+        r'Si pagas $1.140.000 hasta el 27 de octubre, no te cobran intereses.',
+      ),
+      findsOneWidget,
+    );
+    await tapText(tester, 'Fueron dos compras');
+    await tapText(tester, 'Ya lo sé');
+    expect(bell(), 0);
+    expect(find.text('Todo en orden'), findsOneWidget);
+    await goBack(tester);
+    expect(find.byTooltip('Avisos'), findsOneWidget);
+    expect(
+      find.text('Todo en orden. No tienes nada por resolver.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('sin nada por resolver lo celebra y deja las novedades', (
     tester,
   ) async {
@@ -186,9 +310,37 @@ void main() {
     unawaited(container.read(routerProvider).push<void>(Routes.notifications));
     await tester.pumpAndSettle();
     expect(find.text('No pudimos cargar tus avisos'), findsOneWidget);
+    // El cielo de la falla llega hasta arriba, sin una franja con título.
+    final page = find.ancestor(
+      of: find.text('No pudimos cargar tus avisos'),
+      matching: find.byType(AppPage),
+    );
+    expect(tester.widget<AppPage>(page).sky, isTrue);
     works = true;
     await tapText(tester, 'Reintentar');
     expect(find.text('Reconecta Davivienda'), findsOneWidget);
+  });
+
+  testWidgets('si falla una actualización, no borra lo que se leía y lo dice', (
+    tester,
+  ) async {
+    var works = true;
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        budgetsProvider.overrideWith(
+          (ref) => works
+              ? Stream.value(const [])
+              : Stream.error(Exception('sin respuesta')),
+        ),
+      ],
+    );
+    await openNotifications(tester);
+    works = false;
+    container.invalidate(budgetsProvider);
+    await tester.pumpAndSettle();
+    expect(find.text('Reconecta Davivienda'), findsOneWidget);
+    expect(find.text('No pudimos actualizar tus presupuestos'), findsOneWidget);
   });
 
   testWidgets('apagar un tipo de aviso lo quita', (tester) async {

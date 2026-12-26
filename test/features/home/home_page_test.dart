@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
@@ -14,9 +15,14 @@ import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
+import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/investments/domain/investment.dart';
+import 'package:inti/features/notifications/data/notices.dart';
+import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
@@ -147,8 +153,131 @@ void main() {
     });
   });
 
+  group('Por resolver', () {
+    /// Nada que reconectar, revisar ni confirmar; quedan los pagos.
+    final onlyPayments = <Override>[
+      investmentsProvider.overrideWith((ref) => Stream.value(const [])),
+      transactionsProvider.overrideWith((ref) => Stream.value(const [])),
+      accountsProvider.overrideWith(
+        (ref) =>
+            MockAccountsRepository(
+              now: () => testNow,
+              latency: Duration.zero,
+            ).watch().map(
+              (all) => [
+                for (final a in all)
+                  a.copyWith(status: ConnectionStatus.connected),
+              ],
+            ),
+      ),
+    ];
+    const allSorted = 'Todo en orden. No tienes nada por resolver.';
+
+    testWidgets('se llama y cuenta igual que la campana, y dice cuántos son '
+        'pagos', (tester) async {
+      final container = await pumpApp(tester, size: tall);
+      final bell = container.read(pendingNoticesCountProvider);
+      expect(find.text('Por resolver  $bell'), findsOneWidget);
+      expect(find.byTooltip('Avisos, $bell por resolver'), findsOneWidget);
+      expect(find.text('2 pagos, 1 vencido'), findsOneWidget);
+      await tapNamed(tester, '2 pagos, 1 vencido. Ver pagos');
+      expect(
+        container.read(routerProvider).state.uri.toString(),
+        Routes.payments,
+      );
+    });
+
+    testWidgets('si solo quedan pagos, no dice "todo en orden"', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: onlyPayments,
+        prefs: {'scope': 'personal'},
+      );
+      expect(container.read(pendingNoticesCountProvider), greaterThan(0));
+      expect(find.text('1 pago por vencer'), findsOneWidget);
+      expect(find.text(allSorted), findsNothing);
+    });
+
+    testWidgets('con los avisos de pagos apagados tampoco lo dice si hay uno '
+        'vencido', (tester) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: onlyPayments,
+        prefs: {
+          'notices_off': [
+            for (final k in NoticeKind.values)
+              if (k == NoticeKind.payments || k == NoticeKind.invoices) k.name,
+          ],
+        },
+      );
+      expect(container.read(pendingNoticesCountProvider), 0);
+      expect(find.text('Venció hace 3 días'), findsOneWidget);
+      expect(find.text(allSorted), findsNothing);
+      // En la vista donde nada está vencido, sí.
+      await tester.tap(scopeOption('Personal'));
+      await tester.pumpAndSettle();
+      expect(find.text(allSorted), findsOneWidget);
+    });
+
+    for (final (name, broken) in [
+      (
+        'los presupuestos',
+        budgetsProvider.overrideWith(
+          (ref) => Stream<List<Budget>>.error(Exception('falla')),
+        ),
+      ),
+      (
+        'las inversiones',
+        investmentsProvider.overrideWith(
+          (ref) => Stream<List<Investment>>.error(Exception('falla')),
+        ),
+      ),
+    ]) {
+      testWidgets('si fallan $name, lo dice y no afirma que todo está bien', (
+        tester,
+      ) async {
+        await pumpApp(tester, size: tall, overrides: [broken]);
+        expect(find.text('Venció hace 3 días'), findsOneWidget);
+        expect(
+          find.text('No pudimos revisar qué tienes pendiente'),
+          findsOneWidget,
+        );
+        expect(find.text(allSorted), findsNothing);
+      });
+    }
+
+    testWidgets('mientras se vuelve a pedir, el botón lo dice', (tester) async {
+      var asked = 0;
+      final later = Completer<List<Budget>>();
+      await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          budgetsProvider.overrideWith(
+            (ref) => asked++ == 0
+                ? Stream.error(Exception('falla'))
+                : Stream.fromFuture(later.future),
+          ),
+        ],
+      );
+      await tapText(tester, 'Reintentar');
+      expect(
+        find.text('No pudimos revisar qué tienes pendiente'),
+        findsOneWidget,
+      );
+      expect(find.text('Cargando…'), findsOneWidget);
+      later.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Reconecta Davivienda'), findsOneWidget);
+    });
+  });
+
   group('Secciones', () {
-    testWidgets('lo que hay por ordenar cambia con la vista', (tester) async {
+    testWidgets('lo que hay por resolver cambia con la vista', (tester) async {
       await pumpApp(tester, size: tall);
       expect(find.text('Reconecta Davivienda'), findsOneWidget);
       await tester.tap(scopeOption('Personal'));
@@ -179,23 +308,6 @@ void main() {
       budgets.add(const []);
       await tester.pumpAndSettle();
       expect(find.text('Reconecta Davivienda'), findsOneWidget);
-    });
-
-    testWidgets('si no pudo revisar los pendientes, lo dice', (tester) async {
-      await pumpApp(
-        tester,
-        size: tall,
-        overrides: [
-          plansRepositoryProvider.overrideWithValue(
-            _Budgets(Stream.error(Exception('falla'))),
-          ),
-        ],
-      );
-      expect(
-        find.text('No pudimos revisar si tienes algo por resolver'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Todo en orden'), findsNothing);
     });
 
     testWidgets('desde Todo se llega al negocio y a sus herramientas', (

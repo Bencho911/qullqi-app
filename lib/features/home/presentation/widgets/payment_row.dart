@@ -15,8 +15,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 
-/// Días para que un pago se marque como urgente.
-const int urgentDays = 3;
+export 'package:inti/features/home/domain/money_summary.dart' show urgentDays;
 
 /// Un pago que viene: el día, qué es, cuándo vence y cuánto. Siempre se puede
 /// tocar: lleva a donde se resuelve.
@@ -39,7 +38,7 @@ class PaymentRow extends StatelessWidget {
     final c = context.colors;
     final p = payment;
     final overdue = p.overdueOn(now);
-    final urgent = !overdue && daysBetween(now, p.due) <= urgentDays;
+    final urgent = p.urgentOn(now);
     final due = p.dueLabel(now);
     return RowTile(
       onTap: onTap ?? () => openPayment(context, p),
