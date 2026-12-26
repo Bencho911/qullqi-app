@@ -16,13 +16,12 @@ import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/planning_controller.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -116,6 +115,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
       return;
     }
     final name = Categories.byId(_categoryId!).name;
+    final limit = '${Cop.format(_amount!)} al mes';
     final ok = await runBusy(
       () => ref
           .read(plansRepositoryProvider)
@@ -126,10 +126,16 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
             ownership: _ownership,
           ),
       failed:
-          'No pudimos guardar el tope de $name. Lo que escribiste sigue aquí.',
+          'No pudimos ${_isNew ? 'crear el presupuesto' : 'guardar el tope'} '
+          'de $name. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    showToast(context, '$name: tope de ${Cop.format(_amount!)} al mes');
+    showToast(
+      context,
+      _isNew
+          ? 'Creamos el presupuesto de $name: $limit'
+          : 'El tope de $name ahora es $limit',
+    );
     context.finish();
   }
 
@@ -200,7 +206,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
           primary: AppButton(
             label: _isNew ? 'Crear presupuesto' : 'Guardar tope',
             loading: busy,
-            loadingLabel: 'Guardando…',
+            loadingLabel: _isNew ? 'Creando…' : 'Guardando…',
             onPressed: () => _save(editing),
           ),
         ),
@@ -293,14 +299,13 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     if (habit == null || habit.thisMonth == 0 || amount == 0) return null;
     final left = amount - habit.thisMonth;
     final month = Dates.month(now);
-    return Text(
+    return PlanNote(
       left < 0
           ? 'Con ese tope ya te pasaste ${Cop.format(-left)} en $month.'
           : left == 0
           ? 'Con ese tope no te queda nada para $month.'
           : 'Con ese tope te quedan ${Cop.format(left)} para lo que falta de '
                 '$month.',
-      style: AppTypography.small.copyWith(color: context.colors.inkMuted),
     );
   }
 }

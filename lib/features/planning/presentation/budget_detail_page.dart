@@ -142,12 +142,7 @@ class _Detail extends ConsumerWidget {
       footer: ActionBar(
         note: habit.typical == null
             ? null
-            : Text(
-                '${habitNote(habit, now)}.',
-                style: AppTypography.small.copyWith(
-                  color: context.colors.inkMuted,
-                ),
-              ),
+            : PlanNote('${habitNote(habit, now)}.'),
         primary: AppButton(
           label: 'Cambiar el tope',
           onPressed: () =>

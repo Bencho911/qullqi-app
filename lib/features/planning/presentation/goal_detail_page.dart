@@ -197,10 +197,10 @@ class _Outlook extends StatelessWidget {
           : inMonth(d!, now)
           ? '$start Si separas ${Cop.format(o.needed!)} este mes, llegas.'
           : '$start Con ${Cop.format(o.needed!)} al mes llegas en '
-                '${monthYear(d)}.';
+                '${Dates.monthYear(d)}.';
     }
     if (o.distant) return 'A este ritmo tardas más de 10 años.';
-    final when = 'Llegas en ${monthYear(arrival)}';
+    final when = 'Llegas en ${Dates.monthYear(arrival)}';
     if (d == null) return '$when.';
     final gap = (arrival.year - d.year) * 12 + arrival.month - d.month;
     if (gap == 0) return '$when, justo cuando la querías.';
@@ -213,6 +213,7 @@ class _Outlook extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = GoalOutlook.of(goal, now);
+    final phrase = _phrase(o);
     final moving = o.arrival != null;
     return Section(
       title: moving ? 'Si sigues así' : 'Para llegar',
@@ -221,7 +222,8 @@ class _Outlook extends StatelessWidget {
         Padding(
           padding: AppSpace.side.copyWith(bottom: AppSpace.xs),
           child: Text(
-            _phrase(o),
+            phrase,
+            semanticsLabel: Cop.spokenIn(phrase),
             style: AppTypography.body.copyWith(color: context.colors.ink),
           ),
         ),

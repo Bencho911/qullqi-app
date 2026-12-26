@@ -3,16 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
-import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 
 /// Plazos sugeridos, en meses; `null` es sin fecha.
 const _terms = <(int?, String)>[
@@ -102,12 +101,9 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
         footer: ActionBar(
           note: perMonth == null
               ? null
-              : Text(
+              : PlanNote(
                   'Separa ${Cop.format(perMonth)} al mes para llegar en '
-                  '${monthYear(deadline!)}.',
-                  style: AppTypography.small.copyWith(
-                    color: context.colors.inkMuted,
-                  ),
+                  '${Dates.monthYear(deadline!)}.',
                 ),
           primary: AppButton(
             label: 'Crear meta',

@@ -10,7 +10,6 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/domain/plans.dart';
-import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
 
 /// Dónde cae hoy en el dibujo: lo último que se separó también se ve ancho.
 const double _todayAt = 0.72;
@@ -262,7 +261,7 @@ class GoalGround extends StatelessWidget {
           GoalOutlook.of(g, now).expired
               ? 'La querías para'
               : 'La quieres para',
-          monthYear(g.deadline!),
+          Dates.monthYear(g.deadline!),
         ),
     ];
     return BleedBox(

@@ -676,8 +676,20 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Lo que pasa con ese tope, dicho y escrito.
+      final handle = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(
+          'Con ese tope te quedan 136.800 pesos para lo que falta de octubre.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
       await tapText(tester, 'Crear presupuesto');
-      expect(find.text(r'Salud: tope de $200.000 al mes'), findsOneWidget);
+      expect(
+        find.text(r'Creamos el presupuesto de Salud: $200.000 al mes'),
+        findsOneWidget,
+      );
       expect(rowOf('Salud'), findsOneWidget);
     });
 
@@ -687,7 +699,10 @@ void main() {
       expect(find.text('Presupuesto nuevo'), findsWidgets);
       expect(find.text('1.200.000'), findsOneWidget);
       await tapText(tester, 'Crear presupuesto');
-      expect(find.text(r'Hogar: tope de $1.200.000 al mes'), findsOneWidget);
+      expect(
+        find.text(r'Creamos el presupuesto de Hogar: $1.200.000 al mes'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('un enlace a una categoría que ya tiene tope no la repite', (
@@ -710,6 +725,10 @@ void main() {
       await tapText(tester, 'Cambiar el tope');
       await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '50000');
       await tapText(tester, 'Guardar tope');
+      expect(
+        find.text(r'El tope de Suscripciones ahora es $50.000 al mes'),
+        findsOneWidget,
+      );
       expect(find.text('Te queda en Suscripciones'), findsOneWidget);
       expect(semanticsLabel('11.100 pesos'), findsOneWidget);
       await tapNamed(tester, 'Eliminar presupuesto');
@@ -782,7 +801,7 @@ void main() {
       await tester.tap(button);
       await tester.tap(button, warnIfMissed: false);
       await tester.pump();
-      expect(find.text('Guardando…'), findsOneWidget);
+      expect(find.text('Creando…'), findsOneWidget);
       gate.complete();
       await tester.pumpAndSettle();
       expect(plans.saves, 1);
@@ -804,10 +823,20 @@ void main() {
       await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '90000');
       await tapText(tester, 'Crear presupuesto');
       expect(
-        find.textContaining('No pudimos guardar el tope de Mercado'),
+        find.textContaining('No pudimos crear el presupuesto de Mercado'),
         findsOneWidget,
       );
       expect(find.text('90.000'), findsOneWidget);
+    });
+
+    testWidgets('lo que se suele gastar se oye en pesos', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, Routes.budget('b-mercado'));
+      expect(
+        find.bySemanticsLabel('Sueles gastar unos 35.000 pesos al mes.'),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('sin presupuestos sugiere por dónde empezar', (tester) async {
@@ -991,6 +1020,36 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('lo que hay que separar para llegar se oye en pesos', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.goal('g'),
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(goals: [_goal(deadline: DateTime(2027, 2))]),
+          ),
+        ],
+      );
+      expect(
+        find.text(
+          r'Aún no has separado nada. Con $250.000 al mes llegas en febrero '
+          'de 2027.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Aún no has separado nada. Con 250.000 pesos al mes llegas en '
+          'febrero de 2027.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     testWidgets('completarla se celebra una sola vez', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester, Routes.goal('g-cartagena'), size: phone);
@@ -1060,6 +1119,14 @@ void main() {
         find.text(r'Separa $100.000 al mes para llegar en octubre de 2027.'),
         findsOneWidget,
       );
+      final handle = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(
+          'Separa 100.000 pesos al mes para llegar en octubre de 2027.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
       await tapText(tester, 'Crear meta');
       expect(find.text('Creamos tu meta Moto'), findsOneWidget);
       expect(find.text('Llevas para Moto'), findsOneWidget);

@@ -10,9 +10,6 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_row.dart';
 
-/// "abril de 2027".
-String monthYear(DateTime d) => '${Dates.month(d)} de ${d.year}';
-
 /// Hacia dónde va una meta, en una frase corta.
 String goalNote(
   Goal g,
@@ -24,17 +21,17 @@ String goalNote(
       ? 'a este ritmo tardas más de 10 años'
       : o.arrival == null
       ? 'separa algo y te decimos cuándo llegas'
-      : 'a este ritmo llegas en ${monthYear(o.arrival!)}';
+      : 'a este ritmo llegas en ${Dates.monthYear(o.arrival!)}';
   if (o.expired) return 'La fecha ya pasó: $arrives';
   final needed = o.needed == null
       ? null
       : inMonth(g.deadline!, now)
       ? 'separa ${money(o.needed!)} este mes para llegar'
       : 'separa ${money(o.needed!)} al mes para llegar en '
-            '${monthYear(g.deadline!)}';
+            '${Dates.monthYear(g.deadline!)}';
   return switch (o.pace) {
     GoalPace.done => 'La completaste',
-    GoalPace.onTime => 'Vas a tiempo: llegas en ${monthYear(o.arrival!)}',
+    GoalPace.onTime => 'Vas a tiempo: llegas en ${Dates.monthYear(o.arrival!)}',
     GoalPace.late => 'Vas tarde: $needed',
     GoalPace.open || GoalPace.stalled => sentence(needed ?? arrives),
   };
