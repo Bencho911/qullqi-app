@@ -71,7 +71,9 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
   void _add() => setState(() => _lines.add(LineDraft()));
 
   void _remove(LineDraft line) {
-    setState(() => _lines.remove(line));
+    // Un doble toque llega dos veces: la segunda ya no hay nada que quitar.
+    if (!_lines.remove(line)) return;
+    setState(() {});
     // Después del cuadro: sus campos todavía la usan al desmontarse.
     WidgetsBinding.instance.addPostFrameCallback((_) => line.dispose());
   }

@@ -469,6 +469,22 @@ void main() {
       expect(find.text('Logo'), findsNothing);
     });
 
+    testWidgets('tocar dos veces quitar solo quita uno', (tester) async {
+      await openRoute(tester, Routes.newQuote);
+      await tapText(tester, 'Agregar otro');
+      await tapText(tester, 'Agregar otro');
+      final remove = find.byTooltip('Quitar producto o servicio 1');
+      await tester.ensureVisible(remove);
+      await tester.pumpAndSettle();
+      // Los dos toques llegan antes de que la pantalla cambie.
+      await tester.tap(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Producto o servicio 2'), findsOneWidget);
+      expect(find.text('Producto o servicio 3'), findsNothing);
+    });
+
     testWidgets('la cantidad también se puede escribir', (tester) async {
       await openRoute(tester, Routes.newQuote);
       await writeIn(tester, 'Valor', '1000');
