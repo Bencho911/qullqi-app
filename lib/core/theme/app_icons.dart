@@ -61,7 +61,6 @@ abstract final class AppIcons {
   static const IconData warning = LucideIcons.triangleAlert;
   static const IconData error = LucideIcons.circleAlert;
   static const IconData offline = LucideIcons.cloudOff;
-  static const IconData notFound = LucideIcons.searchX;
   static const IconData syncing = LucideIcons.refreshCw;
   static const IconData blocked = LucideIcons.ban;
   static const IconData pending = LucideIcons.hourglass;
@@ -122,7 +121,6 @@ abstract final class AppIcons {
   static const IconData show = LucideIcons.eye;
   static const IconData hide = LucideIcons.eyeOff;
   static const IconData mail = LucideIcons.mail;
-  static const IconData mailSent = LucideIcons.mailCheck;
   static const IconData phone = LucideIcons.smartphone;
   static const IconData tablet = LucideIcons.tablet;
   static const IconData devices = LucideIcons.monitorSmartphone;
