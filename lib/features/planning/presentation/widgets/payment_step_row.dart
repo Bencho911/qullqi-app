@@ -175,6 +175,71 @@ class PaymentStepRow extends StatelessWidget {
   }
 }
 
+/// Qué es cada color de las franjas. Va una vez, antes de la primera: sin esto
+/// parecen un separador grueso.
+///
+/// El lector no la dice: tampoco las franjas, porque cada fila ya cuenta cuánto
+/// queda.
+class MoneyStripLegend extends StatelessWidget {
+  const MoneyStripLegend({super.key, this.short = false});
+
+  /// La plata no alcanza: hay franjas con lo que falta.
+  final bool short;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: AppSpace.side,
+        child: Wrap(
+          spacing: AppSpace.md,
+          runSpacing: AppSpace.xxs,
+          children: [
+            _StripKey('Lo que te queda', [c.ground]),
+            // Los pagos alternan entre estos tonos.
+            _StripKey('Lo que pagas', c.terraces),
+            if (short) _StripKey('Lo que falta', [c.deficit]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StripKey extends StatelessWidget {
+  const _StripKey(this.label, this.colors);
+
+  final String label;
+  final List<Color> colors;
+
+  static const double _size = 12;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox.square(
+        dimension: _size,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final color in colors)
+              Expanded(child: ColoredBox(color: color)),
+          ],
+        ),
+      ),
+      const SizedBox(width: AppSpace.xs - 2),
+      Flexible(
+        child: Text(
+          label,
+          style: AppTypography.small.copyWith(color: context.colors.inkMuted),
+        ),
+      ),
+    ],
+  );
+}
+
 /// Franja con la plata que hay, la que se lleva un pago y la que falta. Todas
 /// las de una lista comparten la escala del [horizon].
 class MoneyStrip extends StatelessWidget {

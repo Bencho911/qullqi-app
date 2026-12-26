@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +25,7 @@ import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
+import 'package:inti/features/planning/presentation/widgets/payment_step_row.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -600,6 +602,66 @@ void main() {
       );
       expect(find.text(r'Te quedan $411.000'), findsOneWidget);
       expect(find.text(r'Te faltan $789.000'), findsOneWidget);
+      expect(find.text('Lo que falta'), findsOneWidget);
+    });
+
+    testWidgets('antes de la primera barra dice qué es cada color', (
+      tester,
+    ) async {
+      await open(tester, Routes.payments);
+      double top(Finder f) => tester.getTopLeft(f).dy;
+      expect(
+        top(find.text('Lo que pagas')),
+        lessThan(top(find.byType(MoneyStrip).first)),
+      );
+      expect(find.text('Lo que te queda'), findsOneWidget);
+      // Alcanza para todo: no hay nada en ese color.
+      expect(find.text('Lo que falta'), findsNothing);
+    });
+
+    testWidgets('con el mínimo cubierto lo dice y deja de apremiar', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final seed = MockAccountsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      await open(
+        tester,
+        Routes.payments,
+        overrides: [
+          accountsProvider.overrideWith(
+            (ref) => seed.watch().map(
+              (all) => [
+                for (final a in all)
+                  if (a.id == 'visa') a.copyWith(minimumPayment: 0) else a,
+              ],
+            ),
+          ),
+        ],
+      );
+      final visa = find.ancestor(
+        of: find.text('Tarjeta Visa ••\u00A04521'),
+        matching: find.byType(PaymentStepRow),
+      );
+      Finder inVisa(Finder f) => find.descendant(of: visa, matching: f);
+      expect(
+        inVisa(find.widgetWithText(Tag, 'Mínimo cubierto')),
+        findsOneWidget,
+      );
+      expect(inVisa(find.textContaining(r'$0')), findsNothing);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Tarjeta Visa terminada en 4521\. .*Mínimo cubierto\.'),
+        ),
+        findsOneWidget,
+      );
+      final due = tester.widget<Text>(inVisa(find.text('Vence en 3 días')));
+      expect(due.style!.color, tester.element(visa).colors.inkMuted);
+      // La otra tarjeta sigue pidiendo su mínimo.
+      expect(find.widgetWithText(Tag, r'Mínimo $45.000'), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('sin cuentas invita a conectar una', (tester) async {
@@ -653,6 +715,33 @@ void main() {
       );
       expect(find.text('Seguridad social (PILA)'), findsOneWidget);
       expect(find.text('9 de noviembre, en 16 días'), findsOneWidget);
+      expect(find.text('Impuestos'), findsOneWidget);
+      expect(
+        find.text('Tus fechas, el 4x1000 y lo de la renta'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sin negocio, a los impuestos se llega por su nombre', (
+      tester,
+    ) async {
+      final container = await open(
+        tester,
+        Routes.payments,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+      );
+      expect(find.text('Impuestos'), findsOneWidget);
+      expect(
+        find.text('Con tu cédula o NIT te decimos qué fechas te tocan'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Tus fechas, el 4x1000 y lo de la renta');
+      expect(container.read(routerProvider).state.uri.toString(), Routes.taxes);
+      expect(find.text('4x1000 de octubre'), findsOneWidget);
     });
   });
 
