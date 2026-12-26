@@ -32,70 +32,7 @@ Override _withOnly(int total) => accountsAre(
       ),
 );
 
-/// Las cuentas de siempre, con el pago mínimo de las tarjetas ya hecho.
-Override _minimumPaid() => accountsAre(
-  () => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
-      .watch()
-      .map(
-        (all) => [
-          for (final a in all)
-            if (a.isCard) a.copyWith(minimumPayment: 0) else a,
-        ],
-      ),
-);
-
-Override _budgetsAre(List<Budget> budgets) =>
-    budgetsProvider.overrideWith((ref) => Stream.value(budgets));
-
-Override _goalsAre(List<Goal> goals) =>
-    goalsProvider.overrideWith((ref) => Stream.value(goals));
-
-Goal _trip(List<Contribution> contributions) => Goal(
-  id: 'g-viaje',
-  name: 'Viaje a San Andrés con mis papás',
-  target: 2500000,
-  ownership: Ownership.personal,
-  contributions: contributions,
-  deadline: DateTime(testNow.year + 1, 6),
-);
-
-/// Deja que termine de abrirse una pantalla que se queda cargando: su
-/// animación no termina y no se puede esperar a que todo se quede quieto.
-Future<void> _arrive(WidgetTester t) async {
-  await t.pump();
-  await t.pump(const Duration(milliseconds: 600));
-}
-
-/// Baja hasta ver [f]: en una lista larga la fila se arma al llegar.
-Future<void> _scrollTo(WidgetTester t, Finder f) async {
-  await t.scrollUntilVisible(
-    f,
-    200,
-    scrollable: find
-        .byWidgetPredicate(
-          (w) =>
-              w is Scrollable &&
-              axisDirectionToAxis(w.axisDirection) == Axis.vertical,
-        )
-        .first,
-  );
-  await Scrollable.ensureVisible(t.element(f.first), alignment: 0.5);
-  await t.pumpAndSettle();
-}
-
-Future<void> _tapBelow(WidgetTester t, Finder f) async {
-  await _scrollTo(t, f);
-  await tapOn(t, f);
-}
-
-/// Alguien que ya escribió su cédula para ver sus fechas de impuestos.
-class _KnownDocument extends TaxDocumentNotifier {
-  @override
-  TaxDocument? build() =>
-      const TaxDocument(type: TaxDocumentType.cedula, number: '1032454242');
-}
-
-/// Inicio, Planes y Avisos.
+/// Inicio y Planes.
 final List<AppScreen> homeScreens = [
   const AppScreen('10-inicio-todo', Routes.home),
   AppScreen(
@@ -135,10 +72,26 @@ final List<AppScreen> homeScreens = [
     settle: false,
     overrides: [accountsAre(() => const Stream.empty())],
   ),
+  ..._planScreens,
   const AppScreen('17-planes', Routes.planning),
   const AppScreen('17b-planes-pagos', Routes.payments),
   const AppScreen('17c-planes-presupuestos', Routes.budgets),
   const AppScreen('17d-planes-metas', Routes.goals),
+  AppScreen(
+    '26-hoja-explicacion',
+    Routes.home,
+    act: (t) => tapOn(t, find.byTooltip('Cómo lo calculamos')),
+  ),
+  AppScreen('40-presupuesto', Routes.budget('b-mercado')),
+  const AppScreen('41-presupuesto-editor', Routes.budgetEditor),
+  AppScreen('42-meta', Routes.goal('g-emergencia')),
+  const AppScreen('43-meta-nueva', Routes.newGoal),
+  AppScreen('44-meta-aportar', Routes.contribute('g-emergencia')),
+  const AppScreen('45-recurrentes', Routes.recurring),
+];
+
+/// Hojas, pasos y estados de Planes.
+final List<AppScreen> _planScreens = [
   AppScreen(
     '17e-pagos-no-alcanza',
     Routes.payments,
@@ -208,17 +161,6 @@ final List<AppScreen> homeScreens = [
     overrides: [taxDocumentProvider.overrideWith(_KnownDocument.new)],
     act: (t) => _scrollTo(t, find.text('Todo lo de impuestos')),
   ),
-  AppScreen(
-    '20-hoja-agregar',
-    Routes.home,
-    act: (t) => tapOn(t, find.byTooltip('Registrar o mover plata')),
-  ),
-  AppScreen(
-    '26-hoja-explicacion',
-    Routes.home,
-    act: (t) => tapOn(t, find.byTooltip('Cómo lo calculamos')),
-  ),
-  AppScreen('40-presupuesto', Routes.budget('b-mercado')),
   AppScreen('40b-presupuesto-pasado', Routes.budget('b-suscripciones')),
   AppScreen('40c-presupuesto-ya-no-existe', Routes.budget('nada')),
   AppScreen(
@@ -239,13 +181,11 @@ final List<AppScreen> homeScreens = [
     ],
     act: _arrive,
   ),
-  const AppScreen('41-presupuesto-editor', Routes.budgetEditor),
   AppScreen('41b-presupuesto-tope', Routes.editBudget('b-mercado')),
   AppScreen(
     '41c-presupuesto-sugerido',
     newBudgetFor('salud', Ownership.personal),
   ),
-  AppScreen('42-meta', Routes.goal('g-emergencia')),
   AppScreen(
     '42b-meta-eliminar',
     Routes.goal('g-emergencia'),
@@ -278,7 +218,6 @@ final List<AppScreen> homeScreens = [
     overrides: [goalsProvider.overrideWith((ref) => const Stream.empty())],
     act: _arrive,
   ),
-  const AppScreen('43-meta-nueva', Routes.newGoal),
   AppScreen(
     '43b-meta-nueva-lista',
     Routes.newGoal,
@@ -288,7 +227,6 @@ final List<AppScreen> homeScreens = [
       await t.pumpAndSettle();
     },
   ),
-  AppScreen('44-meta-aportar', Routes.contribute('g-emergencia')),
   AppScreen(
     '44b-meta-aportar-de-mas',
     Routes.contribute('g-emergencia'),
@@ -303,12 +241,72 @@ final List<AppScreen> homeScreens = [
     },
   ),
   AppScreen('44d-meta-aportar-ya-no-existe', Routes.contribute('nada')),
-  const AppScreen('45-recurrentes', Routes.recurring),
   AppScreen(
     '45b-recurrente-historial',
     Routes.recurring,
     act: (t) => _tapBelow(t, find.text('Netflix')),
   ),
-  const AppScreen('96-avisos-ajustes', Routes.notificationSettings),
-  const AppScreen('97-notificaciones', Routes.notifications),
 ];
+
+/// Las cuentas de siempre, con el pago mínimo de las tarjetas ya hecho.
+Override _minimumPaid() => accountsAre(
+  () => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          for (final a in all)
+            if (a.isCard) a.copyWith(minimumPayment: 0) else a,
+        ],
+      ),
+);
+
+Override _budgetsAre(List<Budget> budgets) =>
+    budgetsProvider.overrideWith((ref) => Stream.value(budgets));
+
+Override _goalsAre(List<Goal> goals) =>
+    goalsProvider.overrideWith((ref) => Stream.value(goals));
+
+Goal _trip(List<Contribution> contributions) => Goal(
+  id: 'g-viaje',
+  name: 'Viaje a San Andrés con mis papás',
+  target: 2500000,
+  ownership: Ownership.personal,
+  contributions: contributions,
+  deadline: DateTime(testNow.year + 1, 6),
+);
+
+/// Deja que termine de abrirse una pantalla que se queda cargando: su
+/// animación no termina y no se puede esperar a que todo se quede quieto.
+Future<void> _arrive(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 600));
+}
+
+/// Baja hasta ver [f]: en una lista larga la fila se arma al llegar.
+Future<void> _scrollTo(WidgetTester t, Finder f) async {
+  await t.scrollUntilVisible(
+    f,
+    200,
+    scrollable: find
+        .byWidgetPredicate(
+          (w) =>
+              w is Scrollable &&
+              axisDirectionToAxis(w.axisDirection) == Axis.vertical,
+        )
+        .first,
+  );
+  await Scrollable.ensureVisible(t.element(f.first), alignment: 0.5);
+  await t.pumpAndSettle();
+}
+
+Future<void> _tapBelow(WidgetTester t, Finder f) async {
+  await _scrollTo(t, f);
+  await tapOn(t, f);
+}
+
+/// Alguien que ya escribió su cédula para ver sus fechas de impuestos.
+class _KnownDocument extends TaxDocumentNotifier {
+  @override
+  TaxDocument? build() =>
+      const TaxDocument(type: TaxDocumentType.cedula, number: '1032454242');
+}
