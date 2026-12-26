@@ -46,7 +46,7 @@ class AccessHeader extends StatelessWidget {
                 ),
               Semantics(
                 header: true,
-                child: Text(
+                child: TitleText(
                   title,
                   style: AppTypography.title.copyWith(color: c.ink),
                 ),

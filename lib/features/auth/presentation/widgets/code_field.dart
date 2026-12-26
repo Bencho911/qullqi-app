@@ -39,8 +39,31 @@ class CodeField extends StatefulWidget {
 }
 
 class _CodeFieldState extends State<CodeField> {
+  /// Con el teclado abierto en un teléfono pequeño, el mensaje queda debajo del
+  /// borde: la lista lo sigue mientras se despliega. Primero el mensaje y luego
+  /// el código, que es donde se escribe.
+  bool _follow(SizeChangedLayoutNotification _) {
+    if (widget.error == null) return true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final edge in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(context, alignmentPolicy: edge);
+      }
+    });
+    return true;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: _follow,
+        child: SizeChangedLayoutNotifier(child: _block(context)),
+      );
+
+  Widget _block(BuildContext context) {
     final c = context.colors;
     final w = widget;
     return Padding(
@@ -102,6 +125,14 @@ class _CodeFieldState extends State<CodeField> {
                       LengthLimitingTextInputFormatter(CodeField.length),
                     ],
                     showCursor: false,
+                    // Como los demás campos: deja ver su pregunta arriba y el
+                    // mensaje abajo.
+                    scrollPadding: EdgeInsets.only(
+                      top:
+                          MediaQuery.textScalerOf(context).scale(20) +
+                          AppSpace.md,
+                      bottom: AppSpace.xxl * 2,
+                    ),
                     // Se lee en las casillas.
                     style: AppTypography.figure.copyWith(
                       color: c.ink.withValues(alpha: 0),
