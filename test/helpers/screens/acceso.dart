@@ -237,8 +237,12 @@ final List<AppScreen> accessScreens = [
     '95b-dispositivos-cargando',
     Routes.devices,
     settle: false,
-    // La pantalla tarda un cuadro más en quedar al frente.
-    act: (t) => t.pump(const Duration(milliseconds: 400)),
+    // Espera a que la pantalla termine de quedar al frente.
+    act: (t) async {
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+    },
     overrides: [
       devicesRepositoryProvider.overrideWithValue(
         _Devices(() => Completer<List<SignedDevice>>().future),

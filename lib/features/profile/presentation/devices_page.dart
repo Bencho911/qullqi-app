@@ -7,6 +7,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/profile/data/devices_repository.dart';
@@ -137,31 +138,52 @@ class _LoadingDevice extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const SizedBox(
-        height: AppSize.row,
-        child: Padding(
-          padding: AppSpace.side,
-          child: Row(
-            children: [
-              Skeleton(height: AppSize.leading, circle: true),
-              SizedBox(width: AppSpace.sm),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: AppSpace.xs,
-                children: [
-                  Skeleton(width: 56, height: 14),
-                  Skeleton(width: 132, height: 12),
-                ],
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    // Crece con la letra, como la fila que viene: "iPad" y "Medellín, hace 3
+    // días".
+    final scaler = MediaQuery.textScalerOf(context);
+    Widget line(TextStyle style, double width, double height) => SizedBox(
+      height: scaler.scale(style.fontSize! * style.height!),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Skeleton(
+          width: scaler.scale(width),
+          height: scaler.scale(height),
         ),
       ),
-      SkeletonRows(count: 0, onRetry: onRetry),
-    ],
-  );
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSize.row),
+          child: Padding(
+            padding: AppSpace.side.copyWith(
+              top: AppSpace.sm - 2,
+              bottom: AppSpace.sm - 2,
+            ),
+            child: Row(
+              crossAxisAlignment: isLargeText(context)
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                const Skeleton(height: AppSize.leading, circle: true),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      line(AppTypography.strong, 40, 14),
+                      line(AppTypography.small, 132, 12),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SkeletonRows(count: 0, onRetry: onRetry),
+      ],
+    );
+  }
 }

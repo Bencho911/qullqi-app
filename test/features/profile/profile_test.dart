@@ -468,35 +468,40 @@ void main() {
     testWidgets('mientras carga nada se corre: la fila que falta ya está', (
       tester,
     ) async {
-      final answer = Completer<List<SignedDevice>>();
-      final container = await pumpApp(
-        tester,
-        size: tall,
-        overrides: [
-          devicesRepositoryProvider.overrideWithValue(_LateDevices(answer)),
-        ],
-      );
-      unawaited(container.read(routerProvider).push<void>(Routes.devices));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      double top(String text) => tester.getTopLeft(find.text(text)).dy;
-      const below = [
-        '¿No reconoces alguno?',
-        'Cerrar sesión en los demás',
-        'Cambiar contraseña',
-      ];
-      final before = {for (final t in below) t: top(t)};
-      // Todavía no hay nada que cerrar.
-      await tester.tap(find.text('Cerrar sesión en los demás'));
-      await tester.pump();
-      expect(find.text('¿Cerrar sesión en los demás?'), findsNothing);
-      answer.complete(const [
-        SignedDevice(id: 'ipad', name: 'iPad', lastSeen: 'Cali, ayer'),
-      ]);
-      await tester.pumpAndSettle();
-      expect(find.text('iPad'), findsOneWidget);
-      for (final t in below) {
-        expect(top(t), before[t], reason: t);
+      // También con la letra al doble.
+      for (final scale in [1.0, 2.0]) {
+        final answer = Completer<List<SignedDevice>>();
+        final container = await pumpApp(
+          tester,
+          size: tall,
+          textScale: scale,
+          overrides: [
+            devicesRepositoryProvider.overrideWithValue(_LateDevices(answer)),
+          ],
+        );
+        unawaited(container.read(routerProvider).push<void>(Routes.devices));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        const below = [
+          '¿No reconoces alguno?',
+          'Cerrar sesión en los demás',
+          'Cambiar contraseña',
+        ];
+        final before = {for (final t in below) t: top(t)};
+        // Todavía no hay nada que cerrar.
+        await tester.tap(find.text('Cerrar sesión en los demás'));
+        await tester.pump();
+        expect(find.text('¿Cerrar sesión en los demás?'), findsNothing);
+        answer.complete(const [
+          SignedDevice(id: 'ipad', name: 'iPad', lastSeen: 'Cali, ayer'),
+        ]);
+        await tester.pumpAndSettle();
+        expect(find.text('iPad'), findsOneWidget);
+        for (final t in below) {
+          expect(top(t), before[t], reason: '$t a $scale');
+        }
+        await tester.pumpWidget(const SizedBox());
       }
     });
 
