@@ -111,7 +111,7 @@ class SummaryHeaderLoading extends StatelessWidget {
   const SummaryHeaderLoading({super.key});
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => const Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Padding(
@@ -121,15 +121,19 @@ class SummaryHeaderLoading extends StatelessWidget {
           child: Row(
             spacing: AppSpace.xs,
             children: [
-              for (final width in const <double>[112, 80, 104])
-                Skeleton(width: width, height: AppSize.chip, onSky: true),
+              Skeleton(width: 112, height: AppSize.chip, onSky: true),
+              Skeleton(width: 80, height: AppSize.chip, onSky: true),
+              // En una pantalla angosta, lo que quepa.
+              Flexible(
+                child: Skeleton(width: 104, height: AppSize.chip, onSky: true),
+              ),
             ],
           ),
         ),
       ),
-      const SizedBox(height: AppSpace.xs),
-      const SkySkeleton(),
-      const Padding(
+      SizedBox(height: AppSpace.xs),
+      SkySkeleton(),
+      Padding(
         padding: EdgeInsets.fromLTRB(
           AppSpace.gutter,
           0,
