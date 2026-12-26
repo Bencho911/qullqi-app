@@ -10,6 +10,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart'
     show ConnectionFailure;
@@ -166,6 +167,26 @@ class _Stale extends MockInvestmentsRepository {
     }).cancel;
     return out.stream;
   }
+}
+
+/// Lo que el lector dice solo, sin que nadie toque: las regiones vivas.
+List<String> _spoken(WidgetTester tester) {
+  final out = <String>[];
+  void visit(SemanticsNode n) {
+    final d = n.getSemanticsData();
+    if (d.flagsCollection.isLiveRegion && !n.isMergedIntoParent) {
+      out.add(d.label);
+    }
+    n.visitChildren((c) {
+      visit(c);
+      return true;
+    });
+  }
+
+  visit(
+    tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!,
+  );
+  return out;
 }
 
 /// Un CDT a mano que vence [maturity], con lo demás igual.
@@ -563,6 +584,18 @@ void main() {
         ),
         findsOne,
       );
+      handle.dispose();
+    });
+
+    testWidgets('al cambiar de vista, el lector dice cuánto valen', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await openRoute(tester, Routes.investments);
+      expect(_spoken(tester), isEmpty);
+      unawaited(container.read(scopeProvider.notifier).select(Scope.business));
+      await tester.pumpAndSettle();
+      expect(_spoken(tester), ['Tus inversiones valen: 5.120.000 pesos']);
       handle.dispose();
     });
 
@@ -964,6 +997,17 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('el lector dice el título de cada paso al conectar', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.connectInvestment);
+      expect(_spoken(tester), isEmpty);
+      await tapText(tester, 'Porvenir');
+      expect(_spoken(tester), ['Conectar Porvenir']);
+      handle.dispose();
+    });
+
     testWidgets('arrepentirse de agregarla a mano vuelve a la lista con la '
         'búsqueda', (tester) async {
       await openRoute(tester, Routes.connectInvestment);
@@ -1188,31 +1232,6 @@ void main() {
       tester,
     ) async {
       final handle = tester.ensureSemantics();
-      List<String> spoken() {
-        final out = <String>[];
-        void visit(SemanticsNode n) {
-          final d = n.getSemanticsData();
-          if (d.flagsCollection.isLiveRegion && !n.isMergedIntoParent) {
-            out.add(d.label);
-          }
-          n.visitChildren((c) {
-            visit(c);
-            return true;
-          });
-        }
-
-        visit(
-          tester
-              .binding
-              .renderViews
-              .first
-              .owner!
-              .semanticsOwner!
-              .rootSemanticsNode!,
-        );
-        return out;
-      }
-
       await openRoute(tester, Routes.simulator);
       await tapText(tester, '12 % al año');
       final p = projectGrowth(
@@ -1221,11 +1240,13 @@ void main() {
         months: 60,
         annualRate: 0.12,
       );
-      expect(spoken(), ['En 5 años tendrías: ${Cop.spoken(p.finalValue)}']);
+      expect(_spoken(tester), [
+        'En 5 años tendrías: ${Cop.spoken(p.finalValue)}',
+      ]);
       // Con el teclado abierto lo dice la franja que está encima de él.
       tester.view.viewInsets = const FakeViewPadding(bottom: 600);
       await writeIn(tester, '¿Cuánto pones cada mes?', '250000');
-      expect(spoken(), [startsWith('En 5 años tendrías')]);
+      expect(_spoken(tester), [startsWith('En 5 años tendrías')]);
       handle.dispose();
     });
 

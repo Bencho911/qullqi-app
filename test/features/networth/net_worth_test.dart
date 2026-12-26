@@ -637,6 +637,29 @@ void main() {
       expect(ring.first.side.color, colors.lineStrong);
     });
 
+    testWidgets('al cambiar de vista, el lector dice cuánto debes', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await openRoute(
+        tester,
+        Routes.debtPlan,
+        overrides: [
+          _cards([
+            _card('uno'),
+            _card('dos', debt: 400000, ownership: Ownership.business),
+          ]),
+        ],
+      );
+      expect(_live(tester), isEmpty);
+      unawaited(container.read(scopeProvider.notifier).select(Scope.business));
+      await tester.pumpAndSettle();
+      expect(_live(tester).map((n) => n.getSemanticsData().label), [
+        'Debes en tarjetas: 400.000 pesos',
+      ]);
+      handle.dispose();
+    });
+
     testWidgets('con el mínimo de este mes ya pagado, el plan no lo da por '
         'cero', (tester) async {
       await openRoute(

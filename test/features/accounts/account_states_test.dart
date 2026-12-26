@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -209,6 +210,51 @@ void main() {
     // "Ver Negocio" no haría nada: esa vista ya no existe para la persona.
     expect(find.text('Ver Negocio'), findsNothing);
     expect(find.text('Reúne tu plata aquí'), findsOneWidget);
+  });
+
+  testWidgets('al pasar de Todo a Negocio, el lector dice la cifra nueva', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final container = await pumpApp(tester);
+    container.read(routerProvider).go(Routes.accounts);
+    await tester.pumpAndSettle();
+    List<String> spoken() {
+      final out = <String>[];
+      void visit(SemanticsNode n) {
+        final d = n.getSemanticsData();
+        if (d.flagsCollection.isLiveRegion && !n.isMergedIntoParent) {
+          out.add(d.label);
+        }
+        n.visitChildren((c) {
+          visit(c);
+          return true;
+        });
+      }
+
+      visit(
+        tester
+            .binding
+            .renderViews
+            .first
+            .owner!
+            .semanticsOwner!
+            .rootSemanticsNode!,
+      );
+      return out;
+    }
+
+    // Al abrir no hace falta: el lector ya dice la pantalla.
+    expect(spoken(), isEmpty);
+    await tapText(tester, 'Negocio');
+    expect(spoken(), [startsWith('Patrimonio: 8.870.000 pesos.')]);
+    // Sigue siendo un solo botón que lleva a su historia.
+    tester.semantics.tap(
+      find.semantics.byLabel(RegExp('^Patrimonio: 8.870.000 pesos')),
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(routerProvider).state.uri.path, Routes.netWorth);
+    handle.dispose();
   });
 
   group('El próximo pago de una tarjeta', () {
