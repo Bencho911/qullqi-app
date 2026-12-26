@@ -373,6 +373,40 @@ void main() {
       expect(find.text('Casa'), findsOneWidget);
     });
 
+    testWidgets('el mismo pago, más adelante, es otro pago', (tester) async {
+      final container = await openRoute(tester, Routes.group('g-casa'));
+      List<Settlement> paid() =>
+          container.read(settlementsProvider).requireValue;
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(1));
+      // Otra compra igual deja a Laura debiendo lo mismo.
+      unawaited(
+        container
+            .read(groupsRepositoryProvider)
+            .addExpense(
+              groupId: 'g-casa',
+              title: 'Aseo',
+              amount: 60000,
+              paidBy: meId,
+              participants: const [meId, 'casa-laura'],
+            ),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(2));
+      expect(find.text('Están a mano'), findsOneWidget);
+      // Y deshacerlo borra solo el último.
+      await tapText(tester, 'Deshacer');
+      expect(paid(), hasLength(1));
+      expect(find.text(r'Laura te debe $30.000'), findsOneWidget);
+      await tapText(tester, r'Laura te debe $30.000');
+      await tapText(tester, 'Ya me pagó');
+      expect(paid(), hasLength(2));
+      expect(find.text('Están a mano'), findsOneWidget);
+    });
+
     testWidgets('si falla una fuente, reintentar las pide todas', (
       tester,
     ) async {

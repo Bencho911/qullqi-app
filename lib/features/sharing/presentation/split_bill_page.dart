@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
@@ -45,6 +46,7 @@ class _SplitBillPageState extends ConsumerState<SplitBillPage>
   int _people = 2;
   final _names = PeopleDraft();
   final _concept = TextEditingController();
+  final _request = RequestKey();
   bool _tried = false;
 
   /// Lo último que se compartió: eso ya no se pierde al salir.
@@ -111,8 +113,8 @@ class _SplitBillPageState extends ConsumerState<SplitBillPage>
             direction: DebtDirection.theyOweMe,
             concept: concept.isEmpty ? 'Cuenta compartida' : concept,
           ),
-      ]),
-      failed: 'No pudimos anotarlo. No quedó ninguna deuda; intenta de nuevo.',
+      ], requestId: _request.of((each, concept, names.join('\n')))),
+      failed: 'No pudimos anotar las deudas. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
     showToast(

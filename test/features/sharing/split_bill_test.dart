@@ -115,7 +115,7 @@ void main() {
       await tapText(tester, 'Anotar 3 deudas');
       expect(
         find.text(
-          'No pudimos anotarlo. No quedó ninguna deuda; intenta de nuevo.',
+          'No pudimos anotar las deudas. Lo que escribiste sigue aquí.',
         ),
         findsOneWidget,
       );

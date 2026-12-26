@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -43,6 +44,7 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
 
   /// Lo que le toca a alguien si no es una parte igual a las demás.
   final Map<String, int> _fixed = {};
+  final _request = RequestKey();
   bool _tried = false;
 
   int get _amount => AmountInput.value(_digits);
@@ -76,6 +78,13 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
             paidBy: _paidBy,
             participants: split.shares.keys.toList(),
             shares: split.shares,
+            requestId: _request.of((
+              g.id,
+              _title,
+              _amount,
+              _paidBy,
+              '${split.shares}',
+            )),
           ),
       failed: 'No pudimos guardar el gasto. Lo que escribiste sigue aquí.',
     );

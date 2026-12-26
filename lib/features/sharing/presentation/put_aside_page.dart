@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -27,10 +28,15 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     with BusyAction<PutAsidePage> {
   String _digits = '';
   String _who = meId;
+  final _request = RequestKey();
   bool _tried = false;
 
   /// La meta antes y después, si esto la completó.
   (SharedGoal, SharedGoal)? _completed;
+
+  /// La meta como estaba al guardar: mientras la pantalla se va, lo que falta
+  /// no cambia bajo lo que se acaba de escribir.
+  SharedGoal? _sent;
 
   int get _amount => AmountInput.value(_digits);
 
@@ -39,12 +45,19 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     final amount = _amount;
     if (amount <= 0) return revealErrors(context);
     final now = dateOnly(ref.read(clockProvider)());
+    _sent = g;
     final ok = await runBusy(
       () => ref
           .read(sharedGoalsRepositoryProvider)
-          .contribute(g.id, who.id, amount),
+          .contribute(
+            g.id,
+            who.id,
+            amount,
+            requestId: _request.of((g.id, who.id, amount)),
+          ),
       failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
     );
+    if (!ok) _sent = null;
     if (!ok || !mounted) return;
     final after = g.withContribution(
       SharedContribution(personId: who.id, amount: amount, date: now),
@@ -68,7 +81,8 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       return SharedGoalCelebration(before: before, after: after);
     }
     final goals = ref.watch(sharedGoalsProvider);
-    final g = goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
+    final g =
+        _sent ?? goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
     if (g == null) return _missing(goals);
 
     final who = g.member(_who) ?? g.members.first;

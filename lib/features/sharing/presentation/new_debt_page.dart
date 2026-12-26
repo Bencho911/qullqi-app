@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -35,6 +36,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
 
   /// `null` es hoy.
   DateTime? _date;
+  final _request = RequestKey();
   bool _tried = false;
 
   int get _amount => AmountInput.value(_digits);
@@ -99,6 +101,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
             direction: _side,
             concept: _concept,
             date: _date,
+            requestId: _request.of((_side, _person, _amount, _concept, _date)),
           ),
       failed: 'No pudimos anotar la deuda. Lo que escribiste sigue aquí.',
     );

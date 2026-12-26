@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -26,6 +27,7 @@ class _NewSharedGoalPageState extends ConsumerState<NewSharedGoalPage>
   final _people = PeopleDraft();
   final _targetFocus = FocusNode();
   final _peopleFocus = FocusNode();
+  final _request = RequestKey();
   int? _target;
   bool _tried = false;
 
@@ -49,14 +51,18 @@ class _NewSharedGoalPageState extends ConsumerState<NewSharedGoalPage>
     if (_nameMissing || _targetMissing || !_people.ready) {
       return revealErrors(context);
     }
+    final name = _name.text.trim();
+    final target = _target!;
+    final people = _people.names;
     late final SharedGoal goal;
     final ok = await runBusy(() async {
       goal = await ref
           .read(sharedGoalsRepositoryProvider)
           .create(
-            name: _name.text,
-            target: _target!,
-            otherMembers: _people.names,
+            name: name,
+            target: target,
+            otherMembers: people,
+            requestId: _request.of((name, target, people.join('\n'))),
           );
     }, failed: 'No pudimos crear la meta. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;

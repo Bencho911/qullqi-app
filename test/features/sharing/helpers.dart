@@ -80,6 +80,157 @@ class SharedTexts implements ShareService {
 
 Exception _offline() => Exception('sin conexión');
 
+/// Una fuente que funciona hasta que [fail] daña su actualización: lo que ya se
+/// veía sigue ahí, pero es viejo.
+class Failing {
+  final _fails = StreamController<void>.broadcast();
+  bool _down = false;
+
+  /// [source], mientras no falle.
+  Stream<T> watch<T>(Stream<T> source) {
+    if (_down) return Stream.error(_offline());
+    late final StreamController<T> out;
+    StreamSubscription<T>? data;
+    StreamSubscription<void>? fails;
+    out = StreamController<T>(
+      onListen: () {
+        data = source.listen(out.add);
+        fails = _fails.stream.listen((_) => out.addError(_offline()));
+      },
+      onCancel: () async {
+        await data?.cancel();
+        await fails?.cancel();
+      },
+    );
+    return out.stream;
+  }
+
+  void fail() {
+    _down = true;
+    _fails.add(null);
+  }
+
+  void repair() => _down = false;
+}
+
+/// Guarda, pero la respuesta se pierde en el camino: la app cree que falló.
+///
+/// Es lo que pasa con mala señal, y por lo que reintentar podía repetir una
+/// deuda o un pago.
+mixin _LosesReplies {
+  bool losing = true;
+
+  Future<T> lose<T>(Future<T> saved) async {
+    final value = await saved;
+    if (losing) throw _offline();
+    return value;
+  }
+}
+
+/// Grupos donde se pierde la respuesta de lo que se guarda.
+class LostGroups extends MockGroupsRepository with _LosesReplies {
+  LostGroups() : super(now: () => testNow, latency: Duration.zero);
+
+  Override get asOverride => groupsRepositoryProvider.overrideWithValue(this);
+
+  @override
+  Future<SharedGroup> createGroup({
+    required String name,
+    required GroupKind kind,
+    required List<String> otherMembers,
+    String? requestId,
+  }) => lose(
+    super.createGroup(
+      name: name,
+      kind: kind,
+      otherMembers: otherMembers,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<void> addMember({required String groupId, required String name}) =>
+      lose(super.addMember(groupId: groupId, name: name));
+
+  @override
+  Future<SharedExpense> addExpense({
+    required String groupId,
+    required String title,
+    required int amount,
+    required String paidBy,
+    required List<String> participants,
+    Map<String, int>? shares,
+    String? requestId,
+  }) => lose(
+    super.addExpense(
+      groupId: groupId,
+      title: title,
+      amount: amount,
+      paidBy: paidBy,
+      participants: participants,
+      shares: shares,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<List<Settlement>> settleAll({
+    required String groupId,
+    required List<Transfer> transfers,
+    String? requestId,
+  }) => lose(
+    super.settleAll(
+      groupId: groupId,
+      transfers: transfers,
+      requestId: requestId,
+    ),
+  );
+}
+
+/// Deudas donde se pierde la respuesta de lo que se anota.
+class LostDebts extends MockDebtsRepository with _LosesReplies {
+  LostDebts() : super(now: () => testNow, latency: Duration.zero);
+
+  Override get asOverride => debtsRepositoryProvider.overrideWithValue(this);
+
+  @override
+  Future<List<PersonDebt>> addAll(
+    List<DebtDraft> drafts, {
+    String? requestId,
+  }) => lose(super.addAll(drafts, requestId: requestId));
+}
+
+/// Metas compartidas donde se pierde la respuesta de lo que se guarda.
+class LostGoals extends MockSharedGoalsRepository with _LosesReplies {
+  LostGoals() : super(now: () => testNow, latency: Duration.zero);
+
+  Override get asOverride =>
+      sharedGoalsRepositoryProvider.overrideWithValue(this);
+
+  @override
+  Future<SharedGoal> create({
+    required String name,
+    required int target,
+    required List<String> otherMembers,
+    String? requestId,
+  }) => lose(
+    super.create(
+      name: name,
+      target: target,
+      otherMembers: otherMembers,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<void> contribute(
+    String goalId,
+    String personId,
+    int amount, {
+    String? requestId,
+  }) => lose(super.contribute(goalId, personId, amount, requestId: requestId));
+}
+
 /// Grupos que se pueden dañar o demorar a mitad de una prueba.
 class TestGroups extends MockGroupsRepository {
   TestGroups() : super(now: () => testNow, latency: Duration.zero);
@@ -107,6 +258,7 @@ class TestGroups extends MockGroupsRepository {
     required String paidBy,
     required List<String> participants,
     Map<String, int>? shares,
+    String? requestId,
   }) async {
     await _check();
     final expense = await super.addExpense(
@@ -116,6 +268,7 @@ class TestGroups extends MockGroupsRepository {
       paidBy: paidBy,
       participants: participants,
       shares: shares,
+      requestId: requestId,
     );
     return expense;
   }
@@ -124,9 +277,14 @@ class TestGroups extends MockGroupsRepository {
   Future<List<Settlement>> settleAll({
     required String groupId,
     required List<Transfer> transfers,
+    String? requestId,
   }) async {
     await _check();
-    final paid = await super.settleAll(groupId: groupId, transfers: transfers);
+    final paid = await super.settleAll(
+      groupId: groupId,
+      transfers: transfers,
+      requestId: requestId,
+    );
     return paid;
   }
 
@@ -205,6 +363,7 @@ class TestDebts extends MockDebtsRepository {
     required DebtDirection direction,
     required String concept,
     DateTime? date,
+    String? requestId,
   }) async {
     // Como en el error original: la primera pasa y la segunda se cae.
     addedOneByOne++;
@@ -217,14 +376,17 @@ class TestDebts extends MockDebtsRepository {
         concept: concept,
         date: date,
       ),
-    ]);
+    ], requestId: requestId);
     return added.single;
   }
 
   @override
-  Future<List<PersonDebt>> addAll(List<DebtDraft> drafts) async {
+  Future<List<PersonDebt>> addAll(
+    List<DebtDraft> drafts, {
+    String? requestId,
+  }) async {
     if (failing) throw _offline();
-    final added = await super.addAll(drafts);
+    final added = await super.addAll(drafts, requestId: requestId);
     return added;
   }
 

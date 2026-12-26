@@ -69,6 +69,88 @@ void main() {
       await repo.addMember(groupId: 'g-viaje', name: ' Sara ');
       expect((await trip()).members.last.name, 'Sara');
     });
+
+    test('agregar a quien ya estuvo devuelve a la misma persona', () async {
+      Future<SharedGroup> trip() async =>
+          (await repo.watchGroups().first).firstWhere((g) => g.id == 'g-viaje');
+      for (final name in ['Andrés', 'andres', ' ANDRÉS ']) {
+        await repo.removeMember(groupId: 'g-viaje', personId: 'viaje-andres');
+        await repo.addMember(groupId: 'g-viaje', name: name);
+        // El mismo id: sus gastos y lo que falta por pagar siguen siendo suyos.
+        expect((await trip()).members.last.id, 'viaje-andres', reason: name);
+        expect((await trip()).members.last.name, 'Andrés');
+        expect((await trip()).members, hasLength(3));
+        expect((await trip()).former, isEmpty);
+      }
+      final a = GroupAccount.of(
+        await trip(),
+        await repo.watchExpenses().first,
+        const [],
+      );
+      expect(a.balances, hasLength(3));
+      expect(a.balances['viaje-andres'], -370000);
+    });
+
+    test('nadie queda dos veces en un grupo', () async {
+      Future<SharedGroup> home() async =>
+          (await repo.watchGroups().first).firstWhere((g) => g.id == 'g-casa');
+      await repo.addMember(groupId: 'g-casa', name: 'LAURA');
+      expect((await home()).members, hasLength(2));
+      // Volver a pedir lo mismo, porque la respuesta se perdió.
+      await repo.addMember(groupId: 'g-casa', name: 'Sara');
+      await repo.addMember(groupId: 'g-casa', name: 'Sara');
+      expect((await home()).members, hasLength(3));
+      await repo.removeMember(groupId: 'g-casa', personId: 'casa-laura');
+      await repo.restoreMember(groupId: 'g-casa', personId: 'casa-laura');
+      await repo.restoreMember(groupId: 'g-casa', personId: 'casa-laura');
+      expect((await home()).members.map((m) => m.label), [
+        'Tú',
+        'Sara',
+        'Laura',
+      ]);
+    });
+
+    test('repetir una solicitud devuelve lo que ya quedó', () async {
+      Future<SharedGroup> create(String? id) => repo.createGroup(
+        name: 'Oficina',
+        kind: GroupKind.event,
+        otherMembers: const ['Marta'],
+        requestId: id,
+      );
+      final group = await create('a');
+      expect(await create('a'), same(group));
+      expect(await repo.watchGroups().first, hasLength(3));
+      expect((await create('b')).id, isNot(group.id));
+
+      Future<SharedExpense> spend(String? id) => repo.addExpense(
+        groupId: group.id,
+        title: 'Taxi',
+        amount: 20000,
+        paidBy: meId,
+        participants: [for (final m in group.members) m.id],
+        requestId: id,
+      );
+      final expense = await spend('c');
+      expect(await spend('c'), same(expense));
+      expect(await repo.watchExpenses().first, hasLength(5));
+      // Sin número, cada una es otra: dos taxis iguales existen.
+      await spend(null);
+      await spend(null);
+      expect(await repo.watchExpenses().first, hasLength(7));
+
+      Future<void> pay(String id) => repo.settle(
+        groupId: group.id,
+        from: group.members.last.id,
+        to: meId,
+        amount: 10000,
+        requestId: id,
+      );
+      await pay('d');
+      await pay('d');
+      expect(await repo.watchSettlements().first, hasLength(1));
+      await pay('e');
+      expect(await repo.watchSettlements().first, hasLength(2));
+    });
   });
 
   group('Deudas', () {
@@ -91,6 +173,26 @@ void main() {
       final all = await repo.watch().first;
       expect(all.take(3), added);
       expect(all, hasLength(6));
+    });
+
+    test('repetir una solicitud no las anota otra vez', () async {
+      Future<List<PersonDebt>> add(String id) => repo.addAll(const [
+        DebtDraft(
+          person: 'Ana',
+          amount: 10000,
+          direction: DebtDirection.theyOweMe,
+        ),
+        DebtDraft(
+          person: 'Beto',
+          amount: 10000,
+          direction: DebtDirection.theyOweMe,
+        ),
+      ], requestId: id);
+      final added = await add('a');
+      expect(await add('a'), same(added));
+      expect(await repo.watch().first, hasLength(5));
+      await add('b');
+      expect(await repo.watch().first, hasLength(7));
     });
 
     test('se puede decir desde cuándo', () async {
@@ -117,6 +219,88 @@ void main() {
         (await repo.watch().first).map((d) => d.id),
         before.map((d) => d.id),
       );
+    });
+  });
+
+  test(
+    'repetir una solicitud no repite una meta ni lo que se separa',
+    () async {
+      final repo = MockSharedGoalsRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      addTearDown(repo.dispose);
+      Future<SharedGoal> create(String id) => repo.create(
+        name: 'Regalo',
+        target: 300000,
+        otherMembers: const ['Laura'],
+        requestId: id,
+      );
+      final goal = await create('a');
+      expect((await create('a')).id, goal.id);
+      expect(await repo.watch().first, hasLength(2));
+      await repo.contribute(goal.id, meId, 50000, requestId: 'b');
+      await repo.contribute(goal.id, meId, 50000, requestId: 'b');
+      expect((await repo.watch().first).first.saved, 50000);
+      await repo.contribute(goal.id, meId, 50000, requestId: 'c');
+      expect((await repo.watch().first).first.saved, 100000);
+    },
+  );
+
+  group('Con quiénes has compartido algo', () {
+    test('cada persona sale una vez, y de último quien salió', () async {
+      final container = ProviderContainer(
+        overrides: [
+          groupsProvider.overrideWith(
+            (_) => Stream.value([
+              SharedGroup(
+                id: 'g',
+                name: 'Casa',
+                kind: GroupKind.home,
+                members: const [
+                  Person(id: meId, name: 'Tú'),
+                  Person(id: '1', name: 'Inés'),
+                ],
+                former: const [
+                  Person(id: '2', name: 'Raúl'),
+                  Person(id: '3', name: 'ines'),
+                ],
+                createdAt: now,
+              ),
+            ]),
+          ),
+          personDebtsProvider.overrideWith(
+            (_) => Stream.value([
+              PersonDebt(
+                id: 'd',
+                person: 'Andres',
+                amount: 1000,
+                direction: DebtDirection.iOwe,
+                concept: '',
+                date: now,
+              ),
+            ]),
+          ),
+          sharedGoalsProvider.overrideWith(
+            (_) => Stream.value(const [
+              SharedGoal(
+                id: 'm',
+                name: 'Viaje',
+                target: 1000,
+                members: [
+                  Person(id: meId, name: 'Tú'),
+                  Person(id: '4', name: 'Andrés'),
+                ],
+                contributions: [],
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(knownPeopleProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(knownPeopleProvider), ['Inés', 'Andres', 'Raúl']);
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -38,6 +39,10 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   /// esto y no un "ya no existe".
   GroupAccount? _last;
   bool _leaving = false;
+
+  /// El número del pago que se está anotando: reintentar no lo repite. Al
+  /// quedar se estrena otro, porque el mismo pago más adelante es otro pago.
+  RequestKey _payment = RequestKey();
 
   GroupsRepository get _repo => ref.read(groupsRepositoryProvider);
   DateTime get _now => ref.read(nowProvider);
@@ -74,9 +79,19 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     final repo = _repo;
     var done = const <Settlement>[];
     final ok = await runBusy(() async {
-      done = await repo.settleAll(groupId: a.group.id, transfers: paid);
+      done = await repo.settleAll(
+        groupId: a.group.id,
+        transfers: paid,
+        requestId: _payment.of((
+          a.group.id,
+          [for (final t in paid) '${t.from} ${t.to} ${t.amount}'].join('\n'),
+          // Con otras cuentas ya no es el mismo pago.
+          [for (final s in a.payments) s.id].join('\n'),
+        )),
+      );
     }, failed: 'No pudimos anotar el pago. Las cuentas siguen como estaban.');
     if (!ok || !mounted) return;
+    _payment = RequestKey();
     final t = paid.first;
     showUndo(
       context,

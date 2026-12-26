@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -22,6 +23,7 @@ class _NewGroupPageState extends ConsumerState<NewGroupPage>
   final _name = TextEditingController();
   final _people = PeopleDraft();
   final _peopleFocus = FocusNode();
+  final _request = RequestKey();
   GroupKind _kind = GroupKind.home;
   bool _tried = false;
 
@@ -41,14 +43,17 @@ class _NewGroupPageState extends ConsumerState<NewGroupPage>
   Future<void> _save() async {
     setState(() => _tried = true);
     if (_nameMissing || !_people.ready) return revealErrors(context);
+    final name = _name.text.trim();
+    final people = _people.names;
     late final SharedGroup group;
     final ok = await runBusy(() async {
       group = await ref
           .read(groupsRepositoryProvider)
           .createGroup(
-            name: _name.text,
+            name: name,
             kind: _kind,
-            otherMembers: _people.names,
+            otherMembers: people,
+            requestId: _request.of((name, _kind, people.join('\n'))),
           );
     }, failed: 'No pudimos crear el grupo. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;
