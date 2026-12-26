@@ -58,6 +58,7 @@ class _Left extends StatelessWidget {
                 ? 'Te pasaste en $month'
                 : 'Te queda hasta el $last de $month',
             value: v.left.abs(),
+            short: over,
             caption: v.items.length == 1
                 ? 'De ${Cop.format(v.limit)} en tu presupuesto.'
                 : 'De ${Cop.format(v.limit)} entre tus ${v.items.length} '
@@ -117,10 +118,12 @@ class _BudgetsList extends StatelessWidget {
       children: [
         FreshnessNotice(budgetSources),
         const SizedBox(height: AppSpace.md),
+        // Cada fila lleva dos rayas: la del tope es la larga.
         TodayLegend(
-          'Hoy va el ${Cop.percent(v.items.first.elapsed * 100)} de '
-          '${Dates.month(v.now)}. Si la barra pasa el sol, vas más rápido que '
-          'el mes.',
+          'La raya corta es hoy: va el '
+          '${Cop.percent(v.items.first.elapsed * 100)} de '
+          '${Dates.month(v.now)}. Si la barra la pasa, vas más rápido que el '
+          'mes.',
         ),
         Section(
           title: 'Por categoría',

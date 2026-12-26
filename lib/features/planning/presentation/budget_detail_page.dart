@@ -173,8 +173,8 @@ class _Detail extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: AppSpace.md),
-              TodayLegend(_pace(p, month)),
+              const SizedBox(height: AppSpace.xs),
+              SectionNote(_pace(p, month)),
               Section(
                 title: 'Lo que cuenta en $month',
                 count: movements.isEmpty ? null : movements.length,
@@ -202,15 +202,16 @@ class _Detail extends ConsumerWidget {
     );
   }
 
-  /// Qué dice el sol de este presupuesto.
+  /// Qué dice el sol de la barra. Aquí hoy no es una raya: la única que hay es
+  /// la del tope.
   static String _pace(BudgetProgress p, String month) {
-    final today = 'Hoy va el ${Cop.percent(p.elapsed * 100)} de $month';
-    if (p.ratio > 1) return '$today.';
+    final today =
+        'El sol marca hoy: va el ${Cop.percent(p.elapsed * 100)} de $month.';
+    if (p.ratio > 1) return today;
+    final mine = 'Tú vas en el ${Cop.percent(p.ratio * 100)} del tope';
     return p.ratio > p.elapsed
-        ? '$today y tú vas en el ${Cop.percent(p.ratio * 100)} del tope: más '
-              'rápido que el mes.'
-        : '$today y tú vas en el ${Cop.percent(p.ratio * 100)} del tope: vas '
-              'bien.';
+        ? '$today $mine, más rápido que el mes.'
+        : '$today $mine: vas bien.';
   }
 }
 
@@ -248,6 +249,7 @@ class _Header extends StatelessWidget {
           Figure(
             label: p.left < 0 ? 'Te pasaste en $name' : 'Te queda en $name',
             value: p.left.abs(),
+            short: p.left < 0,
             caption: p.left <= 0
                 ? '$days de $month.'
                 : p.daysLeft == 1

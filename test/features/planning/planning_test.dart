@@ -74,6 +74,10 @@ Finder rowOf(String title) => find.ancestor(
   matching: find.byWidgetPredicate((w) => w is BudgetRow || w is GoalRow),
 );
 
+/// Si la cifra de la pantalla se ve como plata que falta.
+bool shortFigure(WidgetTester tester) =>
+    tester.widget<Figure>(find.byType(Figure)).short;
+
 /// Repositorio de planes con datos fijos, para ver cada estado.
 class FakePlans implements PlansRepository {
   FakePlans({this.budgets = const [], this.goals = const [], this.onSave});
@@ -573,10 +577,66 @@ void main() {
       expect(semanticsLabel('90.200 pesos'), findsOneWidget);
       expect(find.text(r'Te pasaste $8.900'), findsOneWidget);
       expect(find.text(r'Te quedan $14.600, $1.825 por día'), findsOneWidget);
-      expect(find.byType(TodayLegend), findsOneWidget);
+      expect(
+        find.text(
+          'La raya corta es hoy: va el 77 % de octubre. Si la barra la pasa, '
+          'vas más rápido que el mes.',
+        ),
+        findsOneWidget,
+      );
+      expect(shortFigure(tester), isFalse);
       double top(String name) => tester.getTopLeft(find.text(name)).dy;
       expect(top('Suscripciones'), lessThan(top('Mercado')));
       expect(top('Mercado'), lessThan(top('Transporte')));
+    });
+
+    testWidgets('si se pasó en total, la cifra lo muestra', (tester) async {
+      await open(
+        tester,
+        Routes.budgets,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              budgets: const [
+                Budget(
+                  id: 'b',
+                  categoryId: 'suscripciones',
+                  limit: 30000,
+                  ownership: Ownership.personal,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Te pasaste en octubre'), findsOneWidget);
+      expect(headline('8.900 pesos'), findsOneWidget);
+      expect(shortFigure(tester), isTrue);
+    });
+
+    testWidgets('en el detalle, la cifra cambia si se pasó y el sol es hoy', (
+      tester,
+    ) async {
+      await open(tester, Routes.budget('b-suscripciones'));
+      expect(find.text('Te pasaste en Suscripciones'), findsOneWidget);
+      expect(shortFigure(tester), isTrue);
+      expect(
+        find.text('El sol marca hoy: va el 77 % de octubre.'),
+        findsOneWidget,
+      );
+      await goBack(tester);
+
+      await open(tester, Routes.budget('b-mercado'));
+      expect(shortFigure(tester), isFalse);
+      expect(
+        find.text(
+          'El sol marca hoy: va el 77 % de octubre. Tú vas en el 85 % del '
+          'tope, más rápido que el mes.',
+        ),
+        findsOneWidget,
+      );
+      // La raya que se ve en la barra es la del tope, no la de hoy.
+      expect(find.byType(TodayLegend), findsNothing);
     });
 
     testWidgets('crear un presupuesto nuevo', (tester) async {
