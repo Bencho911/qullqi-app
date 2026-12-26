@@ -55,6 +55,12 @@ class _HorizonChartState extends State<HorizonChart>
     duration: AppMotion.reveal,
   );
 
+  /// Los nombres llegan cuando su bloque ya está: antes flotarían en el cielo.
+  late final CurvedAnimation _labelsIn = CurvedAnimation(
+    parent: _reveal,
+    curve: const Interval(0.6, 1),
+  );
+
   /// Posición del sol en días. Sigue al dedo y vuelve con un resorte.
   late final AnimationController _sun = AnimationController.unbounded(
     vsync: this,
@@ -81,6 +87,7 @@ class _HorizonChartState extends State<HorizonChart>
 
   @override
   void dispose() {
+    _labelsIn.dispose();
     _reveal.dispose();
     _sun.dispose();
     super.dispose();
@@ -182,10 +189,13 @@ class _HorizonChartState extends State<HorizonChart>
                 child: SizedBox(
                   width: width,
                   height: widget.height + _sunRadius,
-                  child: _Labels(
-                    horizon: h,
-                    visible: widget.day >= h.days,
-                    plot: widget.height,
+                  child: FadeTransition(
+                    opacity: _labelsIn,
+                    child: _Labels(
+                      horizon: h,
+                      visible: widget.day >= h.days,
+                      plot: widget.height,
+                    ),
                   ),
                 ),
               ),

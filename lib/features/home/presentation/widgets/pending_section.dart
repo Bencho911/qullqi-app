@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -17,14 +18,22 @@ import 'package:inti/features/notifications/presentation/notice_row.dart';
 
 /// Lo que hay que resolver en la vista activa, sin los pagos: esos van en "Lo
 /// que viene".
-final pendingInScopeProvider = Provider<List<Notice>>((ref) {
+///
+/// Conserva la carga y la falla: decir "todo en orden" sin haber mirado sería
+/// mentira.
+final pendingInScopeProvider = Provider<AsyncValue<List<Notice>>>((ref) {
   final scope = ref.watch(scopeProvider);
-  return (ref.watch(noticesProvider).value ?? const <Notice>[])
-      .where(
-        (n) =>
-            n.actionable && n.kind != NoticeKind.payments && n.visibleIn(scope),
-      )
-      .toList();
+  return ref
+      .watch(noticesProvider)
+      .whenData(
+        (all) => [
+          for (final n in all)
+            if (n.actionable &&
+                n.kind != NoticeKind.payments &&
+                n.visibleIn(scope))
+              n,
+        ],
+      );
 });
 
 /// "Por ordenar": lo que falta para que las cuentas digan la verdad
@@ -36,7 +45,16 @@ class PendingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingInScopeProvider);
+    final notices = ref.watch(pendingInScopeProvider);
+    final pending = notices.value;
+    if (pending == null) {
+      return notices.hasError
+          ? const _Unknown()
+          : const Padding(
+              padding: EdgeInsets.only(top: AppSpace.lg),
+              child: SkeletonRows(count: _shown),
+            );
+    }
     if (pending.isEmpty) return const _AllSorted();
     return Section(
       title: 'Por ordenar',
@@ -55,6 +73,22 @@ class PendingSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// No se pudo revisar: ni "todo en orden" ni una lista a medias.
+class _Unknown extends ConsumerWidget {
+  const _Unknown();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.md),
+    child: InlineNotice(
+      icon: AppIcons.info,
+      title: 'No pudimos revisar si tienes algo por resolver',
+      actionLabel: 'Reintentar',
+      onAction: () => retryAll(ref, noticeSources),
+    ),
+  );
 }
 
 class _AllSorted extends StatelessWidget {

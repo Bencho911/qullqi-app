@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
+import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/planning/domain/plans.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -28,6 +31,23 @@ class _Accounts implements AccountsRepository {
 
   @override
   Future<void> sync() => onSync?.call() ?? Future<void>.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Presupuestos que aún no llegan, o que fallan. El Inicio no los necesita,
+/// pero los avisos sí.
+class _Budgets implements PlansRepository {
+  _Budgets(this.stream);
+
+  final Stream<List<Budget>> stream;
+
+  @override
+  Stream<List<Budget>> watchBudgets() => stream;
+
+  @override
+  Stream<List<Goal>> watchGoals() => Stream.value(const []);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -129,6 +149,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Reconecta Davivienda'), findsNothing);
       expect(find.text('Reconecta Protección'), findsOneWidget);
+    });
+
+    testWidgets('no dice "todo en orden" antes de haber mirado', (
+      tester,
+    ) async {
+      final budgets = StreamController<List<Budget>>();
+      addTearDown(budgets.close);
+      await pumpApp(
+        tester,
+        size: tall,
+        settle: false,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(_Budgets(budgets.stream)),
+        ],
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('Lo que viene'), findsOneWidget);
+      expect(find.textContaining('Todo en orden'), findsNothing);
+      expect(find.byType(SkeletonRows), findsOneWidget);
+      budgets.add(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Reconecta Davivienda'), findsOneWidget);
+    });
+
+    testWidgets('si no pudo revisar los pendientes, lo dice', (tester) async {
+      await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            _Budgets(Stream.error(Exception('falla'))),
+          ),
+        ],
+      );
+      expect(
+        find.text('No pudimos revisar si tienes algo por resolver'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Todo en orden'), findsNothing);
     });
 
     testWidgets('desde Todo se llega al negocio y a sus herramientas', (
