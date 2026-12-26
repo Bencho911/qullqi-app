@@ -112,10 +112,10 @@ class Account {
   bool get isCard => kind == AccountKind.creditCard;
 
   /// Deuda de la tarjeta (0 en cuentas).
-  int get debt => isCard ? balance : 0;
+  int get debt => isCard && balance > 0 ? balance : 0;
 
   /// Cupo libre de la tarjeta.
-  int get availableCredit => isCard ? (creditLimit ?? 0) - balance : 0;
+  int get availableCredit => isCard ? (creditLimit ?? 0) - debt : 0;
 
   int? get _asked => askedMinimum ?? minimumPayment;
 
@@ -125,7 +125,7 @@ class Account {
   int? get monthlyMinimum => _asked == 0 ? null : _asked;
 
   /// Lo que la cuenta suma al patrimonio (las tarjetas restan).
-  int get netValue => isCard ? -balance : balance;
+  int get netValue => isCard ? -debt : balance;
 
   /// Con un espacio que no se parte: "••" en un renglón y "4521" en el otro no
   /// dice nada.
@@ -176,9 +176,9 @@ class Account {
   Account applyDelta(int delta) {
     if (!isCard) return copyWith(balance: balance + delta);
     int less(int value) => (value - delta).clamp(0, 1 << 40);
-    if (delta <= 0) return copyWith(balance: less(balance));
+    if (delta <= 0) return copyWith(balance: balance - delta);
     return copyWith(
-      balance: less(balance),
+      balance: balance - delta,
       statementBalance: statementBalance == null
           ? null
           : less(statementBalance!),
@@ -193,11 +193,14 @@ class Account {
   /// la deuda, pero no es un pago, y lo que pide el corte queda igual.
   Account revertDelta(int delta) {
     if (!isCard) return copyWith(balance: balance - delta);
-    final debt = (balance + delta).clamp(0, 1 << 40);
+    final debt = balance + delta;
     if (delta <= 0 || statementBalance == null) return copyWith(balance: debt);
     return copyWith(
       balance: debt,
-      statementBalance: (statementBalance! + delta).clamp(0, debt),
+      statementBalance: (statementBalance! + delta).clamp(
+        0,
+        debt < 0 ? 0 : debt,
+      ),
       minimumPayment: minimumPayment == null
           ? null
           : (minimumPayment! + delta).clamp(0, _asked!),

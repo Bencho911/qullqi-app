@@ -37,9 +37,22 @@ class _Accounts extends MockAccountsRepository {
   }
 }
 
+/// Guarda, pero las próximas [lost] veces la respuesta se pierde.
+class _Transactions extends MockTransactionsRepository {
+  _Transactions() : super(now: _now, latency: _latency);
+
+  int lost = 0;
+
+  @override
+  Future<void> add(Transaction transaction) async {
+    await super.add(transaction);
+    if (lost-- > 0) throw Exception('se cortó la conexión');
+  }
+}
+
 class _World {
   final accounts = _Accounts();
-  final transactions = MockTransactionsRepository(now: _now, latency: _latency);
+  final transactions = _Transactions();
   late final ledger = Ledger(
     transactions: transactions,
     accounts: accounts,
@@ -71,7 +84,60 @@ class _World {
 }
 
 void main() {
+  group('Si se guardó y la respuesta se perdió', () {
+    test('el saldo igual se mueve, una sola vez', () async {
+      final w = _World();
+      final before = (await w.account('nequi')).balance;
+      w.transactions.lost = 1;
+      final tx = await w.spend('nequi', 50000);
+      expect(await w.times(tx.id), 1);
+      expect((await w.account('nequi')).balance, before - 50000);
+      await w.ledger.remove(tx);
+      expect((await w.account('nequi')).balance, before);
+    });
+
+    test(
+      'si tampoco se movió el saldo, no queda nada y se repite bien',
+      () async {
+        final w = _World();
+        final before = (await w.account('nequi')).balance;
+        Future<Transaction> send() => w.ledger.record(
+          kind: TransactionKind.expense,
+          amount: 50000,
+          accountId: 'nequi',
+          categoryId: Categories.other.id,
+          ownership: Ownership.personal,
+          requestId: 'uno',
+        );
+        w.transactions.lost = 1;
+        w.accounts.failures = 1;
+        await expectLater(send(), throwsException);
+        expect(await w.times('m-uno'), 0);
+        expect((await w.account('nequi')).balance, before);
+        await send();
+        expect(await w.times('m-uno'), 1);
+        expect((await w.account('nequi')).balance, before - 50000);
+      },
+    );
+  });
+
   group('Deshacer deja todo como estaba', () {
+    test('también si la tarjeta quedó pagada de más', () async {
+      final w = _World();
+      final tx = await w.spend('nu', 600000);
+      final debt = (await w.account('nu')).debt;
+      // La pagó completa, y después borró ese gasto.
+      await w.accounts.applyDelta('nu', debt);
+      expect((await w.account('nu')).debt, 0);
+      await w.ledger.remove(tx);
+      final nu = await w.account('nu');
+      expect(nu.debt, 0);
+      expect(nu.netValue, 0);
+      expect(nu.availableCredit, nu.creditLimit);
+      await w.ledger.restore(tx);
+      expect((await w.account('nu')).debt, 0);
+    });
+
     for (final account in ['bancolombia', 'nequi', 'visa', 'nu']) {
       for (final kind in [TransactionKind.expense, TransactionKind.income]) {
         test('${kind.label} en $account', () async {

@@ -49,6 +49,10 @@ class Ledger {
   final _asked = <String>{};
   final _sending = OneAtATime();
 
+  /// Lo que se mandó a guardar y todavía no movió su saldo. Si se pierde la
+  /// respuesta, el movimiento puede haber quedado sin él.
+  final _unmoved = <String>{};
+
   /// Id único local (el backend asignará el definitivo).
   String newId(String prefix) =>
       '$prefix-${now().microsecondsSinceEpoch}-${_seq++}';
@@ -77,7 +81,13 @@ class Ledger {
         final done = (await currentOf(transactions.watch()))
             .where((t) => t.id == id)
             .firstOrNull;
-        if (done != null) return done;
+        if (done != null) {
+          if (_unmoved.contains(id)) {
+            await _move(apply: await _effectsOf(done));
+            _unmoved.remove(id);
+          }
+          return done;
+        }
       }
       final tx = Transaction(
         id: id,
@@ -102,9 +112,17 @@ class Ledger {
   /// volver a intentarlo no lo repite.
   Future<void> post(Transaction tx) async {
     _removed.remove(tx.id);
-    await transactions.add(tx);
+    _unmoved.add(tx.id);
+    try {
+      await transactions.add(tx);
+    } on Object {
+      // ¿Quedó y se perdió la respuesta? Entonces solo falta el saldo.
+      final all = await currentOf(transactions.watch());
+      if (!all.any((t) => t.id == tx.id)) rethrow;
+    }
     try {
       await _move(apply: await _effectsOf(tx));
+      _unmoved.remove(tx.id);
     } on Object {
       await transactions.delete(tx.id);
       rethrow;
@@ -118,7 +136,10 @@ class Ledger {
     try {
       await transactions.delete(tx.id);
       try {
-        await _move(revert: await _effectsOf(tx));
+        // Un saldo que nunca se movió no se devuelve.
+        if (!_unmoved.remove(tx.id)) {
+          await _move(revert: await _effectsOf(tx));
+        }
       } on Object {
         await transactions.add(tx);
         rethrow;
