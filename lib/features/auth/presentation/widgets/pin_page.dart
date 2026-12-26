@@ -89,7 +89,19 @@ class _PinPageState extends State<PinPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (bar == null) SizedBox(height: safe.top),
+          if (bar == null)
+            SizedBox(height: safe.top)
+          else if (beside)
+            // Sobre el cielo y no de lado a lado: el teclado necesita todo el
+            // alto para que quepan sus cuatro filas.
+            MediaQuery.removePadding(
+              context: context,
+              removeRight: true,
+              child: SizedBox(
+                height: safe.top + bar.preferredSize.height,
+                child: bar,
+              ),
+            ),
           Padding(
             padding: EdgeInsets.only(left: left, right: right),
             child: Column(
@@ -152,7 +164,7 @@ class _PinPageState extends State<PinPage> {
       // batería.
       value: AppTheme.overlay(Theme.of(context).brightness),
       child: Scaffold(
-        appBar: bar,
+        appBar: beside ? null : bar,
         body: beside
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
