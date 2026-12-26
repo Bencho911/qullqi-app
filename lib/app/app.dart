@@ -18,6 +18,7 @@ import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/theme_mode.dart';
 import 'package:inti/features/reminders/data/local_notifier.dart';
+import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
 
 /// Tiempo en segundo plano tras el cual la app pide desbloquear.
@@ -86,11 +87,22 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
         ].join(',');
         if (signature == _lastPlan) return;
         _lastPlan = signature;
-        unawaited(ref.read(localNotifierProvider).replaceAll(plan));
+        unawaited(_program(plan, signature));
       }, fireImmediately: true);
 
     _scheduleMidnight();
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootNative());
+  }
+
+  /// Deja programados los recordatorios. Si el teléfono no pudo, se intenta
+  /// otra vez al volver a la app: sin olvidarlos, parecerían ya programados.
+  Future<void> _program(List<Reminder> plan, String signature) async {
+    try {
+      await ref.read(localNotifierProvider).replaceAll(plan);
+    } on Object catch (e, s) {
+      if (_lastPlan == signature) _lastPlan = null;
+      debugPrint('No se pudieron programar los avisos: $e\n$s');
+    }
   }
 
   void _refreshToday() {
@@ -130,8 +142,14 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   /// y atajos pendientes de Siri. Cada cosa por su lado: si los avisos fallan,
   /// los atajos siguen.
   Future<void> _bootNative() async {
-    await ref.read(phoneThemeProvider).remember(ref.read(themeModeProvider));
-    if (!mounted) return;
+    // Sin esperarla: si el teléfono no contesta, los avisos y los atajos no se
+    // pueden quedar sin preparar.
+    unawaited(
+      _tryNative(
+        () =>
+            ref.read(phoneThemeProvider).remember(ref.read(themeModeProvider)),
+      ),
+    );
     await _tryNative(() => ref.read(localNotifierProvider).init(onOpen: _open));
     if (!mounted) return;
     await _tryNative(
