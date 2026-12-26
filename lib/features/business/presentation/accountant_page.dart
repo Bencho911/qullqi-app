@@ -373,7 +373,7 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
       children: [
         AppField(
           label: 'Correo de tu contador',
-          hint: 'contadora@ejemplo.co',
+          hint: _wrapEmail('contadora@ejemplo.co'),
           help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
           controller: _address,
           autofocus: true,

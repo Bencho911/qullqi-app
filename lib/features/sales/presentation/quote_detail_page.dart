@@ -100,6 +100,11 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
           'repetir.',
     );
     if (!ok || !mounted) return;
+    // Se dibuja ya aceptada antes de abrir la factura encima. Si cambia justo
+    // cuando la tapan, con el teléfono acostado el lector de pantalla se queda
+    // sin leerla al volver.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     final invoice = Routes.invoice(invoiceId);
     showUndo(
       context,
