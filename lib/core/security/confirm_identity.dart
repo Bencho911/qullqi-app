@@ -94,7 +94,7 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
 
   void _confirmed() {
     Haptics.success();
-    Navigator.of(context).pop(true);
+    context.finish(true);
   }
 
   Future<void> _biometrics() async {
