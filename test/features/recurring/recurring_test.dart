@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/anomalies/data/anomalies_provider.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/home/domain/forecast.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
@@ -374,6 +376,53 @@ void main() {
       repo.items = const [];
       await tapText(tester, 'Reintentar');
       expect(find.text('Aún no vemos cobros que se repitan'), findsOneWidget);
+    });
+
+    testWidgets('si falla una actualización, no borra lo que se leía y lo '
+        'dice', (tester) async {
+      var works = true;
+      final seed = MockTransactionsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      final container = await pumpApp(
+        tester,
+        size: _tall,
+        overrides: [
+          transactionsProvider.overrideWith(
+            (ref) => works ? seed.watch() : Stream.error(Exception('falla')),
+          ),
+        ],
+      );
+      unawaited(container.read(routerProvider).push<void>(Routes.recurring));
+      await tester.pumpAndSettle();
+      works = false;
+      container.invalidate(transactionsProvider);
+      await tester.pumpAndSettle();
+      expect(semanticsLabel('55.800 pesos'), findsOneWidget);
+      expect(find.text('Netflix'), findsOneWidget);
+      expect(
+        find.text('No pudimos actualizar tus movimientos'),
+        findsOneWidget,
+      );
+      // Los cobros raros tampoco se pierden.
+      expect(container.read(anomaliesProvider).value, isNotEmpty);
+    });
+
+    testWidgets('sin los pagos fijos no da un total que cuente dos veces', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.recurring,
+        overrides: [
+          commitmentsProvider.overrideWith(
+            (ref) => Stream.error(Exception('falla')),
+          ),
+        ],
+      );
+      expect(find.text('No pudimos cargar tus cobros'), findsOneWidget);
+      expect(find.byType(Figure), findsNothing);
     });
   });
 

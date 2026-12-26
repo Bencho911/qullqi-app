@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
@@ -19,7 +21,6 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
-import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// Días antes de un cobro en que se marca como cercano.
 const int _soonDays = 3;
@@ -48,34 +49,35 @@ class RecurringPage extends ConsumerWidget {
     final scope = ref.watch(scopeProvider);
     final now = ref.watch(nowProvider);
     final all = recurring.value;
-    if (all == null && recurring.hasError) {
-      return AppPage(
-        title: _title,
-        showTitle: false,
-        actions: const [ScopeAction(onSky: false)],
-        children: [
-          LoadError(
-            what: 'tus cobros',
-            onRetry: () => ref.invalidate(transactionsProvider),
-          ),
-        ],
-      );
-    }
     if (all == null) {
-      return const AppPage.sky(
+      return AppPage.sky(
         title: _title,
-        actions: [ScopeAction()],
-        header: SkySkeleton(),
-        children: [LoadingRows(what: 'tus cobros', count: 5)],
+        actions: const [ScopeAction()],
+        header: recurring.hasError
+            ? const SizedBox.shrink()
+            : const SkySkeleton(),
+        children: [
+          if (recurring.hasError)
+            LoadError(
+              what: 'tus cobros',
+              retrying: recurring.isLoading,
+              onRetry: () => retryAll(ref, recurringSources),
+            )
+          else
+            const LoadingRows(what: 'tus cobros', count: 5),
+        ],
       );
     }
     final charges = all.where((c) => c.ownership.visibleIn(scope)).toList();
     if (charges.isEmpty) {
-      return AppPage(
+      return AppPage.sky(
         title: _title,
-        showTitle: false,
-        actions: const [ScopeAction(onSky: false)],
-        children: [_Empty(elsewhere: all.isNotEmpty, scope: scope)],
+        actions: const [ScopeAction()],
+        header: const SizedBox.shrink(),
+        children: [
+          _Empty(elsewhere: all.isNotEmpty, scope: scope),
+          FreshnessNotice(recurringSources),
+        ],
       );
     }
     final raised = charges.where((c) => c.priceUp).toList();
@@ -94,6 +96,7 @@ class RecurringPage extends ConsumerWidget {
         ),
       ),
       slivers: [
+        SliverToBoxAdapter(child: FreshnessNotice(recurringSources)),
         for (final (title, list) in [
           ('Subieron de precio', raised),
           (raised.isEmpty ? 'Próximos cobros' : 'Siguen igual', same),
