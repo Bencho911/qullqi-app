@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
@@ -18,6 +17,7 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
+import '../../helpers/audit.dart';
 import '../../helpers/pump.dart';
 import 'support.dart';
 
@@ -306,6 +306,32 @@ void main() {
       expect(find.text('Nombra a tu cliente'), findsOneWidget);
       // Si es una sola no hace falta contar.
       expect(find.text('1 de 1'), findsNothing);
+      // Que algo coincida no es plata que entra: el visto no va en verde.
+      final mark = tester.widget<LeadingIcon>(
+        find.descendant(
+          of: find.widgetWithText(RowTile, 'Es el mismo valor'),
+          matching: find.byType(LeadingIcon),
+        ),
+      );
+      expect(mark.tint, isNull);
+    });
+
+    testWidgets('el monto de la pregunta no se parte ni se deletrea', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(
+        tester,
+        Routes.reconcile,
+        size: const Size(320, 640),
+        textScale: 2,
+      );
+      expect(await auditScreen(tester), isEmpty);
+      expect(
+        find.bySemanticsLabel(RegExp('^¿Este depósito de 1.071.000 pesos es')),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('decir que sí deja la factura pagada y cierra corto', (
@@ -658,10 +684,9 @@ void main() {
       );
     });
 
-    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-      testWidgets('con un correo escrito, cerrar la hoja pregunta '
-          '(${platform.name})', (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
+    testWidgets(
+      'con un correo escrito, cerrar la hoja pregunta',
+      (tester) async {
         await openRoute(tester, Routes.accountant, size: phone);
         await tapText(tester, 'Invitar a tu contador');
         await writeIn(tester, 'Correo de tu contador', 'nuevo@contador.co');
@@ -683,9 +708,12 @@ void main() {
         await tapText(tester, 'Descartar invitación');
         expect(find.text('nuevo@contador.co'), findsNothing);
         expect(find.text('Quién puede ver tu negocio'), findsOneWidget);
-        debugDefaultTargetPlatformOverride = null;
-      });
-    }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
 
     testWidgets('sin nada escrito, la hoja se cierra de una', (tester) async {
       await openRoute(tester, Routes.accountant);

@@ -193,7 +193,7 @@ class _Question extends StatelessWidget {
           Semantics(
             header: true,
             liveRegion: true,
-            child: Text(
+            child: TitleText(
               '¿Este depósito de ${Cop.format(m.deposit.amount)} es el pago de '
               'la factura ${m.invoice.number} de ${m.invoice.client}?',
               style: AppTypography.title.copyWith(color: c.ink),
@@ -226,9 +226,8 @@ class _Evidence extends ConsumerWidget {
         RowTile(
           leading: LeadingIcon(
             matches ? AppIcons.check : AppIcons.warning,
-            tint: matches
-                ? Tint(c.income, c.incomeSoft)
-                : Tint(c.warning, c.warningSoft),
+            // Lo que coincide va en tinta: el verde es de la plata que entra.
+            tint: matches ? null : Tint(c.warning, c.warningSoft),
           ),
           title: title,
           subtitle: subtitle,
