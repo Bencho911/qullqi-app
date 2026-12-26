@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Android 12 y posteriores dibujan ellos mismos la pantalla de arranque. -->
-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/inti_sky</item>
         <item name="android:windowSplashScreenBackground">@color/inti_sky</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>

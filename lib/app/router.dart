@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -377,7 +379,7 @@ class _ShortcutPageState extends State<_ShortcutPage> {
       final router = GoRouter.of(context);
       final route = AppShortcuts.routeFor(widget.id) ?? Routes.home;
       if (!Routes.isTab(route)) router.go(Routes.home);
-      openFromOutside(router, route);
+      unawaited(openFromOutside(router, route));
     });
   }
 

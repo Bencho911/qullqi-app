@@ -90,12 +90,22 @@ class _LockGateState extends ConsumerState<LockGate>
             duration: Duration.zero,
             reverseDuration: AppMotion.of(context, AppMotion.standard),
             child: locked
-                ? HeroControllerScope.none(
-                    child: ScaffoldMessenger(
-                      child: Navigator(
-                        key: _navigator,
-                        onGenerateRoute: (_) => MaterialPageRoute<void>(
-                          builder: (_) => const LockPage(),
+                // El gesto de volver de Android no llega por [didPopRoute]: el
+                // sistema se lo entrega a la app si ella dice que lo atiende.
+                // Bloqueada nunca lo dice, ni con una hoja abierta encima: si
+                // no, el gesto iría cerrando las pantallas tapadas.
+                ? NotificationListener<NavigationNotification>(
+                    onNotification: (_) {
+                      unawaited(SystemNavigator.setFrameworkHandlesBack(false));
+                      return true;
+                    },
+                    child: HeroControllerScope.none(
+                      child: ScaffoldMessenger(
+                        child: Navigator(
+                          key: _navigator,
+                          onGenerateRoute: (_) => MaterialPageRoute<void>(
+                            builder: (_) => const LockPage(),
+                          ),
                         ),
                       ),
                     ),

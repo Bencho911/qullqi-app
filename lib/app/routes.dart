@@ -1,7 +1,9 @@
+import 'package:inti/core/widgets/busy.dart';
+
 /// Rutas de la app en un solo lugar.
 abstract final class Routes {
   // Pestañas (cada una conserva su propio historial).
-  static const home = '/inicio';
+  static const String home = homeLocation;
   static const transactions = '/movimientos';
   static const planning = '/planes';
   static const accounts = '/cuentas';

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/widgets/widgets.dart';
 
 /// Clave en las preferencias donde Siri y la app Atajos anotan qué abrir.
 const String pendingShortcutKey = 'pending_route';
@@ -45,19 +46,32 @@ abstract final class AppShortcuts {
 
   /// Enlace que abre el atajo desde fuera de la app (widgets, Atajos).
   static String linkFor(String id) => 'inti:///atajo/$id';
+
+  /// La pantalla de un enlace: la del atajo o la que nombra la dirección.
+  static String routeOf(Uri link) => switch (link.pathSegments) {
+    ['atajo', final id] => routeFor(id) ?? Routes.home,
+    _ => Uri(
+      path: link.path.isEmpty ? Routes.home : link.path,
+      query: link.hasQuery ? link.query : null,
+    ).toString(),
+  };
 }
 
 /// Abre [route] desde fuera de la pantalla actual (una notificación, un atajo,
 /// un widget).
 ///
 /// Las pestañas se abren; lo demás se apila encima, sin borrar lo que la
-/// persona tenía a medias: al cerrarlo vuelve a donde estaba.
-void openFromOutside(GoRouter router, String route) {
+/// persona tenía a medias: al cerrarlo vuelve a donde estaba. Ir a una pestaña
+/// sí quita lo que hay encima, así que si hay algo escrito primero pregunta.
+Future<void> openFromOutside(GoRouter router, String route) async {
+  // Un enlace que no existe deja al router sin pantalla de la cual partir.
+  final lost = router.routerDelegate.currentConfiguration.isError;
   if (Routes.isTab(route)) {
-    router.go(route);
+    if (await DiscardGuard.askAll()) router.go(route);
     return;
   }
+  if (lost) router.go(Routes.home);
   // Ya es la que se está viendo.
-  if (router.state.uri.toString() == route) return;
+  if (!lost && router.state.uri.toString() == route) return;
   unawaited(router.push<void>(route));
 }

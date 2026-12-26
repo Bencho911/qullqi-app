@@ -10,6 +10,7 @@ import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/shortcuts.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/feel/motion_scope.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
@@ -28,7 +29,7 @@ class IntiApp extends ConsumerStatefulWidget {
   ConsumerState<IntiApp> createState() => _IntiAppState();
 }
 
-class _IntiAppState extends ConsumerState<IntiApp> {
+class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
   DateTime? _hiddenAt;
 
@@ -41,6 +42,12 @@ class _IntiAppState extends ConsumerState<IntiApp> {
   @override
   void initState() {
     super.initState();
+    // Se registra antes que el router: así un enlace que llega con la app
+    // abierta pasa primero por aquí (ver [didPushRouteInformation]).
+    WidgetsBinding.instance.addObserver(this);
+    // Lee si la persona apagó la vibración: si solo se leyera en el Perfil, la
+    // app volvería a vibrar cada vez que se abre.
+    ref.read(hapticsEnabledProvider);
     // Al salir de la app se anota la hora; al volver después de [lockAfter]
     // se bloquea (protege la plata si alguien toma el teléfono).
     _lifecycle = AppLifecycleListener(
@@ -72,7 +79,10 @@ class _IntiAppState extends ConsumerState<IntiApp> {
       })
       ..listenManual(reminderPlanProvider, (_, plan) {
         if (plan == null) return;
-        final signature = [for (final r in plan) '${r.id}@${r.when}'].join(',');
+        // Con el texto adentro: si cambia cuánto se debe, el aviso también.
+        final signature = [
+          for (final r in plan) '${r.id}@${r.when}${r.payload}',
+        ].join(',');
         if (signature == _lastPlan) return;
         _lastPlan = signature;
         unawaited(ref.read(localNotifierProvider).replaceAll(plan));
@@ -101,21 +111,43 @@ class _IntiAppState extends ConsumerState<IntiApp> {
   void _open(String? route) {
     if (route == null || !mounted) return;
     if (ref.read(sessionProvider).status == SessionStatus.signedOut) return;
-    openFromOutside(ref.read(routerProvider), route);
+    unawaited(openFromOutside(ref.read(routerProvider), route));
+  }
+
+  /// Un enlace (`inti:///…`) con la app ya abierta. El router reemplazaría todo
+  /// lo que hay; así se abre encima, sin borrar lo que se estaba escribiendo.
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation info) async {
+    if (ref.read(sessionProvider).status == SessionStatus.signedOut) {
+      return false;
+    }
+    _open(AppShortcuts.routeOf(info.uri));
+    return true;
   }
 
   /// Prepara lo que depende del teléfono: notificaciones, atajos del ícono
-  /// y atajos pendientes de Siri.
+  /// y atajos pendientes de Siri. Cada cosa por su lado: si los avisos fallan,
+  /// los atajos siguen.
   Future<void> _bootNative() async {
-    try {
-      await ref.read(localNotifierProvider).init(onOpen: _open);
-      await ref
+    await _tryNative(() => ref.read(localNotifierProvider).init(onOpen: _open));
+    if (!mounted) return;
+    await _tryNative(
+      () => ref
           .read(quickActionsProvider)
-          .init((id) => _open(AppShortcuts.routeFor(id)));
-    } on Object {
-      // Sin soporte en esta plataforma: la app funciona igual.
-    }
+          .init((id) => _open(AppShortcuts.routeFor(id))),
+    );
+    if (!mounted) return;
     await _openPendingShortcut();
+  }
+
+  Future<void> _tryNative(Future<void> Function() prepare) async {
+    try {
+      await prepare();
+    } on Object catch (e, s) {
+      // Sin soporte en esta plataforma, o algo mal armado: la app funciona
+      // igual, pero en desarrollo hay que enterarse.
+      debugPrint('No se pudo preparar: $e\n$s');
+    }
   }
 
   /// Siri y la app Atajos dejan anotado qué abrir; aquí se lee y se abre.
@@ -134,6 +166,7 @@ class _IntiAppState extends ConsumerState<IntiApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _midnight?.cancel();
     _lifecycle.dispose();
     super.dispose();

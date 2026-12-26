@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/app/app.dart';
 import 'package:inti/app/quick_actions_service.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/storage/prefs.dart';
@@ -23,10 +24,14 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(
+      retry: retryPolicy,
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        if (_hasPhoneFeatures) ...[
+        // Los widgets solo existen en iPhone: en Android, dejar los saldos
+        // escritos para nadie sería regalarlos.
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
           widgetBridgeProvider.overrideWithValue(HomeWidgetBridge(prefs)),
+        if (_hasPhoneFeatures) ...[
           localNotifierProvider.overrideWithValue(FlutterLocalNotifier()),
           quickActionsProvider.overrideWithValue(PluginQuickActions()),
           shareServiceProvider.overrideWithValue(const DeviceShare()),

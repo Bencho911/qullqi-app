@@ -70,9 +70,9 @@ void main() {
   testWidgets('abrir lo que ya se está viendo no lo repite', (tester) async {
     final container = await pumpApp(tester);
     final router = container.read(routerProvider);
-    openFromOutside(router, Routes.notifications);
+    unawaited(openFromOutside(router, Routes.notifications));
     await tester.pumpAndSettle();
-    openFromOutside(router, Routes.notifications);
+    unawaited(openFromOutside(router, Routes.notifications));
     await tester.pumpAndSettle();
     await goBack(tester);
     expect(_onHome, findsOneWidget);

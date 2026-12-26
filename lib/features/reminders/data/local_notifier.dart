@@ -148,9 +148,12 @@ class FlutterLocalNotifier implements LocalNotifier {
                   'Ver',
                   options: {DarwinNotificationActionOption.foreground},
                 ),
+                // Abre la app: en segundo plano no hay quien lo programe, y
+                // el aviso se perdería.
                 DarwinNotificationAction.plain(
                   _snoozeAction,
                   'Recordármelo mañana',
+                  options: {DarwinNotificationActionOption.foreground},
                 ),
               ],
             ),
@@ -199,9 +202,13 @@ class FlutterLocalNotifier implements LocalNotifier {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       title: '${data['title'] ?? 'Inti'}',
       body: '${data['body'] ?? ''}',
-      payload: jsonEncode(data),
+      payload: jsonEncode({...data, _snoozedKey: true}),
     );
   }
+
+  /// Marca lo que la persona pospuso: no sale del plan, así que rehacerlo no
+  /// lo puede borrar.
+  static const _snoozedKey = 'pospuesto';
 
   NotificationDetails _details({
     required String subtitle,
@@ -227,7 +234,13 @@ class FlutterLocalNotifier implements LocalNotifier {
       subText: subtitle,
       groupKey: thread,
       styleInformation: BigTextStyleInformation(body),
-      actions: [const AndroidNotificationAction(_snoozeAction, 'Mañana')],
+      actions: [
+        const AndroidNotificationAction(
+          _snoozeAction,
+          'Mañana',
+          showsUserInterface: true,
+        ),
+      ],
     ),
   );
 
@@ -269,7 +282,14 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async {
-    await _plugin.cancelAllPendingNotifications();
+    if (reminders.isEmpty) {
+      await _plugin.cancelAllPendingNotifications();
+      return;
+    }
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      if (decodePayload(p.payload)?[_snoozedKey] == true) continue;
+      await _plugin.cancel(id: p.id);
+    }
     for (final r in reminders) {
       await _plugin.zonedSchedule(
         id: r.id,
