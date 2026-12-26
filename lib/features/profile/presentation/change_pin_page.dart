@@ -1,10 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_guard.dart';
+import 'package:inti/core/security/pin_pad.dart';
+import 'package:inti/core/security/pin_rules.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/presentation/widgets/pin_page.dart';
@@ -22,8 +23,10 @@ class ChangePinPage extends ConsumerStatefulWidget {
 class _ChangePinPageState extends ConsumerState<ChangePinPage> {
   _Step _step = _Step.current;
   String _fresh = '';
-  int _failed = 0;
   int _filled = 0;
+
+  /// Los intentos que ya venían gastados: se cuentan en toda la app.
+  late final String? _hint = ref.read(pinGuardProvider).warning;
 
   static String _titleOf(_Step step) => switch (step) {
     _Step.current => 'Escribe tu PIN actual',
@@ -31,44 +34,35 @@ class _ChangePinPageState extends ConsumerState<ChangePinPage> {
     _Step.repeat => 'Repite tu PIN nuevo',
   };
 
-  void _go(_Step step) {
-    setState(() {
-      _step = step;
-      _filled = 0;
-    });
-    final view = View.of(context);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(
-        SemanticsService.sendAnnouncement(
-          view,
-          _titleOf(step),
-          TextDirection.ltr,
-        ),
-      ),
-    );
-  }
+  void _go(_Step step) => setState(() {
+    _step = step;
+    _filled = 0;
+  });
 
   Future<String?> _completed(String pin) async {
     final identity = ref.read(identityVerifierProvider);
     switch (_step) {
       case _Step.current:
-        if (await identity.checkPin(pin)) {
-          if (mounted) _go(_Step.fresh);
-          return null;
+        final guard = ref.read(pinGuardProvider);
+        final answer = await guard.check(pin);
+        if (!mounted) return null;
+        switch (answer) {
+          case PinAnswer.right:
+            _go(_Step.fresh);
+          case PinAnswer.wrong:
+            return guard.wrong;
+          case PinAnswer.last:
+            // El bloqueo ya tapó la app y dice qué pasó y qué hacer.
+            Haptics.failure();
+            context.finish();
         }
-        _failed++;
-        final left = maxPinAttempts - _failed;
-        if (left > 0) {
-          return left == 1
-              ? 'El PIN no coincide. Te queda 1 intento.'
-              : 'El PIN no coincide. Te quedan $left intentos.';
-        }
-        _close(
-          'El PIN no coincidió $maxPinAttempts veces. No cambiamos nada.',
-          ToastKind.failed,
-        );
         return null;
       case _Step.fresh:
+        if (easyPin(pin) case final why?) return why;
+        if (await identity.checkPin(pin)) {
+          return 'Ese es el PIN que ya tienes. Prueba con otro.';
+        }
+        if (!mounted) return null;
         _fresh = pin;
         _go(_Step.repeat);
         return null;
@@ -81,15 +75,11 @@ class _ChangePinPageState extends ConsumerState<ChangePinPage> {
         } on Object {
           return 'No pudimos guardarlo. Tu PIN de antes sigue sirviendo.';
         }
-        _close('Cambiamos tu PIN', ToastKind.done);
+        if (!mounted) return null;
+        showToast(context, 'Cambiamos tu PIN');
+        context.finish();
         return null;
     }
-  }
-
-  void _close(String message, ToastKind kind) {
-    if (!mounted) return;
-    showToast(context, message, kind: kind);
-    Navigator.of(context).pop();
   }
 
   @override
@@ -109,10 +99,11 @@ class _ChangePinPageState extends ConsumerState<ChangePinPage> {
       note: _step == _Step.current
           ? null
           : 'Evita fechas y números seguidos, como 123456.',
-      entry: PinEntry(
+      entry: PinPad(
         key: ValueKey(_step),
         onCompleted: _completed,
         onFilled: (n) => setState(() => _filled = n),
+        hint: _step == _Step.current ? _hint : null,
         below: _step == _Step.repeat
             ? AppButton.text(
                 label: 'Crear otro PIN',

@@ -8,9 +8,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/feel/haptics.dart';
-import 'package:inti/core/security/biometrics_pref.dart';
-import 'package:inti/core/security/confirm_identity.dart';
-import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -22,6 +19,7 @@ import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
 import 'package:inti/features/profile/presentation/widgets/appearance_picker.dart';
+import 'package:inti/features/profile/presentation/widgets/biometrics_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/business_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/settings_block.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
@@ -42,7 +40,7 @@ class ProfilePage extends ConsumerWidget {
         SettingsBlock(
           title: 'Seguridad',
           children: [
-            const _BiometricsTile(),
+            const BiometricsTile(),
             RowTile(
               leading: const LeadingIcon(AppIcons.pin),
               title: 'Cambiar PIN',

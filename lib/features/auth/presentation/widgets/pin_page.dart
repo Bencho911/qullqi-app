@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart';
 
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_pad.dart';
 import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -15,8 +16,11 @@ import 'package:inti/core/widgets/widgets.dart';
 /// abajo, al alcance del pulgar.
 ///
 /// El sol sube con cada dígito y se esconde si el PIN no era. En horizontal el
-/// cielo va a la izquierda y el teclado a la derecha.
-class PinPage extends StatelessWidget {
+/// cielo va a la izquierda y el teclado a la derecha; girar el teléfono no
+/// borra lo escrito.
+///
+/// El lector dice el título al abrirla y cada vez que cambia ("Repite tu PIN").
+class PinPage extends StatefulWidget {
   const PinPage({
     required this.title,
     required this.message,
@@ -34,10 +38,10 @@ class PinPage extends StatelessWidget {
   final String title;
   final String message;
 
-  /// Cuántos dígitos van escritos (ver [PinEntry.onFilled]).
+  /// Cuántos dígitos van escritos (ver [PinPad.onFilled]).
   final int filled;
 
-  /// [PinEntry].
+  /// [PinPad].
   final Widget entry;
 
   /// Barra con volver o cerrar. Sin ella, [top] ocupa su lugar.
@@ -47,16 +51,38 @@ class PinPage extends StatelessWidget {
   /// Consejo bajo el teclado.
   final String? note;
 
+  @override
+  State<PinPage> createState() => _PinPageState();
+}
+
+class _PinPageState extends State<PinPage> {
   /// Ancho del teclado cuando no ocupa toda la pantalla.
   static const double _padWidth = 360;
+
+  /// Al girar el teléfono, el teclado pasa de un sitio a otro sin empezar de
+  /// cero.
+  final GlobalKey _entry = GlobalKey();
+
+  /// Ya se pasó de un paso a otro en esta misma pantalla.
+  bool _moved = false;
+
+  @override
+  void didUpdateWidget(PinPage old) {
+    super.didUpdateWidget(old);
+    if (widget.title != old.title) _moved = true;
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final PinPage(:step, :title, :message, :filled, :bar, :top, :note) = widget;
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
     // Tan baja que el teclado solo cabe al lado.
     final beside = isShortLandscape(context);
+    final padWidth = math.min(size.width * 0.46, _padWidth) + safe.right;
+    final left = beside ? safe.left : _spare(size.width);
+    final right = beside ? 0.0 : _spare(size.width);
 
     final sky = ColoredBox(
       color: c.sky,
@@ -65,10 +91,7 @@ class PinPage extends StatelessWidget {
         children: [
           if (bar == null) SizedBox(height: safe.top),
           Padding(
-            padding: EdgeInsets.only(
-              left: beside ? safe.left : _spare(size.width),
-              right: beside ? 0 : _spare(size.width),
-            ),
+            padding: EdgeInsets.only(left: left, right: right),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -88,7 +111,8 @@ class PinPage extends StatelessWidget {
                     step: step,
                     title: title,
                     message: message,
-                    namesScreen: bar == null,
+                    moved: _moved,
+                    width: size.width - left - right - (beside ? padWidth : 0),
                   ),
                 ),
               ],
@@ -107,12 +131,12 @@ class PinPage extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: AppSpace.lg),
-            entry,
+            KeyedSubtree(key: _entry, child: widget.entry),
             if (note != null)
               Padding(
                 padding: AppSpace.side.copyWith(top: AppSpace.xs),
                 child: Text(
-                  note!,
+                  note,
                   textAlign: TextAlign.center,
                   style: AppTypography.small.copyWith(color: c.inkMuted),
                 ),
@@ -135,7 +159,7 @@ class PinPage extends StatelessWidget {
                 children: [
                   Expanded(child: _FillOrScroll(child: sky)),
                   SizedBox(
-                    width: math.min(size.width * 0.46, _padWidth) + safe.right,
+                    width: padWidth,
                     child: SingleChildScrollView(
                       padding: EdgeInsets.only(right: safe.right),
                       child: pad,
@@ -178,7 +202,8 @@ class _Heading extends StatelessWidget {
   const _Heading({
     required this.title,
     required this.message,
-    required this.namesScreen,
+    required this.moved,
+    required this.width,
     this.step,
   });
 
@@ -186,12 +211,21 @@ class _Heading extends StatelessWidget {
   final String title;
   final String message;
 
-  /// Sin barra, este título es lo que el lector dice al aparecer la pantalla.
-  final bool namesScreen;
+  /// Es un paso nuevo de la misma pantalla: hay que decirlo sin que nadie
+  /// toque.
+  final bool moved;
+
+  /// Ancho disponible.
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // Como `TitleText`, que aquí no se puede usar: esta página se mide antes de
+    // dibujarse y él solo sabe su tamaño al dibujarse.
+    final style = AppTypography.title.copyWith(color: c.ink);
+    final fit =
+        (width - AppSpace.gutter * 2) / longestWord(context, title, style);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpace.gutter,
@@ -209,10 +243,14 @@ class _Heading extends StatelessWidget {
             ),
           Semantics(
             header: true,
-            namesRoute: namesScreen ? true : null,
+            // La barra no trae título: al abrir la pantalla lo dice este.
+            namesRoute: true,
+            liveRegion: moved ? true : null,
             child: Text(
               title,
-              style: AppTypography.title.copyWith(color: c.ink),
+              style: fit >= 1
+                  ? style
+                  : style.copyWith(fontSize: style.fontSize! * fit * 0.98),
             ),
           ),
           const SizedBox(height: AppSpace.xxs),

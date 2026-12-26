@@ -136,7 +136,7 @@ void main() {
         return null;
       },
     );
-    await openMyData(tester);
+    await openMyData(tester, prefs: {'biometrics_enabled': true});
     await tapText(tester, 'Todo, para otra app');
     await tapText(tester, 'Usar huella o rostro');
     expect(find.text('Copiamos todos tus datos'), findsOneWidget);

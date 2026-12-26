@@ -4,11 +4,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/phone/phone_settings.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
@@ -33,6 +35,7 @@ Future<ProviderContainer> openProfile(
   IdentityVerifier? identity,
   String route = Routes.profile,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   final container = await pumpApp(
     tester,
@@ -41,6 +44,7 @@ Future<ProviderContainer> openProfile(
     textScale: textScale,
     identity: identity,
     prefs: prefs,
+    overrides: overrides,
   );
   unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
@@ -59,20 +63,37 @@ Future<void> typePin(WidgetTester tester, String pin) async {
   await tester.pumpAndSettle();
 }
 
-/// Teléfono sin huella configurada.
-class NoSensor extends MockIdentityVerifier {
-  NoSensor() : super(latency: Duration.zero);
+/// Un teléfono que contesta [answer] al pedirle la huella. Se puede arreglar
+/// desde afuera, como en los ajustes de verdad.
+class Reader extends MockIdentityVerifier {
+  Reader(this.answer) : super(latency: Duration.zero);
+
+  BiometricResult answer;
 
   @override
-  Future<bool> hasBiometrics() async => false;
+  Future<bool> hasBiometrics() async => switch (answer) {
+    BiometricResult.noSensor ||
+    BiometricResult.notEnrolled ||
+    BiometricResult.denied ||
+    BiometricResult.lockedOut => false,
+    _ => true,
+  };
+
+  @override
+  Future<BiometricResult> verifyBiometrics(String reason) async => answer;
 }
 
-/// Sensor que no reconoce a quien lo toca.
-class NoFinger extends MockIdentityVerifier {
-  NoFinger() : super(latency: Duration.zero);
+class FakeSettings implements PhoneSettings {
+  FakeSettings({required this.opens});
+
+  final bool opens;
+  int asked = 0;
 
   @override
-  Future<bool> verifyBiometrics(String reason) async => false;
+  Future<bool> open({bool notifications = false}) async {
+    asked++;
+    return opens;
+  }
 }
 
 void main() {
@@ -124,8 +145,8 @@ void main() {
       await tapText(tester, 'Seguir editando');
       await closeTask(tester);
       await tapText(tester, 'Descartar cambios');
-      expect(find.text('+57 310 555 0142', skipOffstage: false), findsNothing);
-      expect(find.textContaining('+57 310 555 0142'), findsOneWidget);
+      expect(find.text('+57\u00A0310\u00A0555\u00A00142'), findsOneWidget);
+      expect(find.textContaining('300'), findsNothing);
     });
   });
 
@@ -153,24 +174,19 @@ void main() {
       );
       expect(ok, isTrue);
     });
-
-    testWidgets('tres errores: sale y dice que no cambió nada', (tester) async {
-      await openProfile(tester, route: Routes.changePin);
-      for (var i = 0; i < maxPinAttempts; i++) {
-        await typePin(tester, '000000');
-      }
-      expect(
-        find.text('El PIN no coincidió 3 veces. No cambiamos nada.'),
-        findsOneWidget,
-      );
-      expect(find.byType(NumberPad), findsNothing);
-    });
   });
 
   group('Huella o rostro', () {
-    testWidgets('activarla pide reconocerla y se recuerda', (tester) async {
+    testWidgets('activarla pide el PIN y reconocerla, y se recuerda', (
+      tester,
+    ) async {
       final container = await openProfile(tester);
       await tapText(tester, 'Entrar con huella o rostro');
+      // Con la app abierta, otra persona con su huella en este teléfono podría
+      // encenderla para sí: primero el PIN.
+      expect(container.read(biometricsEnabledProvider), isFalse);
+      expect(find.text('Usar huella o rostro'), findsNothing);
+      await typePin(tester, '123456');
       expect(container.read(biometricsEnabledProvider), isTrue);
       expect(
         container.read(sharedPreferencesProvider).getBool('biometrics_enabled'),
@@ -178,20 +194,111 @@ void main() {
       );
     });
 
-    testWidgets('si no reconoce o no hay sensor, lo dice y queda apagada', (
+    testWidgets('si no se puede, dice por qué y qué hacer, y queda apagada', (
       tester,
     ) async {
-      for (final (identity, message) in [
-        (NoSensor(), 'Este teléfono no tiene huella o rostro.'),
-        (NoFinger(), 'No pudimos reconocerte.'),
+      for (final (answer, why, todo) in [
+        (
+          BiometricResult.noSensor,
+          'Este teléfono no tiene lector',
+          'Sigues entrando con tu PIN',
+        ),
+        (
+          BiometricResult.notEnrolled,
+          'Aún no has registrado huella o rostro',
+          'en la parte de seguridad',
+        ),
+        (
+          BiometricResult.denied,
+          'Inti no tiene permiso',
+          'Permítelo en los ajustes de Inti',
+        ),
+        (
+          BiometricResult.lockedOut,
+          'Tu teléfono apagó el lector un rato',
+          'desbloquéalo con su clave',
+        ),
       ]) {
-        final container = await openProfile(tester, identity: identity);
+        final container = await openProfile(tester, identity: Reader(answer));
         await tapText(tester, 'Entrar con huella o rostro');
-        expect(find.textContaining(message), findsOneWidget);
+        // Para algo que no va a servir no se pide el PIN.
+        expect(find.byType(NumberPad), findsNothing);
+        expect(find.textContaining(why), findsOneWidget, reason: '$answer');
+        expect(find.textContaining(todo), findsOneWidget, reason: '$answer');
+        // Los ajustes de Inti solo arreglan el permiso.
+        expect(
+          find.text('Abrir ajustes'),
+          answer == BiometricResult.denied ? findsOneWidget : findsNothing,
+        );
         expect(container.read(biometricsEnabledProvider), isFalse);
         await tester.pumpWidget(const SizedBox());
       }
     });
+
+    testWidgets('si no reconoce lo dice; si la persona se arrepiente, no', (
+      tester,
+    ) async {
+      for (final (answer, said) in [
+        (BiometricResult.notRecognized, findsOneWidget),
+        (BiometricResult.dismissed, findsNothing),
+      ]) {
+        final container = await openProfile(tester, identity: Reader(answer));
+        await tapText(tester, 'Entrar con huella o rostro');
+        await typePin(tester, '123456');
+        expect(find.textContaining('No pudimos reconocerte'), said);
+        expect(find.byType(SnackBar), said);
+        expect(container.read(biometricsEnabledProvider), isFalse);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('abre los ajustes de Inti y, al volver arreglado, se quita', (
+      tester,
+    ) async {
+      final reader = Reader(BiometricResult.denied);
+      final settings = FakeSettings(opens: true);
+      await openProfile(
+        tester,
+        identity: reader,
+        overrides: [phoneSettingsProvider.overrideWithValue(settings)],
+      );
+      await tapText(tester, 'Entrar con huella o rostro');
+      await tapText(tester, 'Abrir ajustes');
+      expect(settings.asked, 1);
+      reader.answer = BiometricResult.recognized;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Inti no tiene permiso'), findsNothing);
+    });
+
+    testWidgets('si no se pueden abrir los ajustes, dice por dónde se llega', (
+      tester,
+    ) async {
+      await openProfile(
+        tester,
+        identity: Reader(BiometricResult.denied),
+        overrides: [
+          phoneSettingsProvider.overrideWithValue(FakeSettings(opens: false)),
+        ],
+      );
+      await tapText(tester, 'Entrar con huella o rostro');
+      await tapText(tester, 'Abrir ajustes');
+      expect(find.textContaining('busca Inti y permite'), findsOneWidget);
+      expect(find.text('Abrir ajustes'), findsNothing);
+    });
+
+    testWidgets(
+      'encendida sin huellas en el teléfono: el interruptor no miente',
+      (tester) async {
+        await openProfile(
+          tester,
+          identity: Reader(BiometricResult.notEnrolled),
+          prefs: {'biometrics_enabled': true},
+        );
+        expect(find.textContaining('por ahora entras y'), findsOneWidget);
+      },
+    );
   });
 
   group('Tengo negocio', () {

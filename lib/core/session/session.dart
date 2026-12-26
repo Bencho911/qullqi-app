@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:inti/core/session/forget_person.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persona con sesión iniciada.
 @immutable
@@ -87,9 +89,19 @@ final sessionProvider = NotifierProvider<SessionNotifier, SessionState>(
 class SessionNotifier extends Notifier<SessionState> {
   static const _key = 'session_user';
 
+  /// De quién es lo que guarda este teléfono, aunque ya haya salido.
+  static const _ownerKey = 'last_person';
+
+  SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
+
+  /// Alcanza para saber si vuelve la misma persona, sin dejar su correo escrito
+  /// en un teléfono del que ya salió.
+  static String _markOf(String email) =>
+      sha256.convert(utf8.encode(email.trim().toLowerCase())).toString();
+
   @override
   SessionState build() {
-    final raw = ref.read(sharedPreferencesProvider).getString(_key);
+    final raw = _prefs.getString(_key);
     if (raw == null) return const SessionState(SessionStatus.signedOut);
     try {
       final user = AppUser.fromJson(
@@ -106,20 +118,28 @@ class SessionNotifier extends Notifier<SessionState> {
     }
   }
 
-  /// Entra a la app (después de crear el PIN o de desbloquear).
+  /// Si lo que guarda este teléfono es de quien tiene ese correo.
+  bool remembers(String email) => _prefs.getString(_ownerKey) == _markOf(email);
+
+  /// Entra a la app con [user].
+  ///
+  /// Quien vuelve encuentra lo suyo. Si lo que hay en este teléfono es de otra
+  /// persona, o no se sabe de quién, primero se borra; si no se pudo
+  /// reemplazar, falla y no entra nadie.
   Future<void> open(AppUser user) async {
-    await ref
-        .read(sharedPreferencesProvider)
-        .setString(_key, jsonEncode(user.toJson()));
+    if (!remembers(user.email)) {
+      await forgetPerson(ref.container);
+      await replaceMemory(ref.container);
+      await _prefs.setString(_ownerKey, _markOf(user.email));
+    }
+    await _prefs.setString(_key, jsonEncode(user.toJson()));
     state = SessionState(SessionStatus.unlocked, user);
   }
 
   /// Guarda cambios de la persona (nombre, celular, negocio).
   Future<void> update(AppUser user) async {
     if (state.user == null) return;
-    await ref
-        .read(sharedPreferencesProvider)
-        .setString(_key, jsonEncode(user.toJson()));
+    await _prefs.setString(_key, jsonEncode(user.toJson()));
     state = SessionState(state.status, user);
   }
 
@@ -136,8 +156,13 @@ class SessionNotifier extends Notifier<SessionState> {
     }
   }
 
+  /// Sale de la app. Lo que la persona tenía en este teléfono se queda, a su
+  /// nombre: es suyo si vuelve, y se borra antes de que entre otra (ver
+  /// [open]).
   Future<void> signOut() async {
-    await ref.read(sharedPreferencesProvider).remove(_key);
+    final user = state.user;
+    if (user != null) await _prefs.setString(_ownerKey, _markOf(user.email));
+    await _prefs.remove(_key);
     state = const SessionState(SessionStatus.signedOut);
   }
 }

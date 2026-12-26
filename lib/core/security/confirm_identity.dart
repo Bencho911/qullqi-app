@@ -1,8 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/money/money.dart';
+import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_attempts.dart';
+import 'package:inti/core/security/pin_guard.dart';
+import 'package:inti/core/security/pin_pad.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -11,31 +18,28 @@ import 'package:inti/core/widgets/widgets.dart';
 
 /// Pide confirmar la identidad antes de una acción sensible.
 ///
-/// Ofrece huella o Face ID y, como respaldo, el PIN. Con [pinOnly] solo
-/// acepta el PIN (montos altos). Devuelve `true` si se confirmó.
+/// Ofrece la huella o el rostro solo si la persona los tiene encendidos en su
+/// perfil: quien los apagó, porque otro tiene su huella en ese teléfono, no los
+/// quiere tampoco aquí. Siempre sirve el PIN. Con [pinOnly] solo acepta el PIN
+/// (montos altos).
+///
+/// Devuelve `true` si se confirmó. Los PIN errados cuentan igual que al
+/// desbloquear (ver [PinGuard]): al tercero la app queda bloqueada.
 Future<bool> confirmIdentity(
   BuildContext context, {
   required String reason,
   bool pinOnly = false,
   String pinOnlyNote = 'Por seguridad, escribe tu PIN de Inti.',
 }) async {
-  final outcome = await showAppSheet<_Outcome>(
+  final confirmed = await showAppSheet<bool>(
     context,
     title: 'Confirma que eres tú',
     builder: (context) => _ConfirmBody(
-      reason: reason,
+      reason: pinOnly ? '$reason\n$pinOnlyNote' : reason,
       pinOnly: pinOnly,
-      pinOnlyNote: pinOnlyNote,
     ),
   );
-  if (outcome == _Outcome.exhausted && context.mounted) {
-    showToast(
-      context,
-      'El PIN no coincidió $maxPinAttempts veces. No hicimos ningún cambio.',
-      kind: ToastKind.failed,
-    );
-  }
-  return outcome == _Outcome.confirmed;
+  return confirmed ?? false;
 }
 
 /// Cómo se llama el sensor en este teléfono, para seguir un verbo: "Entrar con
@@ -58,106 +62,106 @@ IconData biometricsIcon(BuildContext context) =>
     ? AppIcons.face
     : AppIcons.fingerprint;
 
-enum _Outcome { confirmed, exhausted }
-
 class _ConfirmBody extends ConsumerStatefulWidget {
-  const _ConfirmBody({
-    required this.reason,
-    required this.pinOnly,
-    required this.pinOnlyNote,
-  });
+  const _ConfirmBody({required this.reason, required this.pinOnly});
 
   final String reason;
   final bool pinOnly;
-
-  /// Por qué solo se acepta el PIN (lo que lee la persona).
-  final String pinOnlyNote;
 
   @override
   ConsumerState<_ConfirmBody> createState() => _ConfirmBodyState();
 }
 
 class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
-  int _failed = 0;
+  late bool _offered = !widget.pinOnly && ref.read(biometricsEnabledProvider);
   bool _waiting = false;
-  String? _biometricError;
+  String? _message;
 
-  IdentityVerifier get _verifier => ref.read(identityVerifierProvider);
+  /// Fija: al fallar ya lo dice el error, y al acertar la hoja se está yendo.
+  late final String? _hint = ref.read(pinGuardProvider).warning;
 
-  void _done(_Outcome outcome) => Navigator.of(context).pop(outcome);
+  @override
+  void initState() {
+    super.initState();
+    if (_offered) unawaited(_checkSensor());
+  }
+
+  /// La encendió, pero quizá ya no hay lector o borró sus huellas.
+  Future<void> _checkSensor() async {
+    final ready = await ref.read(identityVerifierProvider).hasBiometrics();
+    if (mounted && !ready) setState(() => _offered = false);
+  }
+
+  void _confirmed() {
+    Haptics.success();
+    Navigator.of(context).pop(true);
+  }
 
   Future<void> _biometrics() async {
+    final sensor = biometricsName(context);
     setState(() {
       _waiting = true;
-      _biometricError = null;
+      _message = null;
     });
-    final ok = await _verifier.verifyBiometrics(widget.reason);
+    final result = await ref
+        .read(identityVerifierProvider)
+        .verifyBiometrics(widget.reason);
     if (!mounted) return;
-    if (ok) {
-      Haptics.success();
-      _done(_Outcome.confirmed);
+    if (result.ok) {
+      await ref.read(pinAttemptsProvider.notifier).reset();
+      if (mounted) _confirmed();
       return;
     }
-    Haptics.reject();
+    final message = result.usePin(sensor);
+    if (message != null) Haptics.reject();
     setState(() {
       _waiting = false;
-      _biometricError = 'No te reconocimos. Escribe tu PIN.';
+      _message = message;
     });
   }
 
   Future<String?> _checkPin(String pin) async {
-    final ok = await _verifier.checkPin(pin);
+    final guard = ref.read(pinGuardProvider);
+    final answer = await guard.check(pin);
     if (!mounted) return null;
-    if (ok) {
-      Haptics.success();
-      _done(_Outcome.confirmed);
-      return null;
+    switch (answer) {
+      case PinAnswer.right:
+        _confirmed();
+      case PinAnswer.wrong:
+        setState(() => _message = null);
+        return guard.wrong;
+      case PinAnswer.last:
+        // El bloqueo ya tapó la app y dice qué pasó y qué hacer.
+        Haptics.failure();
+        Navigator.of(context).pop(false);
     }
-    _failed++;
-    final left = maxPinAttempts - _failed;
-    if (left <= 0) {
-      _done(_Outcome.exhausted);
-      return null;
-    }
-    return left == 1
-        ? 'El PIN no coincide. Te queda 1 intento.'
-        : 'El PIN no coincide. Te quedan $left intentos.';
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final sensor = biometricsName(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: AppSpace.side,
-          child: Text(
-            widget.pinOnly
-                ? '${widget.reason}\n${widget.pinOnlyNote}'
-                : widget.reason,
-            style: AppTypography.body.copyWith(color: c.inkMuted),
-          ),
+    return PinPad(
+      enabled: !_waiting,
+      onCompleted: _checkPin,
+      message: _message,
+      hint: _hint,
+      lead: Padding(
+        padding: AppSpace.side,
+        child: Text(
+          widget.reason,
+          semanticsLabel: Cop.spokenIn(widget.reason),
+          style: AppTypography.body.copyWith(color: context.colors.inkMuted),
         ),
-        const SizedBox(height: AppSpace.lg),
-        PinEntry(
-          enabled: !_waiting,
-          onCompleted: _checkPin,
-          below: widget.pinOnly
-              ? null
-              : Column(
-                  children: [
-                    if (_biometricError != null) PinError(_biometricError),
-                    AppButton.text(
-                      label: _waiting ? 'Confirmando…' : 'Usar $sensor',
-                      icon: biometricsIcon(context),
-                      onPressed: _waiting ? null : _biometrics,
-                    ),
-                  ],
-                ),
-        ),
-      ],
+      ),
+      below: !_offered
+          ? null
+          : AppButton.text(
+              label: _waiting
+                  ? 'Confirmando…'
+                  : 'Usar ${biometricsName(context)}',
+              icon: biometricsIcon(context),
+              onPressed: _waiting ? null : _biometrics,
+            ),
     );
   }
 }

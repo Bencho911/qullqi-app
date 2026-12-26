@@ -3,10 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_guard.dart';
+import 'package:inti/core/session/forget_person.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
-import 'package:inti/features/privacy/data/forget_person.dart';
 
 /// Qué se pierde y qué se conserva al cerrar la sesión. Se dice igual en el
 /// perfil y en el bloqueo.
@@ -14,16 +15,6 @@ const String signOutMessage =
     'Borramos el PIN de este teléfono y dejan de llegarte avisos aquí. Tus '
     'cuentas, movimientos y metas siguen guardados: para volver a entrar '
     'necesitas tu correo y tu contraseña.';
-
-/// Borra el PIN de este teléfono. Si no se deja (pasa al restaurar un teléfono)
-/// se sigue igual: el próximo que se cree lo reemplaza.
-Future<void> forgetPin(IdentityVerifier identity) async {
-  try {
-    await identity.clearPin();
-  } on Object {
-    // Quedarse trabado aquí sería peor.
-  }
-}
 
 /// Cierra la sesión en este teléfono.
 Future<void> endSession(
@@ -44,6 +35,7 @@ Future<void> signOutFlow(BuildContext context, WidgetRef ref) async {
     message: signOutMessage,
     confirmLabel: 'Cerrar sesión',
     cancelLabel: 'Seguir en Inti',
+    vibrates: true,
   );
   if (ok) await endSession(identity, session);
 }
