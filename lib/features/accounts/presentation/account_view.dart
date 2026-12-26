@@ -16,6 +16,7 @@ import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_movements.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_settings.dart';
 import 'package:inti/features/accounts/presentation/widgets/identity_header.dart';
+import 'package:inti/features/add/domain/add_prefill.dart';
 import 'package:inti/features/move_money/domain/move_preset.dart';
 
 /// Una cuenta: cuánto hay, de cuándo es ese dato y qué ha pasado en ella.
@@ -81,6 +82,18 @@ class AccountView extends ConsumerWidget {
                 onPressed: () => context.push(
                   Routes.moveMoney,
                   extra: MovePreset(fromId: a.id),
+                ),
+              ),
+            )
+          : a.isManual
+          // La cuenta que se lleva a mano solo cambia con lo que se registra.
+          ? ActionBar(
+              primary: AppButton(
+                label: 'Registrar gasto',
+                icon: AppIcons.add,
+                onPressed: () => context.push(
+                  Routes.addExpense,
+                  extra: AddPrefill(accountId: a.id),
                 ),
               ),
             )
