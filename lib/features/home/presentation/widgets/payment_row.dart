@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
@@ -11,6 +12,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 
 /// Días para que un pago se marque como urgente.
@@ -36,18 +38,17 @@ class PaymentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final p = payment;
-    final days = daysBetween(now, p.due);
-    final overdue = days < 0;
-    final urgent = !overdue && days <= urgentDays;
-    final due = Dates.dueLabel(p.due, now);
+    final overdue = p.overdueOn(now);
+    final urgent = !overdue && daysBetween(now, p.due) <= urgentDays;
+    final due = p.dueLabel(now);
     return RowTile(
       onTap: onTap ?? () => openPayment(context, p),
       semanticLabel: [
         p.title,
         due,
         Cop.spoken(p.amount),
-        if (p.minimum != null) 'Pago mínimo ${Cop.spoken(p.minimum!)}',
-      ].join('. '),
+        ?minimumLine(p, Cop.spoken),
+      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
       // El día del mes: es lo que se busca en una lista de pagos.
       leading: LeadingText(
         '${p.due.day}',
@@ -73,18 +74,24 @@ class PaymentRow extends StatelessWidget {
             Cop.format(p.amount),
             style: AppTypography.amount.copyWith(color: c.ink),
           ),
-          if (p.minimum != null)
-            Text(
-              'Mínimo ${Cop.format(p.minimum!)}',
-              style: AppTypography.small.copyWith(color: c.inkMuted),
-            ),
+          if (minimumLine(p, Cop.format) case final line?)
+            Text(line, style: AppTypography.small.copyWith(color: c.inkMuted)),
         ],
       ),
     );
   }
 }
 
-/// Lleva a donde se resuelve un pago o, si es un pago fijo, muestra su detalle.
+/// El mínimo de una tarjeta: cuánto es o que ya se cubrió. `null` si no aplica.
+String? minimumLine(UpcomingPayment p, String Function(int) money) =>
+    switch (p.minimum) {
+      null => null,
+      0 => 'Mínimo cubierto',
+      final m => 'Mínimo ${money(m)}',
+    };
+
+/// Lleva a donde se resuelve un pago o, si es un pago fijo, muestra su detalle
+/// y deja decir que ya se pagó.
 void openPayment(BuildContext context, UpcomingPayment p) {
   if (p.route case final route?) {
     unawaited(context.push(route));
@@ -94,15 +101,54 @@ void openPayment(BuildContext context, UpcomingPayment p) {
     showAppSheet<void>(
       context,
       title: p.title,
-      builder: (context) => FactList(
-        children: [
-          FactRow('Vence el', Dates.dayMonth(p.due)),
-          FactRow.money('Valor', p.amount),
-          const SectionNote(
-            'Es un pago fijo. Ya lo restamos de tu disponible para gastar.',
-          ),
-        ],
-      ),
+      builder: (_) => _FixedPayment(p),
     ),
   );
+}
+
+/// Un pago fijo: cuándo vence, cuánto es y "Ya lo pagué".
+class _FixedPayment extends ConsumerWidget {
+  const _FixedPayment(this.payment);
+
+  final UpcomingPayment payment;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = payment;
+    final now = ref.watch(nowProvider);
+    final next = p.commitment?.inMonths(1).due;
+    const horizon = MoneySummary.horizonDaysDefault;
+    final counted = daysBetween(now, p.due) <= horizon
+        ? 'Ya lo restamos de tu disponible para gastar.'
+        : 'Lo restamos de tu disponible cuando falten $horizon días.';
+    final then = next == null
+        ? ''
+        : ' Cuando lo pagues, pasa al ${Dates.dayMonth(next)}.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FactList(
+          children: [
+            FactRow(
+              p.overdueOn(now) ? 'Venció el' : 'Vence el',
+              Dates.dayMonth(p.due),
+            ),
+            FactRow.money('Valor', p.amount),
+          ],
+        ),
+        SectionNote('$counted$then'),
+        if (p.commitment case final c?)
+          Padding(
+            padding: AppSpace.side.copyWith(top: AppSpace.md),
+            child: AppButton(
+              label: 'Ya lo pagué',
+              onPressed: () async {
+                final paid = await settlePayment(context, ref, c);
+                if (paid && context.mounted) Navigator.of(context).pop();
+              },
+            ),
+          ),
+      ],
+    );
+  }
 }

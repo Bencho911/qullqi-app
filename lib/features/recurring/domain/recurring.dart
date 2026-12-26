@@ -15,6 +15,29 @@ const int _maxGapDays = 36;
 /// Si el último cobro fue hace más de esto, dejó de cobrarse.
 const int _activeWithinDays = 45;
 
+/// Cuántos cobros hacen falta para decir que se repite. Con lo que por
+/// naturaleza es fijo bastan dos: el segundo mes de una suscripción ya lo dice.
+const int _minCharges = 3;
+const int _minChargesIfFixed = 2;
+
+/// Cuánto puede cambiar de un mes a otro. Una suscripción sube de precio; una
+/// compra cambia de valor cada vez.
+const double _maxChange = 0.35;
+
+final Set<String> _fixedByNature = {
+  Categories.subscriptions.id,
+  Categories.home.id,
+  Categories.software.id,
+};
+
+/// Lo que se compra porque hizo falta, aunque sea cada mes en el mismo sitio:
+/// nadie lo cobra solo.
+final Set<String> _neverFixed = {
+  Categories.groceries.id,
+  Categories.coffee.id,
+  Categories.transport.id,
+};
+
 final _monthWord = RegExp(
   r'\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|'
   r'octubre|noviembre|diciembre)\b',
@@ -28,6 +51,11 @@ String recurringKey(String title) =>
         .replaceAll(RegExp('[^a-z ]'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+
+/// Si dos [recurringKey] nombran a quien se le paga igual: "arriendo" y
+/// "arriendo apartamento".
+bool samePayee(String a, String b) =>
+    a.length >= 3 && b.length >= 3 && (a.contains(b) || b.contains(a));
 
 /// Un cobro que se repite cada mes (suscripción, plan, cuota).
 @immutable
@@ -46,6 +74,9 @@ class RecurringCharge {
   });
 
   final String key;
+
+  /// Lo personal y lo del negocio son cobros distintos aunque se llamen igual.
+  String get id => '$key|${ownership.name}';
   final String title;
   final String categoryId;
   final Ownership ownership;
@@ -72,24 +103,32 @@ class RecurringCharge {
   bool get priceUp => (change ?? 0) > 0;
 }
 
-/// Busca gastos que se repiten cada mes con el mismo nombre. Los traslados y
-/// los movimientos por revisar no cuentan.
+/// Busca gastos que se repiten cada mes con el mismo nombre y casi el mismo
+/// valor. Los traslados y los movimientos por revisar no cuentan.
 List<RecurringCharge> detectRecurring(List<Transaction> all, DateTime now) {
   final groups = <String, List<Transaction>>{};
   for (final t in all) {
-    if (t.kind != TransactionKind.expense || t.needsReview) continue;
+    if (!t.isExpense) continue;
     final key = recurringKey(t.title);
     if (key.isEmpty) continue;
     groups.putIfAbsent('$key|${t.ownership.name}', () => []).add(t);
   }
   final found = <RecurringCharge>[];
   for (final group in groups.values) {
-    if (group.length < 2) continue;
+    if (group.length < _minChargesIfFixed) continue;
     final list = [...group]..sort((a, b) => a.date.compareTo(b.date));
+    final category = list.last.categoryId;
+    if (_neverFixed.contains(category)) continue;
+    if (list.length < _minCharges && !_fixedByNature.contains(category)) {
+      continue;
+    }
     var monthly = true;
     for (var i = 1; i < list.length; i++) {
       final gap = daysBetween(list[i - 1].date, list[i].date);
-      if (gap < _minGapDays || gap > _maxGapDays) {
+      final change = (list[i].amount - list[i - 1].amount).abs();
+      if (gap < _minGapDays ||
+          gap > _maxGapDays ||
+          change > list[i - 1].amount * _maxChange) {
         monthly = false;
         break;
       }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,10 +18,16 @@ import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
+import 'package:inti/features/commitments/domain/open_commitments.dart';
+import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// IVA del bimestre: cuánto guardar, para cuándo y de dónde sale.
+///
+/// Mientras el que se cerró siga por pagar, la pantalla es de ese; el que va
+/// corriendo espera debajo.
 class IvaPage extends ConsumerWidget {
   const IvaPage({super.key});
 
@@ -28,34 +36,49 @@ class IvaPage extends ConsumerWidget {
     final invoices = ref.watch(invoicesProvider);
     final txs = ref.watch(transactionsProvider);
     final now = ref.watch(nowProvider);
-    final estimate = combineAsync([
+    final paid = ref.watch(ivaPaidProvider);
+    final open = combineAsync([
       invoices,
       txs,
-    ], () => IvaEstimate.of(invoices.requireValue, txs.requireValue, now));
-    final iva = estimate.value;
+    ], () => openIva(invoices.requireValue, txs.requireValue, now, paid: paid));
+    final iva = open.value?.first;
+    final running = (open.value?.length ?? 0) > 1 ? open.value!.last : null;
+    // Antes de cerrarse todavía pueden entrar facturas: no se puede pagar.
+    final payable = iva != null && iva.period.closedOn(now) && iva.toPay > 0;
     void retry() => retryAll(ref, [invoicesProvider, transactionsProvider]);
 
     return AppPage.sky(
       title: 'IVA estimado',
       header: iva != null
           ? _IvaHeader(iva, now: now)
-          : estimate.hasError
+          : open.hasError
           ? const SizedBox.shrink()
           : const FigureSkeleton(),
+      footer: !payable
+          ? null
+          : ActionBar(
+              primary: AppButton(
+                label: 'Ya lo pagué',
+                onPressed: () =>
+                    unawaited(settlePayment(context, ref, ivaCommitment(iva))),
+              ),
+            ),
       slivers: [
         if (iva != null && iva.invoices.isNotEmpty)
           SliverGroup(
-            title: 'Facturas de este bimestre',
+            title: payable
+                ? 'Facturas de ${iva.label}'
+                : 'Facturas de este bimestre',
             count: iva.invoices.length,
             builder: (i) => _IvaRow(iva.invoices[i]),
           ),
       ],
       children: [
         AsyncView(
-          value: estimate,
+          value: open,
           what: 'tu IVA',
           onRetry: retry,
-          builder: (iva) => Column(
+          builder: (open) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               StaleNotice(
@@ -63,7 +86,23 @@ class IvaPage extends ConsumerWidget {
                 what: 'tu IVA',
                 onRetry: retry,
               ),
-              _Calculation(iva),
+              _Calculation(open.first),
+              if (running != null)
+                Section(
+                  title: 'El que va corriendo',
+                  children: [
+                    RowTile(
+                      leading: const LeadingIcon(AppIcons.vat),
+                      title: 'IVA de ${running.label}',
+                      subtitle:
+                          'Se cierra el '
+                          '${Dates.dayMonth(_lastDay(running.period))}. Se '
+                          'paga hacia el ${Dates.dayMonth(running.due)}',
+                      value: RowAmount(running.toPay),
+                      showChevron: false,
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -71,6 +110,9 @@ class IvaPage extends ConsumerWidget {
     );
   }
 }
+
+/// Sin horas de verano en Colombia: el último día es el anterior al fin.
+DateTime _lastDay(IvaPeriod p) => p.end.subtract(const Duration(days: 1));
 
 class _IvaHeader extends StatelessWidget {
   const _IvaHeader(this.iva, {required this.now});
@@ -80,14 +122,18 @@ class _IvaHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final period = ivaPeriod(now);
-    // Sin horas de verano en Colombia: el último día es el anterior al fin.
-    final last = period.end.subtract(const Duration(days: 1));
+    final period = iva.period;
+    final closed = period.closedOn(now);
     const horizon = MoneySummary.horizonDaysDefault;
     final day = Dates.dayMonth(iva.due);
-    final counted = daysBetween(now, iva.due) <= horizon
-        ? 'Ya lo restamos de tu disponible.'
-        : 'Lo restamos de tu disponible cuando falten $horizon días.';
+    final left = daysBetween(now, iva.due);
+    final when = left < 0
+        ? 'La fecha de referencia fue el $day: confirma la tuya. Sigue '
+              'restado de tu disponible hasta que lo pagues.'
+        : left <= horizon
+        ? 'Para pagar hacia el $day. Ya lo restamos de tu disponible.'
+        : 'Para pagar hacia el $day. Lo restamos de tu disponible cuando '
+              'falten $horizon días.';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.lg),
       child: Column(
@@ -102,13 +148,15 @@ class _IvaHeader extends StatelessWidget {
                       'tienen más IVA que tus facturas.'
                 : iva.toPay == 0
                 ? 'Aún no registras facturas con IVA en este bimestre.'
-                : 'Para pagar hacia el $day. $counted',
+                : when,
           ),
+          // Cerrado, lo que corre es el plazo para pagar.
           TermMeter(
-            from: period.start,
-            to: last,
-            now: now,
-            semanticLabel: 'Va del bimestre',
+            from: closed ? period.end : period.start,
+            to: closed ? period.due : _lastDay(period),
+            // La fecha es de referencia: pasada, no se dibuja como vencida.
+            now: closed && left < 0 ? period.due : now,
+            semanticLabel: closed ? 'Plazo para pagar' : 'Va del bimestre',
           ),
         ],
       ),

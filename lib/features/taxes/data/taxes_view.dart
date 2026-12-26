@@ -9,6 +9,7 @@ import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
@@ -18,13 +19,14 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 /// la plata, la personal y la del negocio.
 @immutable
 class TaxesView {
-  const TaxesView({required this.gmf, required this.year, this.iva});
+  const TaxesView({required this.gmf, required this.year, this.iva = const []});
 
   final GmfEstimate gmf;
   final YearSummary year;
 
-  /// `null` si la persona no tiene negocio.
-  final IvaEstimate? iva;
+  /// El de cada bimestre abierto, el que se paga primero adelante. Vacío si la
+  /// persona no tiene negocio.
+  final List<IvaEstimate> iva;
 }
 
 /// Lo que necesitan las cifras (para reintentar si algo falla).
@@ -55,8 +57,13 @@ final taxesViewProvider = Provider<AsyncValue<TaxesView>>((ref) {
       ),
       year: YearSummary.of(all, scope: Scope.all, now: now),
       iva: invoices == null
-          ? null
-          : IvaEstimate.of(invoices.requireValue, all, now),
+          ? const []
+          : openIva(
+              invoices.requireValue,
+              all,
+              now,
+              paid: ref.watch(ivaPaidProvider),
+            ),
     );
   });
 });

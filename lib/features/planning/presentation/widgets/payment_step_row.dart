@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/clock/clock.dart';
-import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -43,7 +42,7 @@ class PaymentStepRow extends StatelessWidget {
     final overdue = step.overdue(now);
     final urgent = !overdue && daysBetween(now, p.due) <= urgentDays;
     final short = step.after < 0;
-    final due = Dates.dueLabel(p.due, now);
+    final due = p.dueLabel(now);
     final business = showOwnership && p.ownership == Ownership.business;
     String left(String Function(int) money) => short
         ? 'Te faltan ${money(-step.after)}'

@@ -8,17 +8,13 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/bill.dart';
-import 'package:inti/features/business/domain/business.dart';
-import 'package:inti/features/commitments/data/commitments_repository.dart';
-import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
-import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
@@ -80,7 +76,7 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
       break;
   }
   final accounts = ref.watch(accountsProvider).value;
-  final commitments = ref.watch(commitmentsProvider).value;
+  final commitments = ref.watch(openCommitmentsProvider).value;
   final transactions = ref.watch(transactionsProvider).value;
   final invoices = ref.watch(invoicesProvider).value;
   if (accounts == null ||
@@ -92,24 +88,17 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
   final now = ref.watch(nowProvider);
   final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
   final investments = ref.watch(investmentsProvider).value ?? const [];
-  final bills = ref.watch(billsProvider).value;
-  if (bills == null) return null;
   final document = ref.watch(taxDocumentProvider);
-  final business = BusinessMonth.of(invoices, transactions, now);
-  final fixed = withBillCommitments(
-    withIvaCommitment(commitments, business),
-    bills,
-  );
   final plan = buildReminders(
     now: now,
     payments: upcomingPayments(
       accounts: accounts,
-      commitments: fixed,
+      commitments: commitments,
       scope: Scope.all,
     ),
     invoices: invoices,
     investments: investments,
-    recurring: detectRecurring(transactions, now),
+    recurring: ref.watch(recurringProvider).value ?? const [],
     obligations: document == null
         ? const []
         : buildTaxCalendar(

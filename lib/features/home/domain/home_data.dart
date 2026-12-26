@@ -10,13 +10,13 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
-import 'package:inti/features/commitments/domain/commitment.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/home/domain/forecast.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -71,27 +71,6 @@ class HomeData {
   static const recentCount = 4;
 }
 
-/// Los pagos fijos más el IVA estimado del bimestre, que es un pago próximo
-/// del negocio.
-List<Commitment> withIvaCommitment(
-  List<Commitment> commitments,
-  BusinessMonth business,
-) {
-  final iva = business.iva;
-  return [
-    ...commitments,
-    if (iva.toPay > 0)
-      Commitment(
-        id: 'iva',
-        title: 'IVA de ${iva.label}',
-        amount: iva.toPay,
-        due: iva.due,
-        ownership: Ownership.business,
-        kind: CommitmentKind.tax,
-      ),
-  ];
-}
-
 /// Lo que necesita el Inicio (para reintentar si algo falla).
 final List<ProviderBase<Object?>> homeSources = [
   accountsProvider,
@@ -114,22 +93,20 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
   final invoices = ref.watch(invoicesProvider);
   final bills = ref.watch(billsProvider);
   final investments = ref.watch(investmentsProvider);
+  final open = ref.watch(openCommitmentsProvider);
   final scope = ref.watch(scopeProvider);
   final now = ref.watch(nowProvider);
   final sources = [accounts, commitments, transactions, invoices, bills];
 
-  return combineAsync(sources, () {
+  return combineAsync([...sources, open], () {
     final allAccounts = accounts.requireValue;
     final business = BusinessMonth.of(
       invoices.requireValue,
       transactions.requireValue,
       now,
+      paid: ref.watch(ivaPaidProvider),
     );
-    // Las cuentas por pagar abiertas del negocio cuentan como pagos próximos.
-    final allCommitments = withBillCommitments(
-      withIvaCommitment(commitments.requireValue, business),
-      bills.requireValue,
-    );
+    final allCommitments = open.requireValue;
     final allInvestments = investments.value ?? const [];
     MoneySummary summaryFor(Scope s) => MoneySummary.compute(
       accounts: allAccounts,
@@ -152,7 +129,9 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
         .toList();
     // Lo fijo (pagos y cobros recurrentes) se cuenta aparte del gasto típico.
     final fixedKeys = {
-      for (final c in detectRecurring(visibleTxs, now)) c.key,
+      for (final c
+          in ref.watch(recurringProvider).value ?? const <RecurringCharge>[])
+        if (c.ownership.visibleIn(scope)) c.key,
       for (final c in allCommitments) recurringKey(c.title),
     };
 

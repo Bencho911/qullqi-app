@@ -42,7 +42,7 @@ class TaxesPage extends ConsumerWidget {
             ),
       hasBusiness: hasBusiness,
       now: now,
-      ivaEstimate: view.value?.iva?.toPay,
+      iva: view.value?.iva,
     );
     return AppPage.sky(
       title: _title,

@@ -3,15 +3,21 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
+import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -235,7 +241,67 @@ void main() {
       await goBack(tester);
       // Un pago fijo no tiene pantalla: su detalle sale en una hoja.
       await tapNamed(tester, RegExp('^Internet y TV del hogar'));
-      expect(find.textContaining('Es un pago fijo'), findsOneWidget);
+      expect(
+        find.textContaining('Cuando lo pagues, pasa al 29 de noviembre'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('pagar un pago fijo no lo resta dos veces', (tester) async {
+      final container = await pumpApp(tester, size: tall);
+      int available() =>
+          container.read(homeDataProvider).requireValue.summary.available;
+      int inBank() => container
+          .read(accountsProvider)
+          .requireValue
+          .firstWhere((a) => a.id == 'bancolombia')
+          .balance;
+      final before = available();
+      final balance = inBank();
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapNamed(tester, RegExp('^Arriendo'));
+      await tapText(tester, 'Ya lo pagué');
+      await tapText(tester, 'Bancolombia');
+      expect(find.text(r'Salieron $1.200.000 de Bancolombia'), findsOneWidget);
+      expect(available(), before);
+      expect(inBank(), balance - 1200000);
+      // El siguiente cae después de los 30 días.
+      expect(find.text('Vence en 8 días'), findsNothing);
+      expect(find.text('Vence en 38 días'), findsOneWidget);
+
+      await tapText(tester, 'Deshacer');
+      expect(available(), before);
+      expect(inBank(), balance);
+      expect(find.text('Vence en 8 días'), findsOneWidget);
+    });
+
+    testWidgets('registrar el arriendo como gasto también lo cierra', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, size: tall);
+      final before = container
+          .read(homeDataProvider)
+          .requireValue
+          .summary
+          .available;
+      unawaited(
+        container
+            .read(ledgerProvider)
+            .record(
+              kind: TransactionKind.expense,
+              amount: 1200000,
+              accountId: 'bancolombia',
+              categoryId: Categories.home.id,
+              ownership: Ownership.personal,
+              title: 'Arriendo',
+            ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(homeDataProvider).requireValue.summary.available,
+        before,
+      );
     });
 
     testWidgets('la cifra por día dice hasta cuándo y qué no descuenta', (

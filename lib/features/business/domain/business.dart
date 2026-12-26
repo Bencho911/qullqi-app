@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -78,76 +79,119 @@ class Invoice {
   );
 }
 
-/// Bimestre de IVA (enero-febrero, marzo-abril…) que contiene [now].
-({DateTime start, DateTime end, DateTime due, String label}) ivaPeriod(
-  DateTime now,
-) {
-  final firstMonth = now.month.isOdd ? now.month : now.month - 1;
-  final start = DateTime(now.year, firstMonth);
-  final end = DateTime(now.year, firstMonth + 2);
-  const months = [
-    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', //
-    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
-  ];
-  return (
-    start: start,
-    end: end,
-    due: DateTime(end.year, end.month, ivaDueDay),
-    label: '${months[start.month - 1]} y ${months[start.month]}',
+/// Un bimestre de IVA (enero-febrero, marzo-abril…). Se paga en el mes que
+/// sigue, cuando ya se cerró.
+@immutable
+class IvaPeriod {
+  /// El que contiene [day].
+  factory IvaPeriod.of(DateTime day) => IvaPeriod._(
+    DateTime(day.year, day.month.isOdd ? day.month : day.month - 1),
   );
+
+  const IvaPeriod._(this.start);
+
+  final DateTime start;
+
+  /// El primer día que ya no es del bimestre.
+  DateTime get end => DateTime(start.year, start.month + 2);
+
+  /// Fecha de referencia, igual para todos (ver [ivaDueDay]).
+  DateTime get due => DateTime(end.year, end.month, ivaDueDay);
+
+  IvaPeriod get previous => IvaPeriod._(DateTime(start.year, start.month - 2));
+
+  /// "septiembre y octubre".
+  String get label =>
+      '${Dates.month(start)} y '
+      '${Dates.month(DateTime(start.year, start.month + 1))}';
+
+  /// "2026-9": el mismo bimestre siempre da el mismo.
+  String get id => '${start.year}-${start.month}';
+
+  bool contains(DateTime day) => !day.isBefore(start) && day.isBefore(end);
+
+  /// Ya terminó: no entran más facturas y se puede pagar.
+  bool closedOn(DateTime now) => !now.isBefore(end);
 }
+
+/// El bimestre en que cae [now].
+IvaPeriod ivaPeriod(DateTime now) => IvaPeriod.of(now);
+
+/// Los bimestres de los que hay que hablar en [now], el que se paga primero
+/// adelante.
+///
+/// El que se acaba de cerrar sigue abierto todo el mes en que se paga: justo
+/// ahí es cuando la plata de la DIAN no se puede gastar. La fecha exacta
+/// depende de cada NIT, así que no se da por pagado al pasar la de referencia.
+List<IvaPeriod> openIvaPeriods(DateTime now) {
+  final current = ivaPeriod(now);
+  final last = current.previous;
+  final paying = last.due.year == now.year && last.due.month == now.month;
+  return [if (paying) last, current];
+}
+
+/// Así empieza el id del gasto con que se paga el IVA. No trae IVA para
+/// descontar: contarlo bajaría el del bimestre siguiente.
+const String ivaPaymentPrefix = 'pago-iva-';
 
 /// IVA estimado del bimestre: el de las facturas registradas menos el que ya
 /// se pagó en los gastos del negocio (descontable).
 @immutable
 class IvaEstimate {
   const IvaEstimate({
+    required this.period,
     required this.generated,
     required this.deductible,
-    required this.due,
-    required this.label,
     required this.invoices,
   });
 
+  /// El del bimestre en que cae [now].
   factory IvaEstimate.of(
     List<Invoice> invoices,
     List<Transaction> txs,
     DateTime now,
+  ) => IvaEstimate.forPeriod(invoices, txs, ivaPeriod(now));
+
+  factory IvaEstimate.forPeriod(
+    List<Invoice> invoices,
+    List<Transaction> txs,
+    IvaPeriod period,
   ) {
-    final p = ivaPeriod(now);
-    bool inPeriod(DateTime d) => !d.isBefore(p.start) && d.isBefore(p.end);
-    final billed = invoices.where((i) => inPeriod(i.issued)).toList();
+    final billed = invoices.where((i) => period.contains(i.issued)).toList();
     final generated = billed.fold<int>(0, (s, i) => s + i.iva);
     // El IVA incluido en un gasto con IVA es total × 19 / 119.
     final deductible = txs
         .where(
           (t) =>
               t.ownership == Ownership.business &&
-              t.kind == TransactionKind.expense &&
-              inPeriod(t.date),
+              t.isExpense &&
+              !t.id.startsWith(ivaPaymentPrefix) &&
+              period.contains(t.date),
         )
         .fold<int>(
           0,
           (s, t) => s + (t.amount * ivaRate / (1 + ivaRate)).round(),
         );
     return IvaEstimate(
+      period: period,
       generated: generated,
       deductible: deductible,
-      due: p.due,
-      label: p.label,
       invoices: billed,
     );
   }
 
+  final IvaPeriod period;
   final int generated;
   final int deductible;
 
+  /// Las facturas del bimestre.
+  final List<Invoice> invoices;
+
   /// Fecha de referencia, igual para todos (ver [ivaDueDay]).
-  final DateTime due;
+  DateTime get due => period.due;
 
   /// "septiembre y octubre".
-  final String label;
-  final List<Invoice> invoices;
+  String get label => period.label;
 
   /// A pagar (nunca negativo: un saldo a favor no se paga).
   int get toPay => (generated - deductible).clamp(0, generated);
@@ -155,6 +199,20 @@ class IvaEstimate {
   /// Lo que se pagó de más, si los gastos superan a las facturas.
   int get inFavor => (deductible - generated).clamp(0, deductible);
 }
+
+/// El IVA de cada bimestre abierto, el que se paga primero adelante. El que ya
+/// se cerró solo está si queda algo por pagar; el que va corriendo, siempre.
+List<IvaEstimate> openIva(
+  List<Invoice> invoices,
+  List<Transaction> txs,
+  DateTime now, {
+  bool Function(IvaPeriod period)? paid,
+}) => [
+  for (final p in openIvaPeriods(now))
+    if (IvaEstimate.forPeriod(invoices, txs, p) case final e
+        when !p.closedOn(now) || (e.toPay > 0 && !(paid?.call(p) ?? false)))
+      e,
+];
 
 /// Resumen del negocio en el mes.
 @immutable
@@ -168,29 +226,31 @@ class BusinessMonth {
     this.openCount = 0,
   });
 
+  /// [paid] dice si el IVA de un bimestre ya se pagó.
   factory BusinessMonth.of(
     List<Invoice> invoices,
     List<Transaction> txs,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool Function(IvaPeriod period)? paid,
+  }) {
     final month = txs.where(
       (t) =>
           t.ownership == Ownership.business &&
           t.date.year == now.year &&
           t.date.month == now.month,
     );
-    int sum(TransactionKind k) =>
-        month.where((t) => t.kind == k).fold(0, (s, t) => s + t.amount);
+    int sum(bool Function(Transaction t) counts) =>
+        month.where(counts).fold(0, (s, t) => s + t.amount);
     final open = invoices.where((i) => i.paidOn == null);
     return BusinessMonth(
-      income: sum(TransactionKind.income),
-      expense: sum(TransactionKind.expense),
+      income: sum((t) => t.isIncome),
+      expense: sum((t) => t.isExpense),
       receivable: open.fold(0, (s, i) => s + i.total),
       openCount: open.length,
       overdueCount: open
           .where((i) => i.statusAt(now) == InvoiceStatus.overdue)
           .length,
-      iva: IvaEstimate.of(invoices, txs, now),
+      iva: openIva(invoices, txs, now, paid: paid).first,
     );
   }
 
@@ -203,6 +263,9 @@ class BusinessMonth {
   /// Cuántas facturas están sin pagar, y cuántas de esas ya se vencieron.
   final int openCount;
   final int overdueCount;
+
+  /// El que toca atender primero: el del bimestre que se cerró mientras siga
+  /// por pagar; si no, el que va corriendo.
   final IvaEstimate iva;
 
   int get profit => income - expense;

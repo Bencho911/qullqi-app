@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'package:inti/core/scope/scope.dart';
@@ -28,4 +30,23 @@ class Commitment {
   final DateTime due;
   final Ownership ownership;
   final CommitmentKind kind;
+
+  /// El mismo pago, [months] meses después. Lo que vence el 31 cae en el
+  /// último día de los meses más cortos.
+  Commitment inMonths(int months) {
+    final last = DateTime(due.year, due.month + months + 1, 0);
+    return Commitment(
+      id: id,
+      title: title,
+      amount: amount,
+      due: DateTime(last.year, last.month, math.min(due.day, last.day)),
+      ownership: ownership,
+      kind: kind,
+    );
+  }
 }
+
+/// Un pago de un mes en particular: "arriendo@2026-11-1". Con esto se recuerda
+/// que ya se hizo, sin confundirlo con el del mes siguiente.
+String paymentCycle(String id, DateTime due) =>
+    '$id@${due.year}-${due.month}-${due.day}';

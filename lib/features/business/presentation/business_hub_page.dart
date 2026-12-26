@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
-
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -13,6 +12,7 @@ import 'package:inti/features/business/presentation/invoices_page.dart';
 import 'package:inti/features/business/presentation/widgets/business_summary.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 final List<ProviderBase<Object?>> _sources = [
@@ -35,11 +35,15 @@ class BusinessHubPage extends ConsumerWidget {
     final bills = ref.watch(billsProvider);
     // Ninguna cifra sale hasta tenerlas todas: "nada pendiente" mientras carga
     // sería mentira.
-    final month = combineAsync([
-      invoices,
-      txs,
-      bills,
-    ], () => BusinessMonth.of(invoices.requireValue, txs.requireValue, now));
+    final month = combineAsync(
+      [invoices, txs, bills],
+      () => BusinessMonth.of(
+        invoices.requireValue,
+        txs.requireValue,
+        now,
+        paid: ref.watch(ivaPaidProvider),
+      ),
+    );
     void retry() => retryAll(ref, _sources);
     return AppPage.sky(
       title: 'Tu negocio',

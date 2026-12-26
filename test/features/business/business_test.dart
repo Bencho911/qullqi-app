@@ -6,6 +6,8 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -422,8 +424,9 @@ void main() {
     testWidgets('si faltan más de 30 días no dice que ya se restó', (
       tester,
     ) async {
-      final september = DateTime(2026, 9, 20, 10);
-      final container = await pumpApp(tester, clock: () => september);
+      // El 12 de noviembre todavía está a 38 días.
+      final october = DateTime(2026, 10, 5, 10);
+      final container = await pumpApp(tester, clock: () => october);
       await tester.runAsync(() async {});
       await openOn(tester, container, Routes.iva);
       expect(
@@ -431,6 +434,41 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Ya lo restamos'), findsNothing);
+    });
+
+    testWidgets('cerrado el bimestre, se puede decir que ya se pagó', (
+      tester,
+    ) async {
+      final november = DateTime(2026, 11, 5, 10);
+      final container = await pumpApp(tester, clock: () => november);
+      final before = container.read(homeDataProvider).requireValue;
+      expect(
+        before.summary.payments.where((p) => p.kind == PaymentKind.tax),
+        isNotEmpty,
+      );
+      await openOn(tester, container, Routes.iva);
+      expect(find.text('IVA de septiembre y octubre'), findsNothing);
+      expect(find.text('IVA estimado de septiembre y octubre'), findsOneWidget);
+      expect(find.text('IVA de noviembre y diciembre'), findsOneWidget);
+
+      await tapText(tester, 'Ya lo pagué');
+      await tapText(tester, 'Ya está en mis movimientos');
+      expect(find.text('IVA de septiembre y octubre: pagado'), findsOneWidget);
+      expect(
+        find.text('IVA estimado de noviembre y diciembre'),
+        findsOneWidget,
+      );
+      expect(
+        container
+            .read(homeDataProvider)
+            .requireValue
+            .summary
+            .payments
+            .where((p) => p.kind == PaymentKind.tax),
+        isEmpty,
+      );
+      await tapText(tester, 'Deshacer');
+      expect(find.text('IVA estimado de septiembre y octubre'), findsOneWidget);
     });
 
     testWidgets('si falta una fuente no muestra un IVA a medias', (

@@ -5,19 +5,18 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/storage/stored_set.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/bill.dart';
-import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
-import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
-import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -33,10 +32,34 @@ final List<ProviderBase<Object?>> noticeSources = [
   billsProvider,
 ];
 
-/// Avisos vigentes, ya filtrados por lo que la persona eligió recibir.
+/// Avisos que la persona dio por resueltos sin que cambiara nada en sus datos:
+/// "fueron dos compras", "ya sé que vence".
+final dismissedNoticesProvider =
+    NotifierProvider<DismissedNoticesNotifier, Set<String>>(
+      DismissedNoticesNotifier.new,
+    );
+
+class DismissedNoticesNotifier extends StoredSet {
+  DismissedNoticesNotifier() : super('notices_dismissed');
+}
+
+/// Avisos vigentes, ya filtrados por lo que la persona eligió recibir y por lo
+/// que ya dio por resuelto.
 final noticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
+  final dismissed = ref.watch(dismissedNoticesProvider);
+  return ref
+      .watch(_allNoticesProvider)
+      .whenData(
+        (all) => [
+          for (final n in all)
+            if (!dismissed.contains(n.id)) n,
+        ],
+      );
+});
+
+final _allNoticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
   final accounts = ref.watch(accountsProvider);
-  final commitments = ref.watch(commitmentsProvider);
+  final commitments = ref.watch(openCommitmentsProvider);
   final transactions = ref.watch(transactionsProvider);
   final budgets = ref.watch(budgetsProvider);
   final invoices = ref.watch(invoicesProvider);
@@ -57,20 +80,16 @@ final noticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
     ],
     () {
       final txs = transactions.requireValue;
-      final business = BusinessMonth.of(invoices.requireValue, txs, now);
       return buildNotices(
         now: now,
         accounts: accounts.requireValue,
-        commitments: withBillCommitments(
-          withIvaCommitment(commitments.requireValue, business),
-          bills.requireValue,
-        ),
+        commitments: commitments.requireValue,
         reconcile: ref.watch(reconcileSuggestionsProvider).value ?? const [],
         transactions: txs,
         budgets: budgets.requireValue,
         invoices: invoices.requireValue,
         investments: investments.requireValue,
-        recurring: detectRecurring(txs, now),
+        recurring: ref.watch(recurringProvider).value ?? const [],
         anomalies: detectAnomalies(txs, now),
         obligations: taxDocument == null
             ? const []

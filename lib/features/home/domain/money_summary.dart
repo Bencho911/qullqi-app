@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
@@ -21,6 +22,7 @@ class UpcomingPayment {
     required this.kind,
     this.accountId,
     this.minimum,
+    this.commitment,
   });
 
   final String id;
@@ -33,8 +35,28 @@ class UpcomingPayment {
   /// Tarjeta a la que corresponde (solo pagos de tarjeta).
   final String? accountId;
 
-  /// Pago mínimo de la tarjeta, si aplica.
+  /// Lo que falta del pago mínimo de la tarjeta, si aplica. Es 0 si ya se
+  /// cubrió.
   final int? minimum;
+
+  /// El compromiso del que sale (un pago fijo, el IVA). Con él se anota que ya
+  /// se pagó.
+  final Commitment? commitment;
+
+  /// Ya no hay prisa: se pagó el mínimo de la tarjeta. Lo que falta evita los
+  /// intereses.
+  bool get minimumCovered => kind == PaymentKind.card && minimum == 0;
+
+  /// Pasó su fecha sin pagarse. La del IVA es de referencia (depende del NIT):
+  /// pasada, no se puede asegurar que esté vencido.
+  bool overdueOn(DateTime now) =>
+      kind != PaymentKind.tax && daysBetween(now, due) < 0;
+
+  /// "Vence en 3 días", "Era hacia el 12 de noviembre".
+  String dueLabel(DateTime now) =>
+      kind == PaymentKind.tax && daysBetween(now, due) < 0
+      ? 'Era hacia el ${Dates.dayMonth(due)}'
+      : Dates.dueLabel(due, now);
 
   /// Dónde se resuelve: la tarjeta, los pagos a proveedores o el IVA. `null` si
   /// es un pago fijo: Inti solo lo tiene anotado.
@@ -81,6 +103,7 @@ List<UpcomingPayment> upcomingPayments({
           kind: c.kind == CommitmentKind.tax
               ? PaymentKind.tax
               : PaymentKind.bill,
+          commitment: c,
         ),
   ]..sort((a, b) => a.due.compareTo(b.due));
   return list;

@@ -25,7 +25,7 @@ class HorizonStep {
   final int after;
 
   /// Ya pasó su fecha.
-  bool overdue(DateTime now) => daysBetween(now, payment.due) < 0;
+  bool overdue(DateTime now) => payment.overdueOn(now);
 }
 
 /// Cómo baja la plata en los próximos días, pago por pago.

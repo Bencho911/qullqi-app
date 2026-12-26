@@ -38,7 +38,10 @@ List<TaxDate> taxDates({
   required List<Obligation> obligations,
   required bool hasBusiness,
   required DateTime now,
-  required int? ivaEstimate,
+
+  /// El IVA de cada bimestre abierto; `null` si aún no se ha calculado. La
+  /// fecha se sabe sin él.
+  required List<IvaEstimate>? iva,
 }) => [
   for (final o in obligations)
     (
@@ -50,20 +53,28 @@ List<TaxDate> taxDates({
       estimate: null,
     ),
   if (hasBusiness)
-    (
-      title: 'IVA de ${ivaPeriod(now).label}',
-      detail: 'Lo cobrado menos lo pagado',
-      due: ivaPeriod(now).due,
-      ifEmployer: false,
-      iva: true,
-      estimate: ivaEstimate,
-    ),
+    for (final (period, estimate) in [
+      if (iva == null)
+        (ivaPeriod(now), null)
+      else
+        for (final e in iva) (e.period, e.toPay),
+    ])
+      (
+        title: 'IVA de ${period.label}',
+        detail: 'Lo cobrado menos lo pagado',
+        due: period.due,
+        ifEmployer: false,
+        iva: true,
+        estimate: estimate,
+      ),
 ]..sort((a, b) => a.due.compareTo(b.due));
 
-/// "hoy", "mañana", "en 16 días".
+/// "hoy", "mañana", "en 16 días", "hace 2 días".
 String inDays(DateTime due, DateTime now) => switch (daysBetween(now, due)) {
   0 => 'hoy',
   1 => 'mañana',
+  -1 => 'ayer',
+  final n when n < 0 => 'hace ${-n} días',
   final n => 'en $n días',
 };
 
@@ -87,7 +98,10 @@ class NextTaxDate extends StatelessWidget {
         : (
             'Sigue ${d.title}',
             Dates.dayMonth(d.due),
-            'Es ${inDays(d.due, now)}.',
+            daysBetween(now, d.due) < 0
+                ? 'Fue ${inDays(d.due, now)}. Confirma tu fecha: depende de tu '
+                      'NIT.'
+                : 'Es ${inDays(d.due, now)}.',
           );
     return Padding(
       padding: AppSpace.side.copyWith(bottom: AppSpace.lg),
@@ -195,7 +209,12 @@ class _DateRow extends StatelessWidget {
       title: d.title,
       subtitle: d.detail,
       tags: [
-        if (soon) Tag('Es ${inDays(d.due, now)}', tone: TagTone.warning),
+        if (soon)
+          Tag(
+            '${daysBetween(now, d.due) < 0 ? 'Fue' : 'Es'} '
+            '${inDays(d.due, now)}',
+            tone: TagTone.warning,
+          ),
         if (d.ifEmployer) const Tag('Si tienes empleados'),
       ],
       semanticLabel: [

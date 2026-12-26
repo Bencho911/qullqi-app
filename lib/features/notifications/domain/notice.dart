@@ -333,7 +333,9 @@ List<Notice> buildNotices({
         commitments: commitments,
         scope: Scope.all,
       ))
+        // Con el mínimo cubierto ya no hay prisa: no se insiste.
         if (visible(p.ownership) &&
+            !p.minimumCovered &&
             daysBetween(now, p.due) <= paymentNoticeDays)
           Notice(
             id: 'payment:${p.id}:${_ymd(p.due)}',
@@ -342,11 +344,9 @@ List<Notice> buildNotices({
               PaymentKind.card => 'Paga tu ${lowerFirst(p.title)}',
               PaymentKind.bill || PaymentKind.tax => p.title,
             },
-            body: '${Dates.dueLabel(p.due, now)}: ${Cop.format(p.amount)}.',
+            body: '${p.dueLabel(now)}: ${Cop.format(p.amount)}.',
             icon: AppIcons.calendar,
-            tone: daysBetween(now, p.due) < 0
-                ? NoticeTone.danger
-                : NoticeTone.warning,
+            tone: p.overdueOn(now) ? NoticeTone.danger : NoticeTone.warning,
             route: p.route ?? Routes.payments,
             ownership: p.ownership,
             actionLabel: p.kind == PaymentKind.card ? 'Pagar' : 'Ver pago',
