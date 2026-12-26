@@ -698,7 +698,7 @@ class _FieldListState extends State<_FieldList> {
   bool _measure(ScrollMetrics m, int depth) {
     // Las filas de chips también se desplazan, pero hacia el lado.
     if (depth != 0 || m.axis != Axis.vertical) return false;
-    final overflows = m.maxScrollExtent > 0;
+    final overflows = m.maxScrollExtent > AppSpace.xs;
     final more = m.extentAfter > AppSpace.xs;
     if (overflows != _overflows || more != _more) {
       setState(() {
