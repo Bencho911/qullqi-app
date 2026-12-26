@@ -167,7 +167,7 @@ final List<AppScreen> accountScreens = [
   AppScreen(
     '51b-plan-otro-valor',
     Routes.debtPlan,
-    act: (t) => tapOn(t, find.text('Otro valor')),
+    act: (t) => _reach(t, 'Otro valor'),
   ),
   const AppScreen('55-inversiones', Routes.investments),
   AppScreen('56-inversion', Routes.investment('cdt-bancolombia')),
@@ -324,12 +324,12 @@ Future<void> _reach(WidgetTester tester, String text) async {
   await tapOn(tester, f);
 }
 
+/// Toca las teclas de [digits]. En una pantalla muy baja el teclado también se
+/// desplaza.
 Future<void> _type(WidgetTester tester, String digits) async {
   for (final d in digits.split('')) {
-    await tester.tap(find.bySemanticsLabel(d).last);
-    await tester.pump();
+    await tapOn(tester, find.bySemanticsLabel(d).last);
   }
-  await tester.pumpAndSettle();
 }
 
 Future<void> _pin(WidgetTester tester) async {
