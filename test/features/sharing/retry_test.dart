@@ -206,7 +206,10 @@ void main() {
     );
     goals.losing = false;
     await tapText(tester, r'Separar $100.000');
-    expect(find.text(r'Pusiste $100.000'), findsOneWidget);
+    expect(
+      find.text(r'Separaste $100.000 para Viaje a San Andrés'),
+      findsOneWidget,
+    );
     // Iban 2.100.000 y se separaron 100.000, no 200.000.
     expect(headline('2.200.000 pesos'), findsOneWidget);
   });

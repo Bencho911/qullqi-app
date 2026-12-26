@@ -192,7 +192,10 @@ void main() {
       );
       await typeAmount(tester, 500000);
       await tapText(tester, r'Anotar $500.000');
-      expect(find.text(r'Laura puso $500.000'), findsOneWidget);
+      expect(
+        find.text(r'Anotamos $500.000 de Laura para Viaje a San Andrés'),
+        findsOneWidget,
+      );
       expect(semanticsLabel('Laura: 1.400.000 pesos'), findsOneWidget);
     });
 

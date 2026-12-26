@@ -127,9 +127,11 @@ String shareLine(Person p) => p.isMe ? 'Te toca a ti' : 'Le toca a ${p.name}';
 String myShareLine(int share, {Pesos pesos = Cop.format}) =>
     share == 0 ? 'No te toca' : 'Te tocan ${pesos(share)}';
 
-/// "Pusiste $500.000", "Laura puso $500.000".
-String putLine(Person p, int amount, {Pesos pesos = Cop.format}) =>
-    p.isMe ? 'Pusiste ${pesos(amount)}' : '${p.name} puso ${pesos(amount)}';
+/// "Separaste $500.000", "Anotamos $500.000 de Laura": lo que quedó para una
+/// meta, con el mismo verbo del botón que lo anotó.
+String putLine(Person p, int amount, {Pesos pesos = Cop.format}) => p.isMe
+    ? 'Separaste ${pesos(amount)}'
+    : 'Anotamos ${pesos(amount)} de ${p.name}';
 
 /// Recordatorio de una deuda, para mandar por chat. Amable: es alguien
 /// cercano, no un cobro.

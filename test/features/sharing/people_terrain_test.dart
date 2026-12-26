@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/people_terrain.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
@@ -92,6 +93,40 @@ void main() {
       // sitio, así que la punta quedó por encima de la línea.
       await _pump(tester, [_me(-20000), _someone('Laura', 20000)]);
       expect(line, findsNothing);
+    });
+
+    testWidgets('al quedar a mano el terreno se aplana y se va', (
+      tester,
+    ) async {
+      Future<void> pump(List<Standing> people) => tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: PeopleTerrain(people: people),
+            ),
+          ),
+        ),
+      );
+      await pump([_me(30000), _someone('Laura', -30000)]);
+      final before = tester.getRect(find.byType(PersonAvatar));
+      expect(line, findsOneWidget);
+
+      await pump([_me(0), _someone('Laura', 0)]);
+      await tester.pump(const Duration(milliseconds: 40));
+      final fade = tester.widget<Opacity>(
+        find.ancestor(of: line, matching: find.byType(Opacity)),
+      );
+      expect(fade.opacity, inExclusiveRange(0, 1));
+      // Laura sube hasta la línea sin moverse de su sitio.
+      final middle = tester.getRect(find.byType(PersonAvatar));
+      expect(middle.top, lessThan(before.top));
+      expect(middle.center.dx, moreOrLessEquals(before.center.dx));
+
+      await tester.pumpAndSettle();
+      expect(line, findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('con letra grande el dibujo va sin textos', (tester) async {

@@ -67,7 +67,7 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       setState(() => _completed = (g, after));
       return;
     }
-    showToast(context, putLine(who, amount));
+    showToast(context, '${putLine(who, amount)} para ${g.name}');
     context.finish();
   }
 

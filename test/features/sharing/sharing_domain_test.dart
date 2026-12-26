@@ -232,8 +232,8 @@ void main() {
       expect(paidByLine(_laura), 'Pagó Laura');
       expect(shareLine(_me), 'Te toca a ti');
       expect(shareLine(_laura), 'Le toca a Laura');
-      expect(putLine(_me, 5000), r'Pusiste $5.000');
-      expect(putLine(_laura, 5000), r'Laura puso $5.000');
+      expect(putLine(_me, 5000), r'Separaste $5.000');
+      expect(putLine(_laura, 5000), r'Anotamos $5.000 de Laura');
       expect(owesLine(_laura, _me, 45000), r'Laura te debe $45.000');
       expect(owesLine(_me, _laura, 45000), r'Le debes $45.000 a Laura');
       expect(
