@@ -2,8 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/storage/prefs.dart';
 
-/// Cuántas veces seguidas no coincidió el PIN al desbloquear. Se recuerda en el
-/// teléfono: cerrar la app y volver a abrirla no regala más intentos.
+/// Cuántas veces seguidas no coincidió el PIN, en cualquier parte de la app
+/// (ver `PinGuard`). Se recuerda en el teléfono: cerrar una hoja, o la app
+/// entera, no regala más intentos.
 final pinAttemptsProvider = NotifierProvider<PinAttemptsNotifier, int>(
   PinAttemptsNotifier.new,
 );

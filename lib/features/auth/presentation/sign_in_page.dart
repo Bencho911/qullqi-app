@@ -51,6 +51,21 @@ class _SignInPageState extends ConsumerState<SignInPage> with BusyAction {
     setState(() => _rejected = null);
   }
 
+  /// Al volver de pedir el enlace, la contraseña de antes ya no sirve y su
+  /// error haría pensar que el enlace falló. El correo sí se conserva, con lo
+  /// que haya corregido allá.
+  Future<void> _recover() async {
+    await context.push<void>(Routes.resetPassword);
+    if (!mounted) return;
+    final email = ref.read(accessDraftProvider).email;
+    if (email.isNotEmpty) _email.text = email;
+    _password.clear();
+    setState(() {
+      _tried = false;
+      _rejected = null;
+    });
+  }
+
   Future<void> _signIn() async {
     setState(() {
       _tried = true;
@@ -81,13 +96,36 @@ class _SignInPageState extends ConsumerState<SignInPage> with BusyAction {
     }
     // El teléfono ofrece guardar la contraseña solo si sirvió.
     TextInput.finishAutofillContext();
-    if (await ref.read(identityVerifierProvider).hasPin()) {
-      await ref.read(sessionProvider.notifier).open(user!);
-      return;
+    await _enter(user!);
+  }
+
+  /// La contraseña sirvió: entra, o primero crea su PIN en este teléfono.
+  Future<void> _enter(AppUser user) async {
+    final session = ref.read(sessionProvider.notifier);
+    var unreadable = false;
+    var entered = false;
+    final ok = await runBusy(() async {
+      // Un PIN que quedó de otra persona, o de una instalación de antes, no es
+      // el suyo: solo cuenta si este teléfono ya era de quien entra.
+      if (!session.remembers(user.email)) return;
+      try {
+        if (!await ref.read(identityVerifierProvider).hasPin()) return;
+      } on Object {
+        unreadable = true;
+        return;
+      }
+      await session.open(user);
+      entered = true;
+    }, failed: 'No pudimos traer tus datos. Revisa tu internet y reintenta.');
+    if (!ok || entered || !mounted) return;
+    if (unreadable) {
+      showToast(
+        context,
+        'No pudimos leer el PIN que tenías en este teléfono. Crea uno nuevo.',
+        kind: ToastKind.info,
+      );
     }
-    // Teléfono nuevo: primero crea su PIN.
-    if (!mounted) return;
-    ref.read(pendingUserProvider.notifier).wait(user!, signingUp: false);
+    ref.read(pendingUserProvider.notifier).wait(user, signingUp: false);
     unawaited(context.push(Routes.createPin));
   }
 
@@ -148,7 +186,7 @@ class _SignInPageState extends ConsumerState<SignInPage> with BusyAction {
             children: [
               AppButton.text(
                 label: '¿Olvidaste tu contraseña?',
-                onPressed: () => unawaited(context.push(Routes.resetPassword)),
+                onPressed: () => unawaited(_recover()),
               ),
               AppButton.text(
                 label: 'Crear cuenta',

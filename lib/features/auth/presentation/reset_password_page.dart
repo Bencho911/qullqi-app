@@ -9,6 +9,7 @@ import 'package:inti/features/auth/data/access_draft.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/auth/presentation/validators.dart';
 import 'package:inti/features/auth/presentation/widgets/access_header.dart';
+import 'package:inti/features/profile/domain/app_info.dart';
 
 /// Recuperar la contraseña con un enlace al correo. Nunca dice si ese correo
 /// tiene cuenta.
@@ -51,7 +52,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage>
   Widget build(BuildContext context) {
     if (_sent) {
       return AppPage.sky(
-        title: 'Revisa tu correo',
+        // Otra pantalla, aunque sea la misma ruta: arranca desde arriba.
+        key: const ValueKey('sent'),
+        title: 'Recupera tu contraseña',
         header: const SizedBox.shrink(),
         footer: ActionBar(
           primary: AppButton(label: 'Volver a entrar', onPressed: _back),
@@ -66,9 +69,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage>
             mood: StateMood.success,
             title: 'Revisa tu correo',
             message:
-                'Si ${_email.text.trim()} tiene una cuenta de Inti, te llega '
-                'un enlace para crear una contraseña nueva. Mira también en '
-                'correo no deseado.',
+                'Si ${breakableEmail(_email.text.trim())} tiene una cuenta de '
+                'Inti, te llega un enlace para crear una contraseña nueva. '
+                'Mira también en correo no deseado.',
           ),
         ],
       );

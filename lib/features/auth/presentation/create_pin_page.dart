@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +7,9 @@ import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_attempts.dart';
+import 'package:inti/core/security/pin_pad.dart';
+import 'package:inti/core/security/pin_rules.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -29,33 +29,28 @@ class CreatePinPage extends ConsumerStatefulWidget {
 }
 
 class _CreatePinPageState extends ConsumerState<CreatePinPage> {
+  /// Quién está entrando. Fijo: al terminar se borra, y la pantalla que se
+  /// desvanece no debe cambiar de cara.
+  late final PendingUser? _pending = ref.read(pendingUserProvider);
+
   /// El PIN escrito la primera vez; `null` mientras se crea.
   String? _first;
   int _filled = 0;
 
+  /// Si quiere entrar con la huella. Se pregunta una sola vez, aunque haya que
+  /// reintentar.
+  bool? _wantsBiometrics;
+
   bool get _repeating => _first != null;
 
-  void _step(String? first) {
-    setState(() {
-      _first = first;
-      _filled = 0;
-    });
-    // Los puntos vuelven a cero al cambiar de paso: sin esto parecería que se
-    // borró lo escrito.
-    final view = View.of(context);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(
-        SemanticsService.sendAnnouncement(
-          view,
-          first == null ? 'Crea tu PIN' : 'Ahora repite el PIN',
-          TextDirection.ltr,
-        ),
-      ),
-    );
-  }
+  void _step(String? first) => setState(() {
+    _first = first;
+    _filled = 0;
+  });
 
   Future<String?> _completed(String pin) async {
     if (!_repeating) {
+      if (easyPin(pin) case final why?) return why;
       _step(pin);
       return null;
     }
@@ -66,9 +61,9 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
   }
 
   Future<String?> _finish(String pin) async {
-    final pending = ref.read(pendingUserProvider.notifier);
-    final session = ref.read(sessionProvider.notifier);
-    final user = ref.read(pendingUserProvider)?.user;
+    // Al entrar esta pantalla se cierra: lo que sigue ya no pasa por ella.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final user = _pending?.user;
     if (user == null) {
       // El sistema cerró la app a mitad del registro.
       showToast(
@@ -83,20 +78,34 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
     try {
       await identity.setPin(pin);
     } on Object {
-      return 'No pudimos guardar tu PIN. Escríbelo otra vez.';
+      return 'Este teléfono no nos dejó guardar tu PIN. Escríbelo otra vez; si '
+          'sigue igual, reinícialo y entra con tu correo.';
     }
+    // Estrena PIN: los errores del anterior no cuentan.
+    await container.read(pinAttemptsProvider.notifier).reset();
     if (!mounted) return null;
-    if (await identity.hasBiometrics()) {
+    if (_wantsBiometrics == null && await identity.hasBiometrics()) {
       if (!mounted) return null;
-      await _offerBiometrics(identity);
+      _wantsBiometrics = await _offerBiometrics(identity);
     }
-    await session.open(user);
-    pending.clear();
+    try {
+      await container.read(sessionProvider.notifier).open(user);
+    } on Object {
+      return 'No pudimos traer tus datos. Revisa tu internet y escribe el PIN '
+          'otra vez.';
+    }
+    // Después de abrir: entrar borra los ajustes de quien usaba antes este
+    // teléfono.
+    await container
+        .read(biometricsEnabledProvider.notifier)
+        .set(enabled: _wantsBiometrics ?? false);
+    container.read(pendingUserProvider.notifier).clear();
     Haptics.success();
     return null;
   }
 
-  Future<void> _offerBiometrics(IdentityVerifier identity) async {
+  /// Pregunta si quiere entrar con la huella y, si dice que sí, la comprueba.
+  Future<bool> _offerBiometrics(IdentityVerifier identity) async {
     final sensor = biometricsName(context);
     final wants = await showAppSheet<bool>(
       context,
@@ -126,24 +135,25 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
         ),
       ),
     );
+    if (!(wants ?? false)) return false;
     // Se comprueba ya: así el teléfono pide su permiso aquí y no la próxima
     // vez que se abra la app.
-    final on =
-        (wants ?? false) &&
-        await identity.verifyBiometrics('Confirma para entrar con $sensor');
-    await ref.read(biometricsEnabledProvider.notifier).set(enabled: on);
-    if ((wants ?? false) && !on && mounted) {
+    final result = await identity.verifyBiometrics(
+      'Confirma para entrar con $sensor',
+    );
+    if (!result.ok && mounted) {
       showToast(
         context,
-        'No pudimos activarlo. Entra con tu PIN y actívalo en tu perfil.',
-        kind: ToastKind.failed,
+        'No quedó activado. Entras con tu PIN y lo activas en tu perfil.',
+        kind: ToastKind.info,
       );
     }
+    return result.ok;
   }
 
   @override
   Widget build(BuildContext context) {
-    final signingUp = ref.watch(pendingUserProvider)?.signingUp ?? true;
+    final signingUp = _pending?.signingUp ?? true;
     return PopScope(
       // Volver desde "repite" lleva a crear otro, no fuera del paso.
       canPop: !_repeating,
@@ -160,7 +170,7 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
                   'mueves plata.',
         filled: _filled,
         note: 'Evita fechas y números seguidos, como 123456.',
-        entry: PinEntry(
+        entry: PinPad(
           key: ValueKey(_repeating),
           onCompleted: _completed,
           onFilled: (n) => setState(() => _filled = n),

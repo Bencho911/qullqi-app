@@ -56,7 +56,8 @@ class AppearancePicker extends ConsumerWidget {
             )
           else
             Row(
-              spacing: AppSpace.sm,
+              // En 320 puntos, "Automática" necesita ese aire.
+              spacing: AppSpace.xs,
               children: [
                 for (final m in _modes)
                   Expanded(
@@ -118,20 +119,31 @@ class _Sample extends StatelessWidget {
           const SizedBox(height: AppSpace.xs),
           AnimatedContainer(
             duration: AppMotion.of(context, AppMotion.fast),
+            // Un nombre corto no la vuelve un círculo.
+            constraints: const BoxConstraints(minWidth: AppSpace.xxl),
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.sm,
+              horizontal: AppSpace.xxs + 2,
               vertical: AppSpace.xxs,
             ),
             decoration: BoxDecoration(
               color: c.action.withValues(alpha: selected ? 1 : 0),
               borderRadius: AppRadius.pill,
             ),
-            child: Text(
-              choice.label,
-              maxLines: 1,
-              softWrap: false,
-              style: AppTypography.label.copyWith(
-                color: selected ? c.onAction : c.ink,
+            child: Align(
+              widthFactor: 1,
+              heightFactor: 1,
+              // Con la letra un poco más grande o en negrita baja lo justo:
+              // nunca se corta.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  choice.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: AppTypography.label.copyWith(
+                    color: selected ? c.onAction : c.ink,
+                  ),
+                ),
               ),
             ),
           ),

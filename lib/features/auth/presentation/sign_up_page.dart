@@ -121,8 +121,8 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
       children: [
         const SizedBox(height: AppSpace.lg),
         AutofillGroup(
-          // Si no termina el registro, el teléfono no ofrece guardar la
-          // contraseña.
+          // La contraseña se ofrece guardar cuando la cuenta queda creada (ver
+          // `CodePage`). Si no termina el registro, no se guarda.
           onDisposeAction: AutofillContextAction.cancel,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -149,7 +149,12 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
+                    // Con este correo se entra: así queda junto a la
+                    // contraseña que guarda el teléfono.
+                    autofillHints: const [
+                      AutofillHints.username,
+                      AutofillHints.email,
+                    ],
                     error: _emailError,
                     onChanged: (v) {
                       _draft.keepEmail(v);

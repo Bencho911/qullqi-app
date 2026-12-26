@@ -9,11 +9,13 @@ import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/security/identity.dart';
+import 'package:inti/core/security/pin_attempts.dart';
+import 'package:inti/core/security/pin_guard.dart';
+import 'package:inti/core/security/pin_pad.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/access_draft.dart';
-import 'package:inti/features/auth/data/pin_attempts.dart';
 import 'package:inti/features/auth/presentation/widgets/pin_page.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
 
@@ -42,8 +44,21 @@ class _LockPageState extends ConsumerState<LockPage> {
   late final AppUser _user = ref.read(currentUserProvider);
   int _filled = 0;
   bool _waiting = false;
-  String? _notRecognized;
-  _Out? _out;
+
+  /// Por qué no sirvió la huella.
+  String? _message;
+
+  /// `false` si ya se sabe que en este teléfono no va a servir.
+  bool _sensor = true;
+
+  /// Desde el primer momento: si ya no quedan intentos, no se alcanza a ver un
+  /// teclado que no sirve.
+  late _Out? _out = ref.read(pinAttemptsProvider) >= maxPinAttempts
+      ? _Out.attempts
+      : null;
+
+  /// Lo que quedaba al abrir: después lo va diciendo cada error.
+  late final String? _hint = ref.read(pinGuardProvider).warning;
 
   /// Espera a que la app esté al frente para pedir la huella.
   AppLifecycleListener? _resume;
@@ -72,10 +87,7 @@ class _LockPageState extends ConsumerState<LockPage> {
   }
 
   Future<void> _start() async {
-    if (ref.read(pinAttemptsProvider) >= maxPinAttempts) {
-      setState(() => _out = _Out.attempts);
-      return;
-    }
+    if (_out != null) return;
     if (!await _hasPin()) {
       if (mounted) setState(() => _out = _Out.noPin);
       return;
@@ -99,48 +111,43 @@ class _LockPageState extends ConsumerState<LockPage> {
 
   Future<void> _useBiometrics() async {
     if (_waiting) return;
+    final sensor = biometricsName(context);
     setState(() {
       _waiting = true;
-      _notRecognized = null;
+      _message = null;
     });
-    final ok = await _identity.verifyBiometrics('Entra a Inti');
+    final result = await _identity.verifyBiometrics('Entra a Inti');
     if (!mounted) return;
-    if (ok) return _unlock();
-    Haptics.reject();
+    if (result.ok) {
+      unawaited(ref.read(pinAttemptsProvider.notifier).reset());
+      ref.read(sessionProvider.notifier).unlock();
+      return;
+    }
+    final message = result.usePin(sensor);
+    if (message != null) Haptics.reject();
     setState(() {
       _waiting = false;
-      _notRecognized = 'No pudimos reconocerte. Escribe tu PIN.';
+      _message = message;
+      _sensor = !result.needsSetup;
     });
-  }
-
-  void _unlock() {
-    unawaited(ref.read(pinAttemptsProvider.notifier).reset());
-    ref.read(sessionProvider.notifier).unlock();
   }
 
   Future<String?> _checkPin(String pin) async {
-    final ok = await _identity.checkPin(pin);
+    final guard = ref.read(pinGuardProvider);
+    final answer = await guard.check(pin);
     if (!mounted) return null;
-    if (ok) {
-      Haptics.commit();
-      _unlock();
-      return null;
+    switch (answer) {
+      case PinAnswer.right:
+        Haptics.commit();
+        ref.read(sessionProvider.notifier).unlock();
+      case PinAnswer.wrong:
+        setState(() => _message = null);
+        return guard.wrong;
+      case PinAnswer.last:
+        Haptics.failure();
+        setState(() => _out = _Out.attempts);
     }
-    final attempts = ref.read(pinAttemptsProvider.notifier);
-    await attempts.fail();
-    if (!mounted) return null;
-    setState(() => _notRecognized = null);
-    final left = maxPinAttempts - ref.read(pinAttemptsProvider);
-    if (left <= 0) {
-      // El PIN se borra ya y la cuenta de intentos sigue hasta entrar de nuevo:
-      // si alguien cierra la app aquí, no gana más.
-      await forgetPin(_identity);
-      if (mounted) setState(() => _out = _Out.attempts);
-      return null;
-    }
-    return left == 1
-        ? 'El PIN no coincide. Te queda 1 intento.'
-        : 'El PIN no coincide. Te quedan $left intentos.';
+    return null;
   }
 
   /// Cierra la sesión en este teléfono y, si se pide, deja abierta la entrada
@@ -163,6 +170,7 @@ class _LockPageState extends ConsumerState<LockPage> {
       message: signOutMessage,
       confirmLabel: 'Cerrar sesión',
       cancelLabel: 'Seguir en Inti',
+      vibrates: true,
     );
     if (ok && mounted) await _signOut();
   }
@@ -176,6 +184,7 @@ class _LockPageState extends ConsumerState<LockPage> {
           'movimientos y metas siguen guardados.',
       confirmLabel: 'Entrar con mi correo',
       cancelLabel: 'Seguir intentando',
+      vibrates: true,
     );
     if (ok && mounted) await _signOut(toSignIn: true);
   }
@@ -186,7 +195,7 @@ class _LockPageState extends ConsumerState<LockPage> {
     if (out != null) {
       return _EnterAgain(out, onEnter: () => _signOut(toSignIn: true));
     }
-    final biometrics = ref.watch(biometricsEnabledProvider);
+    final biometrics = _sensor && ref.watch(biometricsEnabledProvider);
     final failed = ref.watch(pinAttemptsProvider) > 0;
     return PinPage(
       title: 'Hola, ${_user.firstName}',
@@ -207,31 +216,28 @@ class _LockPageState extends ConsumerState<LockPage> {
           ],
         ),
       ),
-      entry: PinEntry(
+      entry: PinPad(
         enabled: !_waiting,
         onCompleted: _checkPin,
         onFilled: (n) => setState(() => _filled = n),
-        below: Column(
+        message: _message,
+        hint: _hint,
+        below: Wrap(
+          alignment: WrapAlignment.center,
           children: [
-            if (_notRecognized != null) PinError(_notRecognized),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                if (biometrics)
-                  AppButton.text(
-                    label: _waiting
-                        ? 'Confirmando…'
-                        : 'Usar ${biometricsName(context)}',
-                    icon: biometricsIcon(context),
-                    onPressed: _waiting ? null : _useBiometrics,
-                  ),
-                if (failed)
-                  AppButton.text(
-                    label: 'Olvidé mi PIN',
-                    onPressed: _waiting ? null : _forgotPin,
-                  ),
-              ],
-            ),
+            if (biometrics)
+              AppButton.text(
+                label: _waiting
+                    ? 'Confirmando…'
+                    : 'Usar ${biometricsName(context)}',
+                icon: biometricsIcon(context),
+                onPressed: _waiting ? null : _useBiometrics,
+              ),
+            if (failed)
+              AppButton.text(
+                label: 'Olvidé mi PIN',
+                onPressed: _waiting ? null : _forgotPin,
+              ),
           ],
         ),
       ),
@@ -254,7 +260,7 @@ class _EnterAgainState extends State<_EnterAgain> with BusyAction {
   @override
   Widget build(BuildContext context) {
     return AppPage.sky(
-      title: 'Entra con tu correo',
+      title: 'Inti está bloqueada',
       header: const SizedBox.shrink(),
       footer: ActionBar(
         primary: AppButton(
@@ -276,8 +282,9 @@ class _EnterAgainState extends State<_EnterAgain> with BusyAction {
           message: switch (widget.reason) {
             _Out.attempts =>
               'El PIN no coincidió $maxPinAttempts veces y, por seguridad, lo '
-                  'borramos de este teléfono. Tus cuentas, movimientos y metas '
-                  'siguen guardados. Al entrar creas un PIN nuevo.',
+                  'borramos de este teléfono. No se movió plata, y tus '
+                  'cuentas, movimientos y metas siguen guardados. Al entrar '
+                  'creas un PIN nuevo.',
             _Out.noPin =>
               'Este teléfono todavía no tiene un PIN de Inti. Tus cuentas, '
                   'movimientos y metas siguen guardados. Al entrar creas uno.',

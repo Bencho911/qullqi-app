@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
+import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/profile/data/devices_repository.dart';
@@ -50,16 +53,21 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
     if (sent && mounted) showToast(context, 'Te enviamos un enlace a $email');
   }
 
+  void _retry() => ref.invalidate(otherDevicesProvider);
+
   @override
   Widget build(BuildContext context) {
-    final others = ref.watch(otherDevicesProvider);
+    final others = ref.watch(otherDevicesProvider).settled;
     final list = others.value ?? const <SignedDevice>[];
     final onlyHere = others.hasValue && list.isEmpty;
+    final loading = !others.hasValue && !others.hasError;
+    const what = 'los demás dispositivos';
     return AppPage(
       title: 'Dispositivos',
       subtitle: 'Dónde está abierta tu cuenta de Inti.',
       grouped: true,
       children: [
+        StaleNotice(sources: [others], what: what, onRetry: _retry),
         SettingsBlock(
           note: onlyHere ? 'Tu sesión no está abierta en ningún otro.' : null,
           children: [
@@ -76,26 +84,36 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
                 title: d.name,
                 subtitle: d.lastSeen,
               ),
+            if (loading)
+              Semantics(
+                label: 'Cargando $what',
+                liveRegion: true,
+                child: _LoadingDevice(onRetry: _retry),
+              ),
           ],
         ),
-        if (!others.hasValue)
-          AsyncView(
-            value: others,
-            what: 'los demás dispositivos',
-            onRetry: () => ref.invalidate(otherDevicesProvider),
-            loading: const SkeletonRows(count: 1),
-            builder: (_) => const SizedBox.shrink(),
+        if (others.failed)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.lg),
+            child: SectionError(
+              what: what,
+              retrying: others.isLoading,
+              onRetry: _retry,
+            ),
           ),
         SettingsBlock(
           // Sin otros dispositivos no hay nada que reconocer.
           title: onlyHere ? 'Tu contraseña' : '¿No reconoces alguno?',
           children: [
-            if (list.isNotEmpty)
+            // Mientras carga ya está en su sitio, apagada: así nada se corre
+            // cuando la persona va a tocar.
+            if (loading || list.isNotEmpty)
               RowTile(
                 leading: const LeadingIcon(AppIcons.signOut),
                 title: 'Cerrar sesión en los demás',
                 subtitle: 'Este teléfono sigue abierto.',
                 showChevron: false,
+                enabled: !loading,
                 onTap: busy ? null : () => unawaited(_closeOthers(list)),
               ),
             RowTile(
@@ -107,6 +125,64 @@ class _DevicesPageState extends ConsumerState<DevicesPage> with BusyAction {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Un dispositivo que aún no llega, con la forma de su fila. Si tarda de más,
+/// lo dice.
+class _LoadingDevice extends StatelessWidget {
+  const _LoadingDevice({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    // Crece con la letra, como la fila que viene: "iPad" y "Medellín, hace 3
+    // días".
+    final scaler = MediaQuery.textScalerOf(context);
+    Widget line(TextStyle style, double width, double height) => SizedBox(
+      height: scaler.scale(style.fontSize! * style.height!),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Skeleton(
+          width: scaler.scale(width),
+          height: scaler.scale(height),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSize.row),
+          child: Padding(
+            padding: AppSpace.side.copyWith(
+              top: AppSpace.sm - 2,
+              bottom: AppSpace.sm - 2,
+            ),
+            child: Row(
+              crossAxisAlignment: isLargeText(context)
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                const Skeleton(height: AppSize.leading, circle: true),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      line(AppTypography.strong, 40, 14),
+                      line(AppTypography.small, 132, 12),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SkeletonRows(count: 0, onRetry: onRetry),
       ],
     );
   }

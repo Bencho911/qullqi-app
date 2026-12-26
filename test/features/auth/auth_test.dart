@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
@@ -71,14 +73,16 @@ class FakeAuth extends MockAuthRepository {
 
 /// Teléfono que no reconoce la huella de quien lo tiene.
 class NoFinger extends MockIdentityVerifier {
-  NoFinger() : super(latency: Duration.zero);
+  NoFinger([this.answer = BiometricResult.notRecognized])
+    : super(latency: Duration.zero);
 
+  BiometricResult answer;
   int asked = 0;
 
   @override
-  Future<bool> verifyBiometrics(String reason) async {
+  Future<BiometricResult> verifyBiometrics(String reason) async {
     asked++;
-    return false;
+    return answer;
   }
 }
 
@@ -91,6 +95,23 @@ class BrokenVault extends MockIdentityVerifier {
 
   @override
   Future<void> clearPin() async => throw Exception('dañado');
+}
+
+/// Almacén seguro que ni siquiera deja saber si hay un PIN, ni guardarlo
+/// mientras [stuck].
+class LockedVault extends MockIdentityVerifier {
+  LockedVault() : super(latency: Duration.zero);
+
+  bool stuck = true;
+
+  @override
+  Future<bool> hasPin() async => throw Exception('dañado');
+
+  @override
+  Future<void> setPin(String pin) async {
+    if (stuck) throw Exception('dañado');
+    await super.setPin(pin);
+  }
 }
 
 Future<void> typePin(WidgetTester tester, String pin) async {
@@ -114,6 +135,8 @@ Future<ProviderContainer> openAccess(
   Size size = const Size(390, 1000),
   double textScale = 1,
   Object? extra,
+  Map<String, Object> prefs = const {},
+  bool animations = false,
 }) async {
   final container = await pumpApp(
     tester,
@@ -121,6 +144,8 @@ Future<ProviderContainer> openAccess(
     size: size,
     textScale: textScale,
     identity: identity,
+    prefs: prefs,
+    animations: animations,
     overrides: [
       if (auth != null) authRepositoryProvider.overrideWithValue(auth),
     ],
@@ -129,6 +154,19 @@ Future<ProviderContainer> openAccess(
   await tester.pumpAndSettle();
   return container;
 }
+
+/// Un teléfono que ya usaba la persona de ese correo.
+Map<String, Object> usedBy(String email) => {
+  'last_person': '${sha256.convert(utf8.encode(email))}',
+};
+
+/// Lo que se le dijo al teléfono sobre guardar la contraseña: `true`, que la
+/// ofrezca; `false`, que la olvide.
+List<bool> saveRequests(WidgetTester tester) => [
+  for (final call in tester.testTextInput.log)
+    if (call.method == 'TextInput.finishAutofillContext')
+      call.arguments as bool,
+];
 
 Future<void> acceptAll(WidgetTester tester) async {
   for (final i in [0, 1]) {
@@ -151,6 +189,13 @@ Future<void> fillSignUp(
 
 String textIn(WidgetTester tester, int field) =>
     tester.widget<TextField>(find.byType(TextField).at(field)).controller!.text;
+
+/// Si el lector dice [text] por su cuenta cuando aparece o cambia.
+bool isLive(WidgetTester tester, String text) => tester
+    .getSemantics(find.text(text))
+    .getSemanticsData()
+    .flagsCollection
+    .isLiveRegion;
 
 void main() {
   group('Validaciones', () {
@@ -198,8 +243,9 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, signedIn: false);
+      // Lo que solo hace Inti va de primero: no hay que deslizar para verlo.
       expect(
-        find.semantics.byLabel('Idea 1 de 3. Toda tu plata, junta'),
+        find.semantics.byLabel('Idea 1 de 3. Lo que sí puedes gastar'),
         findsOneWidget,
       );
       await tester.fling(
@@ -225,14 +271,42 @@ void main() {
         (Size(844, 390), 1.0),
         (Size(390, 844), 2.0),
         (Size(834, 1194), 1.0),
+        // Pantalla dividida, y un teléfono bajito acostado con letra grande.
+        (Size(360, 400), 1.0),
+        (Size(390, 420), 1.0),
+        (Size(412, 450), 1.3),
+        (Size(568, 320), 1.3),
       ]) {
         await pumpApp(tester, signedIn: false, size: size, textScale: scale);
         for (final label in ['Crear cuenta', 'Ya tengo cuenta']) {
-          expect(find.text(label).hitTestable(), findsOneWidget);
+          expect(
+            find.text(label).hitTestable(),
+            findsOneWidget,
+            reason: '$size',
+          );
         }
+        // También se puede avanzar sin deslizar.
+        expect(find.byTooltip('Siguiente idea').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
+        // El titular se ve entero.
+        final title = tester.getRect(find.textContaining('Lo que sí'));
+        expect(
+          tester.getRect(find.byType(StoryLandscape)).top,
+          greaterThanOrEqualTo(title.bottom),
+          reason: '$size',
+        );
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('dice cómo se llama la pantalla', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, signedIn: false);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Bienvenida a Inti')),
+        isSemantics(namesRoute: true),
+      );
+      handle.dispose();
     });
 
     testWidgets('el paisaje sigue al dedo; con movimiento reducido no', (
@@ -314,6 +388,8 @@ void main() {
 
       expect(find.text('Paso 4 de 4'), findsOneWidget);
       expect(find.text('Crea tu PIN'), findsOneWidget);
+      // La cuenta ya existe: el teléfono ofrece guardar la contraseña.
+      expect(saveRequests(tester), [true]);
       await typePin(tester, '482915');
       expect(find.text('Repite tu PIN'), findsOneWidget);
       await typePin(tester, '482915');
@@ -322,6 +398,83 @@ void main() {
       expect(find.text('Disponible para gastar'), findsOneWidget);
       expect(container.read(biometricsEnabledProvider), isTrue);
       expect(container.read(currentUserProvider).fullName, 'Ana Gómez');
+    });
+
+    testWidgets('si se abandona, no se ofrece guardar la contraseña', (
+      tester,
+    ) async {
+      await openAccess(tester, Routes.signUp);
+      await fillSignUp(tester);
+      await tapText(tester, 'Continuar');
+      await goBack(tester);
+      await goBack(tester);
+      expect(saveRequests(tester), isNot(contains(true)));
+    });
+
+    testWidgets('el error del código queda a la vista con el teclado abierto', (
+      tester,
+    ) async {
+      for (final (size, keyboard, scale) in const [
+        (Size(320, 568), 253.0, 1.0),
+        (Size(375, 667), 260.0, 1.0),
+        (Size(390, 844), 336.0, 1.3),
+        (Size(360, 640), 270.0, 2.0),
+        // Aquí el mensaje mide tres renglones.
+        (Size(320, 640), 253.0, 2.0),
+      ]) {
+        await openAccess(
+          tester,
+          Routes.signUpCode,
+          extra: '3105550142',
+          size: size,
+          textScale: scale,
+          // El mensaje se despliega: hay que seguirlo hasta que termine.
+          animations: true,
+        );
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard * 2);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '111111');
+        await tester.pumpAndSettle();
+        final message = tester.getRect(
+          find.text('El código no coincide. Revísalo en el SMS.'),
+        );
+        final view = tester.getRect(find.byType(CustomScrollView));
+        expect(message.bottom, lessThanOrEqualTo(view.bottom), reason: '$size');
+        expect(message.top, greaterThanOrEqualTo(view.top), reason: '$size');
+        // Y las casillas, donde se escribe otra vez.
+        final slots = tester.getRect(find.byType(TextField));
+        expect(slots.top, greaterThanOrEqualTo(view.top), reason: '$size');
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('el celular se ve entero aunque la letra sea enorme', (
+      tester,
+    ) async {
+      for (final (size, scale) in const [
+        (Size(320, 640), 2.0),
+        (Size(320, 640), 1.0),
+        (Size(390, 844), 2.0),
+      ]) {
+        await openAccess(
+          tester,
+          Routes.signUpPhone,
+          size: size,
+          textScale: scale,
+        );
+        await writeIn(tester, 'Celular', '3105550142');
+        final field = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        // Lo escrito no es más ancho que el campo: no hay nada escondido.
+        expect(
+          field.renderEditable.maxScrollExtent,
+          0,
+          reason: '$size a $scale',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('"siguiente" en el teclado pasa al campo que sigue', (
@@ -431,12 +584,10 @@ void main() {
     testWidgets('un PIN que no coincide se repite o se cambia', (tester) async {
       final handle = tester.ensureSemantics();
       await openAccess(tester, Routes.createPin);
+      expect(isLive(tester, 'Crea tu PIN'), isFalse);
       await typePin(tester, '482915');
-      // El lector oye que ahora hay que repetirlo.
-      expect(
-        tester.takeAnnouncements().map((a) => a.message),
-        contains('Ahora repite el PIN'),
-      );
+      // El lector oye que ahora hay que repetirlo, sin que nadie toque.
+      expect(isLive(tester, 'Repite tu PIN'), isTrue);
       await typePin(tester, '482914');
       expect(
         find.text('No coincide con el primero. Escríbelo otra vez.'),
@@ -449,13 +600,58 @@ void main() {
   });
 
   group('Entrar', () {
-    testWidgets('en un teléfono que ya tiene PIN entra directo', (
+    testWidgets('en su teléfono, que ya tiene su PIN, entra directo', (
       tester,
     ) async {
-      await openAccess(tester, Routes.signIn);
+      await openAccess(tester, Routes.signIn, prefs: usedBy('ana@correo.co'));
+      // Las mayúsculas y los espacios no la hacen otra persona.
+      await writeIn(tester, 'Correo', ' Ana@correo.co ');
+      await writeIn(tester, 'Contraseña', 'Clave2026!');
+      await tapText(tester, 'Entrar');
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+      expect(saveRequests(tester).first, isTrue);
+    });
+
+    testWidgets('un PIN de otra persona, o de antes de reinstalar, no sirve', (
+      tester,
+    ) async {
+      for (final prefs in [usedBy('otra@correo.co'), <String, Object>{}]) {
+        final container = await openAccess(tester, Routes.signIn, prefs: prefs);
+        await writeIn(tester, 'Correo', 'ana@correo.co');
+        await writeIn(tester, 'Contraseña', 'Clave2026!');
+        await tapText(tester, 'Entrar');
+        expect(find.text('Crea tu PIN'), findsOneWidget);
+        expect(container.read(sessionProvider).status, SessionStatus.signedOut);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('si el teléfono no puede leer el PIN lo dice y se crea otro', (
+      tester,
+    ) async {
+      final identity = LockedVault();
+      await openAccess(
+        tester,
+        Routes.signIn,
+        identity: identity,
+        prefs: usedBy('ana@correo.co'),
+      );
       await writeIn(tester, 'Correo', 'ana@correo.co');
       await writeIn(tester, 'Contraseña', 'Clave2026!');
       await tapText(tester, 'Entrar');
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('No pudimos leer el PIN'), findsOneWidget);
+      expect(find.text('Crea tu PIN'), findsOneWidget);
+      // Si tampoco lo puede guardar, dice qué hacer y deja intentar otra vez.
+      await typePin(tester, '482915');
+      await typePin(tester, '482915');
+      expect(
+        find.textContaining('reinícialo y entra con tu correo'),
+        findsOneWidget,
+      );
+      identity.stuck = false;
+      await typePin(tester, '482915');
+      await tapText(tester, 'Ahora no');
       expect(find.text('Disponible para gastar'), findsOneWidget);
     });
 
@@ -514,11 +710,38 @@ void main() {
       await tapText(tester, 'Enviar enlace');
       expect(auth.calls, ['sendPasswordReset ana@correo.co']);
       expect(
-        find.textContaining('Si ana@correo.co tiene una cuenta'),
+        find.textContaining('Si ana@\u200Bcorreo.co tiene una cuenta'),
         findsOneWidget,
       );
       await tapText(tester, 'Volver a entrar');
       expect(find.text('Hola de nuevo'), findsOneWidget);
+    });
+
+    testWidgets('al enviar el enlace el lector lo dice solo', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openAccess(tester, Routes.resetPassword);
+      await writeIn(tester, 'Correo', 'ana@correo.co');
+      await tapText(tester, 'Enviar enlace');
+      expect(isLive(tester, 'Revisa tu correo'), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('al volver de recuperar no queda el error ni la contraseña', (
+      tester,
+    ) async {
+      await openAccess(tester, Routes.signIn);
+      await writeIn(tester, 'Correo', 'ana@correo.co');
+      await writeIn(tester, 'Contraseña', 'error1234');
+      await tapText(tester, 'Entrar');
+      const rejected = 'El correo o la contraseña no coinciden.';
+      expect(find.text(rejected), findsOneWidget);
+      await tapText(tester, '¿Olvidaste tu contraseña?');
+      await writeIn(tester, 'Correo', 'ana.gomez@correo.co');
+      await tapText(tester, 'Enviar enlace');
+      await tapText(tester, 'Volver a entrar');
+      expect(find.text(rejected), findsNothing);
+      expect(textIn(tester, 0), 'ana.gomez@correo.co');
+      expect(textIn(tester, 1), isEmpty);
     });
 
     testWidgets('no se puede entrar a la app sin sesión', (tester) async {
@@ -563,8 +786,12 @@ void main() {
         findsOneWidget,
       );
       await typePin(tester, '000000');
+      // Se dice antes qué pasa si falla otra vez.
       expect(
-        find.text('El PIN no coincide. Te queda 1 intento.'),
+        find.text(
+          'El PIN no coincide. Te queda 1 intento: si falla, entras con tu '
+          'correo.',
+        ),
         findsOneWidget,
       );
       await typePin(tester, '000000');
@@ -613,6 +840,78 @@ void main() {
       );
       expect(find.byType(NumberPad), findsNothing);
       expect(find.text('Entrar con mi correo'), findsOneWidget);
+    });
+
+    testWidgets('si la huella no va a servir, dice por qué y no la ofrece', (
+      tester,
+    ) async {
+      final identity = NoFinger(BiometricResult.notEnrolled);
+      await locked(
+        tester,
+        identity: identity,
+        prefs: {'biometrics_enabled': true},
+      );
+      expect(find.textContaining('ya no tiene ninguna huella'), findsOneWidget);
+      expect(find.text('Usar huella o rostro'), findsNothing);
+    });
+
+    testWidgets(
+      'elegir "Usar PIN" en la pregunta del teléfono no es un error',
+      (tester) async {
+        await locked(
+          tester,
+          identity: NoFinger(BiometricResult.dismissed),
+          prefs: {'biometrics_enabled': true},
+        );
+        expect(find.textContaining('reconocerte'), findsNothing);
+        expect(find.text('Usar huella o rostro'), findsOneWidget);
+      },
+    );
+
+    testWidgets('al agotar los intentos el lector lo dice solo', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await locked(tester, prefs: {'pin_failed': 2});
+      expect(find.textContaining('Te queda 1 intento'), findsOneWidget);
+      await typePin(tester, '000000');
+      expect(isLive(tester, 'Entra con tu correo'), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('girar el teléfono a mitad del PIN no borra lo escrito', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await locked(tester);
+      Future<void> turn(Size size) async {
+        tester.view.physicalSize = size * 2;
+        await tester.pumpAndSettle();
+      }
+
+      for (final (route, pin) in [
+        (null, '123456'),
+        (Routes.changePin, '123456'),
+      ]) {
+        if (route != null) {
+          unawaited(container.read(routerProvider).push<void>(route));
+        }
+        await turn(const Size(390, 844));
+        for (final d in pin.substring(0, 3).split('')) {
+          await tester.tap(
+            find.descendant(of: find.byType(NumberPad), matching: find.text(d)),
+          );
+          await tester.pumpAndSettle();
+        }
+        await turn(const Size(844, 390));
+        expect(find.bySemanticsLabel('PIN: 3 de 6 dígitos'), findsOneWidget);
+        await turn(const Size(390, 844));
+        expect(find.bySemanticsLabel('PIN: 3 de 6 dígitos'), findsOneWidget);
+        await typePin(tester, pin.substring(3));
+      }
+      expect(status(container), SessionStatus.unlocked);
+      expect(find.text('Crea tu PIN nuevo'), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('pide la huella sola y, si falla, deja el PIN', (tester) async {

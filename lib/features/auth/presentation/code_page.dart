@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -102,6 +103,9 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
       _focus.requestFocus();
       return;
     }
+    // La cuenta ya existe: el teléfono ofrece guardar la contraseña que se
+    // escribió en el primer paso.
+    TextInput.finishAutofillContext();
     ref.read(pendingUserProvider.notifier).wait(user!, signingUp: true);
     unawaited(context.push(Routes.createPin));
   }

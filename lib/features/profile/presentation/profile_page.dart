@@ -8,9 +8,6 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/feel/haptics.dart';
-import 'package:inti/core/security/biometrics_pref.dart';
-import 'package:inti/core/security/confirm_identity.dart';
-import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -22,6 +19,7 @@ import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
 import 'package:inti/features/profile/presentation/widgets/appearance_picker.dart';
+import 'package:inti/features/profile/presentation/widgets/biometrics_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/business_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/settings_block.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
@@ -42,7 +40,7 @@ class ProfilePage extends ConsumerWidget {
         SettingsBlock(
           title: 'Seguridad',
           children: [
-            const _BiometricsTile(),
+            const BiometricsTile(),
             RowTile(
               leading: const LeadingIcon(AppIcons.pin),
               title: 'Cambiar PIN',
@@ -133,60 +131,74 @@ class _Identity extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
     final user = ref.watch(currentUserProvider);
+    final large = isLargeText(context);
+    final photo = LeadingText(user.initials, size: _photo);
+    final small = AppTypography.small.copyWith(color: c.inkMuted);
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TitleText(
+          user.fullName,
+          style: AppTypography.strong.copyWith(color: c.ink),
+        ),
+        // Un correo largo se ajusta: partido en cualquier parte no se lee.
+        TitleText(breakableEmail(user.email), style: small),
+        Text(user.phone.replaceAll(' ', '\u00A0'), style: small),
+      ],
+    );
     return BleedBox(
-      color: context.colors.page,
+      color: c.page,
       child: Material(
         type: MaterialType.transparency,
-        child: RowTile(
-          leading: LeadingText(user.initials, size: _photo),
-          title: user.fullName,
-          titleMaxLines: 3,
-          subtitle: '${breakableEmail(user.email)}\n${user.phone}',
-          semanticLabel:
+        child: Semantics(
+          container: true,
+          button: true,
+          label:
               '${user.fullName}. ${user.email}. ${user.phone}. '
               'Cambiar nombre o celular',
-          onTap: onTap,
+          child: RowInk(
+            onTap: onTap,
+            child: ExcludeSemantics(
+              child: Padding(
+                // Las medidas de las demás filas (ver `RowTile`).
+                padding: AppSpace.side.copyWith(
+                  top: AppSpace.sm - 2,
+                  bottom: AppSpace.sm - 2,
+                ),
+                child: Row(
+                  crossAxisAlignment: large
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
+                  children: [
+                    if (!large) ...[photo, const SizedBox(width: AppSpace.sm)],
+                    Expanded(
+                      // Con letra grande la foto sube: a un lado le quitaría al
+                      // correo el ancho que necesita.
+                      child: large
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: AppSpace.xs,
+                              children: [photo, words],
+                            )
+                          : words,
+                    ),
+                    const SizedBox(width: AppSpace.xs),
+                    Icon(
+                      AppIcons.next,
+                      size: AppSize.iconSm,
+                      color: c.inkMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
-}
-
-class _BiometricsTile extends ConsumerWidget {
-  const _BiometricsTile();
-
-  Future<void> _set(BuildContext context, WidgetRef ref, bool on) async {
-    final pref = ref.read(biometricsEnabledProvider.notifier);
-    if (!on) {
-      await pref.set(enabled: false);
-      return;
-    }
-    final sensor = biometricsName(context);
-    final identity = ref.read(identityVerifierProvider);
-    void explain(String message) =>
-        showToast(context, message, kind: ToastKind.info);
-    if (!await identity.hasBiometrics()) {
-      if (!context.mounted) return;
-      return explain(
-        'Este teléfono no tiene $sensor. Actívalo primero en sus ajustes.',
-      );
-    }
-    if (await identity.verifyBiometrics('Confirma para entrar con $sensor')) {
-      await pref.set(enabled: true);
-    } else if (context.mounted) {
-      explain('No pudimos reconocerte. Sigues entrando con tu PIN.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => SwitchTile(
-    leading: LeadingIcon(biometricsIcon(context)),
-    title: 'Entrar con ${biometricsName(context)}',
-    subtitle: 'También sirve para confirmar cuando mueves plata.',
-    value: ref.watch(biometricsEnabledProvider),
-    onChanged: (on) => unawaited(_set(context, ref, on)),
-  );
 }
 
 class _NoticesTile extends ConsumerWidget {
