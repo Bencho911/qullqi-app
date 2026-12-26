@@ -267,8 +267,8 @@ class _Empty extends ConsumerWidget {
           ? 'Nada se repite en ${scope.label}'
           : 'Aún no vemos cobros que se repitan',
       message:
-          'Cuando un mismo cobro llegue dos meses seguidos lo ves aquí, y si '
-          'sube de precio te lo decimos.',
+          'Cuando un mismo cobro llegue mes a mes lo ves aquí, y si sube de '
+          'precio te lo decimos.',
       actionLabel: elsewhere ? 'Ver ${other.label}' : 'Ver tus movimientos',
       onAction: elsewhere
           ? () => unawaited(ref.read(scopeProvider.notifier).select(other))

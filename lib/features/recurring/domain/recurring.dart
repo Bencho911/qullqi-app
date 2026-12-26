@@ -26,7 +26,6 @@ const double _maxChange = 0.35;
 
 final Set<String> _fixedByNature = {
   Categories.subscriptions.id,
-  Categories.home.id,
   Categories.software.id,
 };
 
