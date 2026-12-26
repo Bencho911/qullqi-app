@@ -12,6 +12,7 @@ import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'contrast.dart';
@@ -43,13 +44,36 @@ void _setView(WidgetTester tester, Size size) {
   addTearDown(tester.view.reset);
 }
 
-MediaQueryData _media(WidgetTester tester, double textScale) =>
-    MediaQueryData.fromView(tester.view).copyWith(
+/// Las preferencias del teléfono sobre lo que dice la pantalla de prueba. Como
+/// en un teléfono, cambiar `tester.view` (abrir el teclado) se nota enseguida.
+class _Phone extends StatelessWidget {
+  const _Phone({
+    required this.child,
+    required this.textScale,
+    this.boldText = false,
+    this.animations = false,
+  });
+
+  final double textScale;
+  final bool boldText;
+  final bool animations;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(
       textScaler: TextScaler.linear(textScale),
-      disableAnimations: true,
-    );
+      boldText: boldText,
+      disableAnimations: !animations,
+    ),
+    child: child,
+  );
+}
 
 /// Monta la app completa (router, pestañas) como en el teléfono.
+///
+/// Las animaciones van apagadas; con [animations] se prueban las que cambian
+/// lo que se puede tocar (salir de una pantalla mientras se cierra).
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
@@ -60,6 +84,8 @@ Future<ProviderContainer> pumpApp(
   bool settle = true,
   bool signedIn = true,
   bool lockOnStart = false,
+  bool boldText = false,
+  bool animations = false,
   DateTime Function()? clock,
   IdentityVerifier? identity,
 }) async {
@@ -90,8 +116,10 @@ Future<ProviderContainer> pumpApp(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MediaQuery(
-        data: _media(tester, textScale),
+      child: _Phone(
+        textScale: textScale,
+        boldText: boldText,
+        animations: animations,
         child: const IntiApp(),
       ),
     ),
@@ -114,8 +142,8 @@ Future<void> pumpScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      child: MediaQuery(
-        data: _media(tester, textScale),
+      child: _Phone(
+        textScale: textScale,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
@@ -147,6 +175,13 @@ Future<void> expectAccessible(WidgetTester tester) async {
 /// Busca un widget `Semantics` por su etiqueta exacta.
 Finder semanticsLabel(String label) => find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.label == label,
+);
+
+/// La cifra grande de una pantalla, por como se oye. Las filas de abajo pueden
+/// repetir el mismo monto.
+Finder headline(String spoken) => find.descendant(
+  of: find.byType(MoneyText),
+  matching: semanticsLabel(spoken),
 );
 
 /// Desplaza hasta que [f] quede en el centro de la pantalla (no escondido

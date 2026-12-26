@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/shell/bottom_bar.dart';
 
 /// Contraste WCAG 2.x entre dos colores opacos.
 double contrast(Color a, Color b) {
@@ -31,7 +32,7 @@ bool _dimmed(Element element) {
 
 /// ¿Está el elemento en una ruta tapada por otra (también en navegadores
 /// anidados, como las pestañas bajo una hoja del navegador raíz)?
-bool _covered(BuildContext context) {
+bool isCovered(BuildContext context) {
   BuildContext? c = context;
   while (c != null) {
     final route = ModalRoute.of(c);
@@ -40,6 +41,18 @@ bool _covered(BuildContext context) {
     c = route.navigator?.context;
   }
   return false;
+}
+
+/// Dónde está la barra de pestañas: en iPhone flota y tapa lo que pasa por
+/// debajo.
+Rect? _floatingBar() {
+  final bar = find.byType(AppBottomBar).evaluate().firstOrNull?.renderObject;
+  return bar is RenderBox && bar.hasSize
+      ? MatrixUtils.transformRect(
+          bar.getTransformTo(null),
+          Offset.zero & bar.size,
+        )
+      : null;
 }
 
 /// Los íconos son glifos de uso privado de una fuente, no texto.
@@ -100,18 +113,24 @@ Future<void> expectTextContrast(WidgetTester tester) async {
   }
 
   final failures = <String>[];
+  final bar = _floatingBar();
   for (final e in find.byType(RichText).evaluate()) {
     final rich = e.widget as RichText;
     final box = e.renderObject;
     if (box is! RenderBox || !box.hasSize || box.size.isEmpty) continue;
     if (_dimmed(e)) continue;
     // Lo que queda detrás de una hoja o diálogo está tapado e inactivo.
-    if (_covered(e)) continue;
+    if (isCovered(e)) continue;
     final rect = MatrixUtils.transformRect(
       box.getTransformTo(null),
       Offset.zero & box.size,
     );
     if (!(Offset.zero & view.size).overlaps(rect)) continue;
+    if (bar != null &&
+        bar.overlaps(rect) &&
+        e.findAncestorWidgetOfExactType<AppBottomBar>() == null) {
+      continue;
+    }
     final bg = background(rect);
     if (bg == null) continue;
     _spans(rich.text, null, (style) {
