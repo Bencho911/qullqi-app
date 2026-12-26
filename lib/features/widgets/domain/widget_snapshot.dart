@@ -114,7 +114,7 @@ class WidgetSnapshot {
   /// Negativo: es lo que falta para lo que vence.
   final int? available;
 
-  /// Para cuánto alcanza [available] cada día hasta [perDayUntil]. `null` si no
+  /// Cuánto por día hasta [perDayUntil], el mismo del Inicio. `null` si no
   /// queda nada que repartir.
   final int? perDay;
 
@@ -180,16 +180,14 @@ WidgetSnapshot buildWidgetSnapshot({
 
 DateTime _endOfMonth(DateTime now) => DateTime(now.year, now.month + 1, 0);
 
-/// Para cuánto alcanza lo disponible cada día hasta que acabe el mes.
-///
-/// Se reparte lo disponible, la cifra que va al lado, y no lo que queda después
-/// de pagar solo lo de este mes: eso es más, y gastarlo dejaría sin plata para
-/// lo que vence en los primeros días del siguiente.
+/// Cuánto por día hasta que acabe el mes: la misma cifra del Inicio, para que
+/// el widget y la app nunca digan dos distintas. `null` el último día o si no
+/// queda nada disponible.
 int? _perDay(HomeData data) {
-  final available = data.summary.available;
-  final days = data.forecast.daysLeft;
-  if (days < 2 || available < days) return null;
-  return available ~/ days;
+  final month = data.forecast;
+  final says =
+      month.daysLeft > 1 && month.perDay > 0 && data.summary.available > 0;
+  return says ? month.perDay : null;
 }
 
 /// La respuesta a "¿Cuánto puedo gastar?", dicha en voz alta. Se arma aquí, con
@@ -225,7 +223,11 @@ String _answer(HomeData data, {required bool showAmounts}) {
   );
   if (_perDay(data) case final perDay?) {
     final last = Dates.dayMonth(_endOfMonth(data.now));
-    said.write(' Alcanza para ${Cop.spoken(perDay)} por día hasta el $last.');
+    // Como en el Inicio: esa cuenta no descuenta lo que vence después.
+    said.write(
+      ' Son ${Cop.spoken(perDay)} por día hasta el $last, contando solo lo que '
+      'vence en ${Dates.month(data.now)}.',
+    );
   }
   if (data.forecast.runsShort) {
     said.write(

@@ -33,9 +33,9 @@ Qué dicen, y por qué:
   "Todo, al 24 de octubre". Siri también lo dice. En los de la pantalla de
   bloqueo, solo el rectangular: en el circular y en el de una línea no cabe.
 - **Si no alcanza, dice "Te faltan"** y cuánto, sin signo menos.
-- **"$401 mil por día hasta el 31"** reparte lo disponible, la cifra que va al
-  lado, entre los días que quedan del mes. Si no queda nada que repartir, no
-  sale.
+- **"$765 mil por día hasta el 31"** es la misma cifra del Inicio: reparte lo
+  que queda después de pagar lo de este mes, sin contar lo que vence en los
+  primeros días del siguiente. Si no queda nada disponible, no sale.
 - **Lo que no se puede asegurar no se da por vencido**: pasada su fecha, el IVA
   dice "Era hacia el 12 de noviembre", y una tarjeta con el mínimo cubierto,
   "Era hasta el 12 de noviembre".
