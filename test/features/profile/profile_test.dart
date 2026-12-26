@@ -126,6 +126,26 @@ void main() {
       expect(container.read(currentUserProvider).phone, '+57 300 111 2233');
     });
 
+    testWidgets('el lector lee tus datos sin repetir puntos', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await openProfile(tester);
+      final user = container.read(currentUserProvider);
+      unawaited(
+        container
+            .read(sessionProvider.notifier)
+            .update(user.copyWith(fullName: 'Camilo Restrepo G.')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(
+          'Camilo Restrepo G. ${user.email}. ${user.phone}. '
+          'Cambiar nombre o celular',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     testWidgets('un dato mal escrito se explica bajo su campo', (tester) async {
       await openProfile(tester, route: Routes.editProfile);
       await writeIn(tester, 'Nombre y apellido', 'Camila');
