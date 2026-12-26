@@ -277,38 +277,45 @@ class _Preview extends StatelessWidget {
     return Section(
       title: 'Así quedan los primeros',
       children: [
-        Semantics(
-          liveRegion: true,
-          child: lines.isEmpty
-              ? Padding(
-                  padding: AppSpace.side,
-                  child: FieldMessage(
-                    help: complete
-                        ? 'Con esas columnas no sale ningún movimiento.'
-                        : 'Elige la fecha y el valor para verlos.',
-                    error: complete && tried
-                        ? 'Con esas columnas no sale ningún movimiento.'
-                        : null,
-                  ),
-                )
-              : RowGroup(
-                  withLeading: false,
-                  children: [
-                    for (final l in lines)
-                      RowTile(
-                        title: l.description,
-                        subtitle: Dates.day(l.date, preview.table!.now),
-                        value: Text(
-                          lineAmount(l, currency),
-                          semanticsLabel: foreignSpoken(l.exact, currency),
-                          style: AppTypography.amount.copyWith(
-                            color: context.colors.ink,
-                          ),
+        if (lines.isEmpty)
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: AppSpace.side,
+              child: FieldMessage(
+                help: complete
+                    ? 'Con esas columnas no sale ningún movimiento.'
+                    : 'Elige la fecha y el valor para verlos.',
+                error: complete && tried
+                    ? 'Con esas columnas no sale ningún movimiento.'
+                    : null,
+              ),
+            ),
+          )
+        else
+          RowGroup(
+            withLeading: false,
+            children: [
+              // Al cambiar una columna, el lector dice cómo quedó el primero.
+              for (final (i, l) in lines.indexed)
+                MergeSemantics(
+                  child: Semantics(
+                    liveRegion: i == 0,
+                    child: RowTile(
+                      title: l.description,
+                      subtitle: Dates.day(l.date, preview.table!.now),
+                      value: Text(
+                        lineAmount(l, currency),
+                        semanticsLabel: foreignSpoken(l.exact, currency),
+                        style: AppTypography.amount.copyWith(
+                          color: context.colors.ink,
                         ),
                       ),
-                  ],
+                    ),
+                  ),
                 ),
-        ),
+            ],
+          ),
       ],
     );
   }

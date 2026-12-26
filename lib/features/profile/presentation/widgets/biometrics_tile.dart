@@ -173,17 +173,15 @@ class _BiometricsTileState extends ConsumerState<BiometricsTile> {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpace.md),
             // Aparece al tocar el interruptor: el lector lo dice solo.
-            child: Semantics(
-              liveRegion: true,
-              child: InlineNotice(
-                tone: MessageTone.warning,
-                title: _explain(problem, sensor).$1,
-                message: _explain(problem, sensor).$2,
-                actionLabel: problem == BiometricResult.denied && !_byHand
-                    ? 'Abrir ajustes'
-                    : null,
-                onAction: () => unawaited(_openSettings()),
-              ),
+            child: InlineNotice(
+              live: true,
+              tone: MessageTone.warning,
+              title: _explain(problem, sensor).$1,
+              message: _explain(problem, sensor).$2,
+              actionLabel: problem == BiometricResult.denied && !_byHand
+                  ? 'Abrir ajustes'
+                  : null,
+              onAction: () => unawaited(_openSettings()),
             ),
           ),
       ],

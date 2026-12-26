@@ -134,12 +134,14 @@ class ImportDone extends StatelessWidget {
           ),
         const SizedBox(height: AppSpace.sm),
         Center(
-          child: Semantics(
-            liveRegion: undoing,
-            child: AppButton.text(
-              label: undoing ? 'Quitándolos…' : 'Deshacer la importación',
-              icon: AppIcons.undo,
-              onPressed: undoing ? null : onUndo,
+          child: MergeSemantics(
+            child: Semantics(
+              liveRegion: undoing,
+              child: AppButton.text(
+                label: undoing ? 'Quitándolos…' : 'Deshacer la importación',
+                icon: AppIcons.undo,
+                onPressed: undoing ? null : onUndo,
+              ),
             ),
           ),
         ),

@@ -200,12 +200,16 @@ void main() {
       expect(isOn(tester), isFalse);
     });
 
-    testWidgets('la franja se dice sola, con su botón', (tester) async {
+    testWidgets('la franja se dice sola, y su botón va aparte', (tester) async {
       final handle = tester.ensureSemantics();
       await openSettings(tester, FakePhone(allows: false));
       final said = spokenAlone(tester).single;
       expect(said, startsWith(blocked));
-      expect(said, endsWith('Abrir ajustes'));
+      expect(said, contains('en los ajustes del teléfono'));
+      expect(
+        tester.getSemantics(find.text('Abrir ajustes')),
+        isSemantics(label: 'Abrir ajustes', isButton: true, hasTapAction: true),
+      );
       handle.dispose();
     });
   });

@@ -169,15 +169,17 @@ class _Actions extends StatelessWidget {
         const SizedBox(height: AppSpace.xxs),
       ],
       // Se anuncia cada vez que cambia: es la respuesta a lo que se eligió.
-      Semantics(
-        liveRegion: true,
-        child: AppButton(
-          label: count > 0
-              ? 'Ver ${movementsLabel(count)}'
-              : canClear
-              ? 'Nada con estos filtros'
-              : 'Aplicar',
-          onPressed: count == 0 && canClear ? null : onApply,
+      MergeSemantics(
+        child: Semantics(
+          liveRegion: true,
+          child: AppButton(
+            label: count > 0
+                ? 'Ver ${movementsLabel(count)}'
+                : canClear
+                ? 'Nada con estos filtros'
+                : 'Aplicar',
+            onPressed: count == 0 && canClear ? null : onApply,
+          ),
         ),
       ),
     ],

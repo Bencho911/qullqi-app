@@ -92,15 +92,13 @@ class ChooseStep extends ConsumerWidget {
         else if (p != null)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpace.md),
-            child: Semantics(
-              liveRegion: true,
-              child: InlineNotice(
-                tone: MessageTone.danger,
-                title: p.title,
-                message: p.message,
-                actionLabel: onRetry == null ? null : 'Reintentar',
-                onAction: onRetry,
-              ),
+            child: InlineNotice(
+              live: true,
+              tone: MessageTone.danger,
+              title: p.title,
+              message: p.message,
+              actionLabel: onRetry == null ? null : 'Reintentar',
+              onAction: onRetry,
             ),
           ),
         AsyncView(

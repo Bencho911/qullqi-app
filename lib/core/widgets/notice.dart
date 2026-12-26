@@ -24,6 +24,7 @@ class InlineNotice extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.margin = AppSpace.side,
+    this.live = false,
   });
 
   final String title;
@@ -43,6 +44,10 @@ class InlineNotice extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
   final EdgeInsets margin;
+
+  /// Aparece por algo que hizo la persona: el lector de pantalla lo dice solo.
+  /// Envolverlo en una región viva no sirve, porque su texto va en otro nodo.
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +93,7 @@ class InlineNotice extends StatelessWidget {
       padding: margin,
       child: Semantics(
         container: true,
+        liveRegion: live,
         child: ColoredBox(
           color: bg,
           child: Padding(

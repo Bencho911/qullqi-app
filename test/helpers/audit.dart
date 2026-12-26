@@ -45,7 +45,30 @@ Future<List<String>> auditScreen(WidgetTester tester) async {
 List<String> _window(WidgetTester tester) => [
   ..._controls(tester),
   ..._texts(tester),
+  ..._announcements(tester),
 ];
+
+/// Lo que el lector dice solo lleva su texto en el mismo nodo: el teléfono
+/// anuncia el nombre del nodo marcado, no lo que tiene adentro.
+Iterable<String> _announcements(WidgetTester tester) sync* {
+  for (final n in _nodes(tester)) {
+    final d = n.getSemanticsData();
+    if (!d.flagsCollection.isLiveRegion) continue;
+    if (d.label.isNotEmpty || d.value.isNotEmpty) continue;
+    String? inside;
+    void look(SemanticsNode m) {
+      final label = m.getSemanticsData().label;
+      if (label.isNotEmpty) inside ??= label;
+      m.visitChildren((c) {
+        look(c);
+        return true;
+      });
+    }
+
+    look(n);
+    if (inside != null) yield 'El lector no anunciaría «$inside»';
+  }
+}
 
 /// El desplazamiento vertical más grande de lo que está al frente (la página,
 /// o la hoja que tiene encima).

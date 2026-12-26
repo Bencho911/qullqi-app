@@ -200,17 +200,15 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
         if (_loose case final digit?)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.sm),
-            child: Semantics(
-              liveRegion: true,
-              child: InlineNotice(
-                tone: MessageTone.warning,
-                title: 'El $digit parece el dígito de verificación',
-                message:
-                    'En tu RUT va después del guion y no cuenta para las '
-                    'fechas.',
-                actionLabel: 'Quitar el $digit',
-                onAction: _dropLast,
-              ),
+            child: InlineNotice(
+              live: true,
+              tone: MessageTone.warning,
+              title: 'El $digit parece el dígito de verificación',
+              message:
+                  'En tu RUT va después del guion y no cuenta para las '
+                  'fechas.',
+              actionLabel: 'Quitar el $digit',
+              onAction: _dropLast,
             ),
           ),
         const SizedBox(height: AppSpace.lg),

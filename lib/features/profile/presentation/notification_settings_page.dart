@@ -218,25 +218,20 @@ class _Blocked extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: AppSpace.md),
-    // En un solo nodo: la región viva dice qué pasa y cómo se arregla.
-    child: MergeSemantics(
-      child: Semantics(
-        liveRegion: true,
-        child: InlineNotice(
-          tone: MessageTone.warning,
-          title: trip == _Trip.back
-              ? 'Tu teléfono sigue sin dejar que Inti te avise'
-              : 'Tu teléfono no deja que Inti te avise',
-          message: trip == _Trip.closed
-              ? 'No pudimos abrir los ajustes desde aquí. Ábrelos tú, entra a '
-                    'Notificaciones, elige Inti y permítelas. Al volver, aquí '
-                    'quedan encendidos.'
-              : 'Permite las notificaciones de Inti en los ajustes del '
-                    'teléfono. Al volver, aquí quedan encendidos.',
-          actionLabel: 'Abrir ajustes',
-          onAction: () => unawaited(onOpen()),
-        ),
-      ),
+    child: InlineNotice(
+      live: true,
+      tone: MessageTone.warning,
+      title: trip == _Trip.back
+          ? 'Tu teléfono sigue sin dejar que Inti te avise'
+          : 'Tu teléfono no deja que Inti te avise',
+      message: trip == _Trip.closed
+          ? 'No pudimos abrir los ajustes desde aquí. Ábrelos tú, entra a '
+                'Notificaciones, elige Inti y permítelas. Al volver, aquí '
+                'quedan encendidos.'
+          : 'Permite las notificaciones de Inti en los ajustes del '
+                'teléfono. Al volver, aquí quedan encendidos.',
+      actionLabel: 'Abrir ajustes',
+      onAction: () => unawaited(onOpen()),
     ),
   );
 }
