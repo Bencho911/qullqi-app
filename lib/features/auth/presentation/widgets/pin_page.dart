@@ -260,9 +260,7 @@ class _Heading extends StatelessWidget {
             liveRegion: moved ? true : null,
             child: Text(
               title,
-              style: fit >= 1
-                  ? style
-                  : style.copyWith(fontSize: style.fontSize! * fit * 0.98),
+              style: fit >= 1 ? style : style.apply(fontSizeFactor: fit * 0.98),
             ),
           ),
           const SizedBox(height: AppSpace.xxs),

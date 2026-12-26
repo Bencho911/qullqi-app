@@ -265,9 +265,7 @@ class _Sky extends StatelessWidget {
       painter.dispose();
     }
     final fit = room / widest;
-    return fit >= 1
-        ? style
-        : style.copyWith(fontSize: style.fontSize! * fit * 0.98);
+    return fit >= 1 ? style : style.apply(fontSizeFactor: fit * 0.98);
   }
 
   @override
