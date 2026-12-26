@@ -30,7 +30,8 @@ Qué dicen, y por qué:
   los próximos 7 días, uno por medianoche: "Vence en 3 días" pasa a "Vence en 2
   días" aunque nadie abra Inti.
 - **Una cifra de otro día lleva su fecha.** Si nadie ha abierto Inti hoy, dice
-  "Todo, al 24 de octubre". Siri también lo dice.
+  "Todo, al 24 de octubre". Siri también lo dice. En los de la pantalla de
+  bloqueo, solo el rectangular: en el circular y en el de una línea no cabe.
 - **Si no alcanza, dice "Te faltan"** y cuánto, sin signo menos.
 - **"$401 mil por día hasta el 31"** reparte lo disponible, la cifra que va al
   lado, entre los días que quedan del mes. Si no queda nada que repartir, no
