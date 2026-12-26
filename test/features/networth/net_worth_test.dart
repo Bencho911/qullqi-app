@@ -70,6 +70,16 @@ class _BrokenInvestments implements InvestmentsRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _NoInvestments implements InvestmentsRepository {
+  const _NoInvestments();
+
+  @override
+  Stream<List<Investment>> watch() => Stream.value(const []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Account _card(
   String id, {
   int debt = 1000000,
@@ -224,6 +234,17 @@ void main() {
       );
       expect(changeRatio(zero.personal), 0);
       expect(changeOf(const []), 0);
+      // Ni uno negativo: deber "un 35 % más" no dice cuánto cambió.
+      final owing = buildDemoHistory(
+        personalNow: -1000000,
+        businessNow: 0,
+        now: now,
+      );
+      expect(changeOf(owing.personal), isNegative);
+      expect(changeRatio(owing.personal), 0);
+      final crossed = [NetWorthPoint(now, 1000), NetWorthPoint(now, -500)];
+      expect(changeRatio(crossed), 0);
+      expect(changeRatio(crossed.reversed.toList()), 0);
     });
   });
 
@@ -470,6 +491,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSemantics(chart).value, startsWith('18 de octubre: '));
       handle.dispose();
+    });
+
+    testWidgets('si debes más de lo que tienes, no hay porcentaje', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.netWorth,
+        overrides: [
+          _cards([_card('uno')]),
+          investmentsRepositoryProvider.overrideWith(
+            (_) => const _NoInvestments(),
+          ),
+        ],
+      );
+      expect(find.text(r'−$1.000.000'), findsOneWidget);
+      // "Cerca del 7 %" de una deuda no se entiende.
+      expect(
+        find.textContaining(
+          RegExp(r'^Unos \$[\d.]+ menos que hace 3 meses\.$'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('al cambiar el período, el lector dice cuánto cambió', (
