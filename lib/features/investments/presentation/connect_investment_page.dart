@@ -63,8 +63,8 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   RequestKey _key = RequestKey();
 
   /// Las que ya estaban al pedir la conexión: las nuevas del mismo banco son
-  /// las que se estaban esperando.
-  Set<String> _before = const {};
+  /// las que se estaban esperando. `null` si no se sabía cuáles había.
+  Set<String>? _before;
 
   /// Por qué falló, si se sabe.
   String? _reason;
@@ -109,11 +109,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
     }
     if (!ref.read(onlineProvider)) return _fail('No tienes internet.');
     final source = _source!;
-    _before = {
-      for (final i
-          in ref.read(investmentsProvider).value ?? const <Investment>[])
-        i.id,
-    };
+    _before = ref.read(investmentsProvider).value?.map((i) => i.id).toSet();
     setState(() {
       _step = _Step.connecting;
       _reason = null;
@@ -163,12 +159,13 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
 
   /// No se sabía si quedó y aparecieron: sí quedó.
   void _onInvestments(List<Investment> all) {
-    if (_step != _Step.unknown) return;
+    final before = _before;
+    if (_step != _Step.unknown || before == null) return;
     final found = [
       for (final i in all)
-        if (!i.isManual &&
-            i.institution == _source?.name &&
-            !_before.contains(i.id))
+        if (!before.contains(i.id) &&
+            !i.isManual &&
+            i.institution == _source?.name)
           i,
     ];
     if (found.isNotEmpty) _succeed(found);

@@ -79,8 +79,9 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   RequestKey _key = RequestKey();
 
   /// Las que ya estaban al pedir la conexión: una nueva del mismo banco es la
-  /// que se estaba esperando.
-  Set<String> _before = const {};
+  /// que se estaba esperando. `null` si no se sabía cuáles había: ahí ninguna
+  /// se puede dar por nueva.
+  Set<String>? _before;
 
   /// Por qué falló, si se sabe.
   String? _reason;
@@ -143,10 +144,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
       return revealErrors(context);
     }
     if (!ref.read(onlineProvider)) return _fail('No tienes internet.');
-    _before = {
-      for (final a in ref.read(accountsProvider).value ?? const <Account>[])
-        a.id,
-    };
+    _before = ref.read(accountsProvider).value?.map((a) => a.id).toSet();
     setState(() {
       _step = _Step.connecting;
       _reason = null;
@@ -205,12 +203,14 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   void _onAccounts(List<Account> all) {
     if (_step != _Step.unknown) return;
     final id = _reconnectId;
+    final before = _before;
     final found = all.where(
       (a) => id != null
           ? a.id == id && a.status == ConnectionStatus.connected
-          : !a.isManual &&
-                a.institution == _bank?.name &&
-                !_before.contains(a.id),
+          : before != null &&
+                !before.contains(a.id) &&
+                !a.isManual &&
+                a.institution == _bank?.name,
     );
     if (found.isNotEmpty) _succeed(found.first.id);
   }
@@ -224,6 +224,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
 
   @override
   Widget build(BuildContext context) {
+    final waiting = _request != null;
     ref.listen(accountsProvider, (_, next) {
       if (next.value case final all?) _onAccounts(all);
     });
@@ -234,7 +235,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         // "Atrás" vuelve a la lista de bancos.
         _Step.consent => !_fromList,
         // La cuenta ya existe: cerrar también la entrega.
-        _Step.done => _request == null,
+        _Step.done => !waiting,
         _ => true,
       },
       onPopInvokedWithResult: (didPop, _) {
