@@ -73,7 +73,8 @@ class _Phone extends StatelessWidget {
 /// Monta la app completa (router, pestañas) como en el teléfono.
 ///
 /// Las animaciones van apagadas; con [animations] se prueban las que cambian
-/// lo que se puede tocar (salir de una pantalla mientras se cierra).
+/// lo que se puede tocar (salir de una pantalla mientras se cierra). [latency]
+/// es lo que se demora cada respuesta.
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   ThemeMode mode = ThemeMode.light,
@@ -86,6 +87,7 @@ Future<ProviderContainer> pumpApp(
   bool lockOnStart = false,
   bool boldText = false,
   bool animations = false,
+  Duration latency = Duration.zero,
   DateTime Function()? clock,
   IdentityVerifier? identity,
 }) async {
@@ -108,7 +110,7 @@ Future<ProviderContainer> pumpApp(
         identity ?? MockIdentityVerifier(latency: Duration.zero),
       ),
       clockProvider.overrideWithValue(clock ?? () => testNow),
-      mockLatencyProvider.overrideWithValue(Duration.zero),
+      mockLatencyProvider.overrideWithValue(latency),
       ...overrides,
     ],
   );
