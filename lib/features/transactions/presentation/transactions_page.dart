@@ -183,7 +183,7 @@ class _Tools extends ConsumerWidget {
               RowTile(
                 leading: const LeadingIcon(AppIcons.import),
                 title: 'Importar extracto',
-                subtitle: 'El PDF, Excel o CSV que descargas de tu banco',
+                subtitle: 'El PDF, Excel o CSV de tu banco',
                 onTap: () => open(Routes.importStatement),
               ),
             ],

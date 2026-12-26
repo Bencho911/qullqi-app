@@ -259,13 +259,19 @@ class TodayLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // El dibujo, frente a la primera línea aunque la letra grande la parta en
+    // varias.
+    final line = MediaQuery.textScalerOf(context).scale(
+      AppTypography.small.fontSize! * (AppTypography.small.height ?? 1.2),
+    );
     return Padding(
       padding: padding,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 14,
-            height: 14,
+            height: math.max(14, line),
             child: Stack(
               alignment: Alignment.center,
               children: [

@@ -74,7 +74,9 @@ void _spans(InlineSpan span, TextStyle? inherited, void Function(TextStyle) f) {
 ///
 /// - Color del texto: el que declara su estilo (no el borde suavizado).
 /// - Fondo: el color más frecuente en los píxeles del rectángulo del texto,
-///   medido sobre la pantalla dibujada (sirve con cualquier widget).
+///   medido sobre la pantalla dibujada (sirve con cualquier widget). El de la
+///   propia letra no cuenta: sobre un vidrio borroso cada píxel del fondo es
+///   distinto y ganaría ella.
 ///
 /// Texto grande (≥ 24 px, o ≥ 18,66 px en negrita) exige 3:1; el resto 4,5:1.
 /// Se omiten textos atenuados o transparentes (WCAG exime los deshabilitados).
@@ -88,7 +90,7 @@ Future<void> expectTextContrast(WidgetTester tester) async {
   // La imagen puede venir en píxeles físicos: se escala cada rectángulo.
   final scale = w / view.size.width;
 
-  Color? background(Rect logical) {
+  Color? background(Rect logical, Color text) {
     final r = Rect.fromLTRB(
       logical.left * scale,
       logical.top * scale,
@@ -107,6 +109,11 @@ Future<void> expectTextContrast(WidgetTester tester) async {
       }
     }
     if (counts.isEmpty) return null;
+    // La letra no llena la mitad de su rectángulo: si lo hace, es que tiene el
+    // color del fondo y no se ve.
+    final letter = text.toARGB32() << 8 & 0xffffffff | 0xff;
+    final all = counts.values.fold(0, (sum, n) => sum + n);
+    if ((counts[letter] ?? 0) * 2 < all) counts.remove(letter);
     final top1 = counts.entries.reduce((a, b) => a.value >= b.value ? a : b);
     final v = top1.key;
     return Color.fromARGB(255, v >> 24 & 0xff, v >> 16 & 0xff, v >> 8 & 0xff);
@@ -131,11 +138,11 @@ Future<void> expectTextContrast(WidgetTester tester) async {
         e.findAncestorWidgetOfExactType<AppBottomBar>() == null) {
       continue;
     }
-    final bg = background(rect);
-    if (bg == null) continue;
     _spans(rich.text, null, (style) {
       final color = style.color;
       if (color == null || color.a < 1) return;
+      final bg = background(rect, color);
+      if (bg == null) return;
       final size = style.fontSize ?? 14;
       final bold = (style.fontWeight?.value ?? 400) >= 700;
       final large = size >= 24 || (bold && size >= 18.66);
