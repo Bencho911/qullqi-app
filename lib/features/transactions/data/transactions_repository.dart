@@ -16,10 +16,15 @@ abstract interface class TransactionsRepository {
   /// Guarda cambios de clasificación (categoría, ámbito, nota, tipo).
   Future<void> update(Transaction transaction);
 
+  /// Guarda muchos cambios en un solo envío (una regla, una cuenta que pasa al
+  /// negocio). Quedan todos o ninguno.
+  Future<void> updateAll(List<Transaction> changed);
+
   /// Borra un movimiento registrado a mano.
   Future<void> delete(String id);
 
-  /// Agrega un movimiento nuevo (manual o de un traslado).
+  /// Agrega un movimiento nuevo (manual o de un traslado). Con un id que ya
+  /// está, lo reemplaza: repetir el envío no lo duplica.
   Future<void> add(Transaction transaction);
 
   /// Agrega muchos de una vez (un extracto). Entran todos o ninguno, así
@@ -70,6 +75,16 @@ class MockTransactionsRepository implements TransactionsRepository {
   }
 
   @override
+  Future<void> updateAll(List<Transaction> changed) async {
+    if (changed.isEmpty) return;
+    await Future<void>.delayed(latency ~/ 2);
+    final byId = {for (final t in changed) t.id: t};
+    // Un solo cambio: la app se recalcula una vez, no una por movimiento.
+    _items = [for (final t in _items) byId[t.id] ?? t];
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  @override
   Future<void> delete(String id) async {
     final target = _items.where((t) => t.id == id).firstOrNull;
     if (target == null) return;
@@ -84,7 +99,11 @@ class MockTransactionsRepository implements TransactionsRepository {
   @override
   Future<void> add(Transaction transaction) async {
     await Future<void>.delayed(latency ~/ 2);
-    _items = [transaction, ..._items]..sort((a, b) => b.date.compareTo(a.date));
+    _items = [
+      transaction,
+      for (final t in _items)
+        if (t.id != transaction.id) t,
+    ]..sort((a, b) => b.date.compareTo(a.date));
     _changes.add(List.unmodifiable(_items));
   }
 

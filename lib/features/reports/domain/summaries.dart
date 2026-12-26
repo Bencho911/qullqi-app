@@ -65,12 +65,9 @@ class PeriodSummary {
     final mine = counted
         .where((t) => _within(t, start, end))
         .toList(growable: false);
-    final expenses = mine
-        .where((t) => t.kind == TransactionKind.expense)
-        .toList(growable: false);
+    final expenses = mine.where((t) => t.isExpense).toList(growable: false);
     final previous = counted.where(
-      (t) =>
-          t.kind == TransactionKind.expense && _within(t, prevStart, prevEnd),
+      (t) => t.isExpense && _within(t, prevStart, prevEnd),
     );
     Map<String, int> perCategory(Iterable<Transaction> list) {
       final out = <String, int>{};
@@ -104,9 +101,7 @@ class PeriodSummary {
       previousTitle: previousTitle,
       start: start,
       end: end,
-      income: mine
-          .where((t) => t.kind == TransactionKind.income)
-          .fold(0, (s, t) => s + t.amount),
+      income: mine.where((t) => t.isIncome).fold(0, (s, t) => s + t.amount),
       expense: expenses.fold(0, (s, t) => s + t.amount),
       previousExpense: previous.fold(0, (s, t) => s + t.amount),
       byCategory: [for (final e in ranked) (Categories.byId(e.key), e.value)],
@@ -177,7 +172,7 @@ List<Transaction> expensesIn(
     all
         .where(
           (t) =>
-              t.kind == TransactionKind.expense &&
+              t.isExpense &&
               t.categoryId == categoryId &&
               countsInSummary(t, scope) &&
               _within(t, from, to),
@@ -193,9 +188,7 @@ bool _within(Transaction t, DateTime from, DateTime to) {
 /// Si un movimiento entra en los resúmenes de la vista: los traslados y lo que
 /// falta por revisar no son gastos ni ingresos.
 bool countsInSummary(Transaction t, Scope scope) =>
-    t.kind != TransactionKind.transfer &&
-    !t.needsReview &&
-    t.ownership.visibleIn(scope);
+    (t.isExpense || t.isIncome) && t.ownership.visibleIn(scope);
 
 /// "Octubre" o, si es de otro año, "Octubre de 2025".
 String monthTitle(DateTime month, DateTime now) {

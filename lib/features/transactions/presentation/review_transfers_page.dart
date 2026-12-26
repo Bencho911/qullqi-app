@@ -12,6 +12,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
@@ -32,8 +33,11 @@ class ReviewTransfersPage extends ConsumerStatefulWidget {
 
 class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
     with BusyAction {
-  /// Lo ya respondido, como estaba antes: para contarlo y para deshacer.
-  final List<({Transaction before, bool isTransfer})> _done = [];
+  /// Lo ya respondido, como estaba y como quedó: para contarlo y deshacerlo.
+  final List<({Transaction before, Transaction after})> _done = [];
+
+  /// La otra cuenta, si la persona la eligió, y de qué movimiento.
+  ({String id, Account account})? _other;
 
   /// Qué botón se tocó, para mostrar el avance ahí.
   bool _choice = true;
@@ -42,20 +46,39 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
   /// puede responder por él.
   bool _settling = false;
 
+  Account? _pickedFor(Transaction t) =>
+      _other?.id == t.id ? _other!.account : null;
+
+  Future<void> _pickOther(Transaction t) async {
+    final accounts = ref.read(visibleAccountsProvider).value ?? const [];
+    final picked = await pickTransferAccount(
+      context,
+      transaction: t,
+      accounts: accounts,
+      current: _pickedFor(t) ?? TransferGuess.of(t, accounts).otherThan(t),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _other = (id: t.id, account: picked));
+  }
+
   Future<void> _answer(Transaction t, {required bool isTransfer}) async {
     _choice = isTransfer;
     final pause = AppMotion.of(context, AppMotion.standard);
     final last = (ref.read(transfersToReviewProvider).value?.length ?? 0) <= 1;
+    final accounts = ref.read(accountsProvider).value ?? const <Account>[];
+    final after = resolveTransfer(
+      t,
+      isTransfer: isTransfer,
+      other: _pickedFor(t) ?? TransferGuess.of(t, accounts).otherThan(t),
+    );
     final ok = await runBusy(
-      () => ref
-          .read(transactionsRepositoryProvider)
-          .update(resolveTransfer(t, isTransfer: isTransfer)),
+      () => ref.read(ledgerProvider).change(t, after),
       failed: 'No pudimos guardar la respuesta. Intenta de nuevo.',
     );
     if (!ok || !mounted) return;
     last ? Haptics.success() : Haptics.commit();
     setState(() {
-      _done.add((before: t, isTransfer: isTransfer));
+      _done.add((before: t, after: after));
       _settling = true;
     });
     await Future<void>.delayed(pause);
@@ -64,8 +87,9 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
 
   Future<void> _undo() async {
     if (_done.isEmpty) return;
+    final last = _done.last;
     final ok = await runBusy(
-      () => ref.read(transactionsRepositoryProvider).update(_done.last.before),
+      () => ref.read(ledgerProvider).change(last.after, last.before),
       failed: 'No pudimos deshacerlo. Intenta de nuevo.',
     );
     if (!ok || !mounted) return;
@@ -86,6 +110,8 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
         AsyncValue(:final value?) when value.isNotEmpty => _Question(
           transaction: value.first,
           accounts: accounts.requireValue,
+          other: _pickedFor(value.first),
+          onPick: busy ? null : () => unawaited(_pickOther(value.first)),
           position: _done.length + 1,
           total: _done.length + value.length,
           saving: busy ? _choice : null,
@@ -120,6 +146,8 @@ class _Question extends StatelessWidget {
   const _Question({
     required this.transaction,
     required this.accounts,
+    required this.other,
+    required this.onPick,
     required this.position,
     required this.total,
     required this.saving,
@@ -130,6 +158,8 @@ class _Question extends StatelessWidget {
 
   final Transaction transaction;
   final List<Account> accounts;
+  final Account? other;
+  final VoidCallback? onPick;
   final int position;
   final int total;
 
@@ -166,12 +196,19 @@ class _Question extends StatelessWidget {
         ),
       ),
       footer: TransferAnswer(
-        income: t.kind == TransactionKind.income,
+        income: t.comesIn,
         saving: saving,
         locked: locked,
         onAnswer: onAnswer,
       ),
-      children: [TransferQuestion(transaction: t, accounts: accounts)],
+      children: [
+        TransferQuestion(
+          transaction: t,
+          accounts: accounts,
+          other: other,
+          onPick: onPick,
+        ),
+      ],
     );
   }
 }
@@ -180,13 +217,13 @@ class _Question extends StatelessWidget {
 class _Closing extends StatelessWidget {
   const _Closing({required this.done, required this.onUndo});
 
-  final List<({Transaction before, bool isTransfer})> done;
+  final List<({Transaction before, Transaction after})> done;
   final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context) {
     final moved = done
-        .where((d) => d.isTransfer)
+        .where((d) => d.after.isTransfer)
         .fold(0, (sum, d) => sum + d.before.amount);
     return AppPage.sky(
       title: 'Traslados por revisar',

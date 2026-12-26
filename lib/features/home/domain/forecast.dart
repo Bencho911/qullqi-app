@@ -48,8 +48,7 @@ class MonthForecast {
     final spent = transactions
         .where(
           (t) =>
-              t.kind == TransactionKind.expense &&
-              !t.needsReview &&
+              t.isExpense &&
               daysBetween(t.date, now) >= 0 &&
               daysBetween(t.date, now) < forecastWindowDays &&
               !isFixed(t.title),

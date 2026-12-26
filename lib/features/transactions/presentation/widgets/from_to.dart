@@ -17,6 +17,7 @@ class RouteEnd {
     required this.account,
     this.unknown = 'No sabemos cuál',
     this.note,
+    this.onPick,
   });
 
   /// "Sale de", "Llega a".
@@ -28,6 +29,9 @@ class RouteEnd {
 
   /// Cómo queda esa cuenta ("Te quedan $2.900.000").
   final String? note;
+
+  /// Abre la lista para decir cuál es. `null` si ya se sabe de seguro.
+  final VoidCallback? onPick;
 }
 
 /// De dónde sale y a dónde llega la plata: dos cuentas unidas por una línea.
@@ -64,19 +68,13 @@ class _End extends StatelessWidget {
     final a = end.account;
     final name = a?.shortName ?? end.unknown;
     final note = end.note;
-    return Semantics(
-      container: true,
-      label: [
-        '${end.label} $name',
-        ?a?.secondaryLine,
-        if (note != null) Cop.spokenIn(note) ?? note,
-      ].map((t) => Cop.spokenIn(t) ?? t).join('. '),
-      excludeSemantics: true,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Column(
+    final onPick = end.onPick;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: Column(
               children: [
                 if (a == null)
                   const LeadingIcon(AppIcons.wallet)
@@ -96,35 +94,62 @@ class _End extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: linked ? AppSpace.lg : 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      end.label,
-                      style: AppTypography.small.copyWith(color: c.inkMuted),
-                    ),
-                    Text(
-                      name,
-                      style: AppTypography.heading.copyWith(color: c.ink),
-                    ),
-                    if (note != null)
-                      Text(
-                        note,
-                        style: AppTypography.body.copyWith(
-                          color: c.inkMuted,
-                          fontFeatures: AppTypography.tabular,
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: linked ? AppSpace.lg : 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    container: true,
+                    label: [
+                      '${end.label} ${a?.spokenName ?? name}',
+                      ?a?.spokenLine,
+                      ?note,
+                    ].map((t) => Cop.spokenIn(t) ?? t).join('. '),
+                    excludeSemantics: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          end.label,
+                          style: AppTypography.small.copyWith(
+                            color: c.inkMuted,
+                          ),
                         ),
+                        Text(
+                          name,
+                          style: AppTypography.heading.copyWith(color: c.ink),
+                        ),
+                        if (note != null)
+                          Text(
+                            note,
+                            style: AppTypography.body.copyWith(
+                              color: c.inkMuted,
+                              fontFeatures: AppTypography.tabular,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (onPick != null)
+                    Transform.translate(
+                      // El texto del botón se alinea con el nombre.
+                      offset: const Offset(-AppSpace.sm, 0),
+                      child: AppButton.text(
+                        label: a == null
+                            ? 'Elegir la cuenta'
+                            : 'No fue esa cuenta',
+                        onPressed: onPick,
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

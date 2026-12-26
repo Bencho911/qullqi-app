@@ -85,6 +85,12 @@ class MockMoneyMover implements MoneyMover {
       );
     }
 
+    final result = MoveResult(
+      status: _instant.contains(from.id) ? MoveStatus.done : MoveStatus.pending,
+      reference: reference,
+      when: when,
+    );
+
     // Se descuenta del origen y se suma al destino (o baja la deuda).
     await accounts.applyDelta(from.id, -amount);
     await accounts.applyDelta(to.id, amount);
@@ -102,13 +108,10 @@ class MockMoneyMover implements MoneyMover {
         ownership: from.ownership,
         date: when,
         note: 'Comprobante $reference',
+        source: TransactionSource.inti,
+        counterpartId: to.id,
+        pending: result.status == MoveStatus.pending,
       ),
-    );
-
-    final result = MoveResult(
-      status: _instant.contains(from.id) ? MoveStatus.done : MoveStatus.pending,
-      reference: reference,
-      when: when,
     );
     if (requestId != null) _executed[requestId] = result;
     if (amount % 100 == 14) throw TimeoutException('Sin respuesta del banco');

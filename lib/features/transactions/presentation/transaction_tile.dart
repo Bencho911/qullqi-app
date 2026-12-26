@@ -24,7 +24,7 @@ class TransactionTile extends StatelessWidget {
     this.showOwnership = false,
     this.showDay = true,
     this.showReview = true,
-    this.showAccount = true,
+    this.within,
     this.onTap,
   });
 
@@ -45,21 +45,25 @@ class TransactionTile extends StatelessWidget {
   /// En la pantalla de revisión todos están por revisar: sin etiqueta.
   final bool showReview;
 
-  /// `false` dentro de una cuenta: sería repetir su nombre en cada fila.
-  final bool showAccount;
+  /// La cuenta que se está mirando. Ahí su nombre sobra en cada fila, y un
+  /// traslado sí lleva signo: a esa cuenta le entró o le salió.
+  final String? within;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = transaction;
     final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
+    final here = within;
+    // El banco recibió la orden y dijo que llega hoy.
+    final onItsWay = t.pending && daysBetween(t.date, now) <= 0;
     final when = [
       if (showDay) Dates.relativeDay(t.date, now).toLowerCase(),
       // Lo de un extracto, o lo anotado días después, no trae hora.
       if (t.date != dateOnly(t.date)) Dates.time(t.date),
     ].join(' ');
     final where = [
-      if (showAccount) ?account?.shortName,
+      if (here == null) ?account?.shortName,
       if (when.isNotEmpty) when,
     ].join(', ');
     final subtitle = where.isEmpty
@@ -70,29 +74,41 @@ class TransactionTile extends StatelessWidget {
     final (signed, color) = switch (t.kind) {
       TransactionKind.income => (t.amount, c.income),
       TransactionKind.expense => (-t.amount, c.ink),
-      TransactionKind.transfer => (t.amount, c.transfer),
+      TransactionKind.transfer => (
+        here == null ? t.amount : t.effectOn(here),
+        c.transfer,
+      ),
     };
+    final signedAmount =
+        t.kind == TransactionKind.income || (t.isTransfer && here != null);
     return RowTile(
       onTap: onTap,
       showChevron: false,
       semanticLabel: [
         t.title,
-        t.kind.label,
-        if (t.kind != TransactionKind.transfer) t.category.name,
+        if (!t.isTransfer || here == null)
+          t.kind.label
+        else if (signed < 0)
+          'Traslado que salió'
+        else
+          'Traslado que llegó',
+        if (!t.isTransfer) t.category.name,
         Cop.spoken(t.amount),
         if (where.isNotEmpty) subtitle,
+        if (onItsWay) 'En camino',
         if (review) 'Por revisar',
         if (business) 'Negocio',
-      ].join('. '),
+      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
       leading: CategoryIcon(t.category),
       title: t.title,
       subtitle: subtitle,
       tags: [
+        if (onItsWay) const Tag('En camino', tone: TagTone.transfer),
         if (review) const Tag('Por revisar', tone: TagTone.transfer),
         if (business) const Tag('Negocio', tone: TagTone.business),
       ],
       value: Text(
-        Cop.format(signed, signed: t.kind == TransactionKind.income),
+        Cop.format(signed, signed: signedAmount),
         style: AppTypography.amount.copyWith(color: color),
       ),
     );

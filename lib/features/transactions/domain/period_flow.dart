@@ -62,7 +62,7 @@ class PeriodFlow {
     };
     final spent = <DateTime, int>{};
     for (final t in inside) {
-      if (t.kind != TransactionKind.expense) continue;
+      if (!t.isExpense) continue;
       final key = byMonth ? monthStart(t.date) : dateOnly(t.date);
       spent[key] = (spent[key] ?? 0) + t.amount;
     }
@@ -71,7 +71,7 @@ class PeriodFlow {
       range: filter.range,
       now: now,
       totals: FlowTotals.of(inside),
-      expenses: inside.where((t) => t.kind == TransactionKind.expense).length,
+      expenses: inside.where((t) => t.isExpense).length,
       bars: [for (final d in dates) FlowBar(d, spent[d] ?? 0)],
       today: today < 0 ? null : today,
     );

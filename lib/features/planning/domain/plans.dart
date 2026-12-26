@@ -101,7 +101,7 @@ List<Transaction> countedIn(Budget b, List<Transaction> txs, DateTime now) =>
     txs
         .where(
           (t) =>
-              t.kind == TransactionKind.expense &&
+              t.isExpense &&
               t.categoryId == b.categoryId &&
               t.ownership == b.ownership &&
               _sameMonth(t.date, now),
@@ -144,9 +144,7 @@ class SpendingHabit {
     List<Transaction> txs,
     DateTime now,
   ) {
-    final spent = txs.where(
-      (t) => t.kind == TransactionKind.expense && t.ownership == ownership,
-    );
+    final spent = txs.where((t) => t.isExpense && t.ownership == ownership);
     int inMonth(DateTime m) => spent
         .where((t) => t.categoryId == categoryId && _sameMonth(t.date, m))
         .fold(0, (s, t) => s + t.amount);

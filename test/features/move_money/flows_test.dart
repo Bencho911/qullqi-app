@@ -149,8 +149,8 @@ void main() {
       expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
       await typeAmount(tester, '50000');
       expect(semanticsLabel('50.000 pesos'), findsOneWidget);
-      await tapText(tester, 'Guardar gasto');
-      expect(find.text('Guardamos el gasto'), findsOneWidget);
+      await tapText(tester, 'Registrar gasto');
+      expect(find.textContaining('Registramos el gasto'), findsOneWidget);
       // De vuelta en el Inicio, el disponible ya lo cuenta.
       expect(semanticsLabel('941.000 pesos'), findsOneWidget);
       final saved = manualOf(container).single;
@@ -163,7 +163,7 @@ void main() {
       final container = await openAt(tester, Routes.addExpense);
       final before = accountOf(container, 'bancolombia').balance;
       await typeAmount(tester, '50000');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       expect(accountOf(container, 'bancolombia').balance, before - 50000);
       await tapText(tester, 'Deshacer');
       expect(manualOf(container), isEmpty);
@@ -173,14 +173,14 @@ void main() {
     testWidgets('dos gastos seguidos: nada tapa el botón', (tester) async {
       final container = await openAt(tester, Routes.addExpense);
       await typeAmount(tester, '10000');
-      await tapText(tester, 'Guardar gasto');
-      expect(find.text('Guardamos el gasto'), findsOneWidget);
+      await tapText(tester, 'Registrar gasto');
+      expect(find.textContaining('Registramos el gasto'), findsOneWidget);
       // Sin esperar a que se vaya el aviso.
       await push(tester, container, Routes.addExpense);
-      expect(find.text('Guardamos el gasto'), findsNothing);
+      expect(find.textContaining('Registramos el gasto'), findsNothing);
       await typeAmount(tester, '20000');
       // A la derecha del botón estaba "Deshacer": ahí se borraba el anterior.
-      final button = tester.getRect(find.text('Guardar gasto'));
+      final button = tester.getRect(find.text('Registrar gasto'));
       await tester.tapAt(Offset(340, button.center.dy));
       await tester.pumpAndSettle();
       expect(manualOf(container).map((t) => t.amount).toSet(), {10000, 20000});
@@ -194,7 +194,7 @@ void main() {
         overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
       );
       await typeAmount(tester, '50000');
-      await tester.tap(find.text('Guardar gasto'));
+      await tester.tap(find.text('Registrar gasto'));
       await tester.pump();
       expect(find.text('Guardando…'), findsOneWidget);
       await tester.tap(find.text('Guardando…'), warnIfMissed: false);
@@ -213,7 +213,7 @@ void main() {
         overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
       );
       await typeAmount(tester, '50000');
-      await tester.tap(find.text('Guardar gasto'));
+      await tester.tap(find.text('Registrar gasto'));
       repo.gate.completeError(Exception('sin respuesta'));
       await tester.pumpAndSettle();
       expect(
@@ -223,13 +223,13 @@ void main() {
       expect(find.text(r'$50.000'), findsOneWidget);
       // El aviso sale encima del botón, no sobre él.
       final toast = tester.getRect(find.byType(SnackBar));
-      final button = tester.getRect(find.text('Guardar gasto'));
+      final button = tester.getRect(find.text('Registrar gasto'));
       expect(toast.overlaps(button), isFalse);
     });
 
     testWidgets('sin monto pide escribirlo', (tester) async {
       await openAt(tester, Routes.addExpense);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       expect(find.text('Escribe cuánto fue.'), findsOneWidget);
     });
 
@@ -257,7 +257,7 @@ void main() {
       final container = await openAt(tester, Routes.addExpense);
       await typeAmount(tester, '9000000');
       expect(find.textContaining('Puedes guardarlo igual'), findsOneWidget);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       expect(manualOf(container).single.amount, 9000000);
     });
 
@@ -265,7 +265,7 @@ void main() {
       final container = await openAt(tester, Routes.addExpense);
       await typeAmount(tester, '12000');
       await tapText(tester, 'Ayer');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       expect(manualOf(container).single.date, DateTime(2026, 10, 23));
     });
 
@@ -279,7 +279,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapText(tester, 'Elegir fecha');
       expect(find.text('14 de octubre'), findsOneWidget);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       expect(manualOf(container).single.date, DateTime(2026, 10, 14));
     });
 
@@ -295,7 +295,7 @@ void main() {
         find.text('La misma de la última vez. Puedes cambiarla.'),
         findsOneWidget,
       );
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       final saved = manualOf(container).single;
       expect((saved.title, saved.categoryId), ('Netflix', 'suscripciones'));
     });
@@ -328,8 +328,8 @@ void main() {
       expect(find.textContaining('Tarjeta Visa'), findsNothing);
       await tapText(tester, 'Nequi');
       await typeAmount(tester, '150000');
-      await tapText(tester, 'Guardar ingreso');
-      expect(find.text('Guardamos el ingreso'), findsOneWidget);
+      await tapText(tester, 'Registrar ingreso');
+      expect(find.textContaining('Registramos el ingreso'), findsOneWidget);
       expect(manualOf(container).single.kind, TransactionKind.income);
       expect(accountOf(container, 'nequi').balance, 1000000);
     });
@@ -350,7 +350,7 @@ void main() {
       // Con efectivo, es de ahí de donde casi siempre se anota a mano.
       await tapNamed(tester, 'Sumar 50.000 pesos');
       await tapNamed(tester, 'Sumar 5.000 pesos');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       final saved = manualOf(container).single;
       expect((saved.amount, saved.title), (55000, 'Gasto en efectivo'));
     });
@@ -746,7 +746,7 @@ void main() {
       await tapText(tester, 'Comercio y nota');
       await writeIn(tester, 'Comercio o persona', 'Éxito Unicentro');
       await tapText(tester, 'Usar estos datos');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Registrar gasto');
       final saved = manualOf(container).single;
       expect(saved.title, 'Éxito Unicentro');
       expect(saved.note, 'NIT 890.900.608-9');

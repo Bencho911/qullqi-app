@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transfer_guess.dart';
 import 'package:inti/features/transactions/presentation/widgets/from_to.dart';
@@ -16,14 +18,20 @@ class TransferQuestion extends StatelessWidget {
     required this.transaction,
     required this.accounts,
     super.key,
+    this.other,
+    this.onPick,
   });
 
   final Transaction transaction;
   final List<Account> accounts;
 
+  /// Ver [TransferRoute].
+  final Account? other;
+  final VoidCallback? onPick;
+
   @override
   Widget build(BuildContext context) {
-    final income = transaction.kind == TransactionKind.income;
+    final income = transaction.comesIn;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -40,7 +48,12 @@ class TransferQuestion extends StatelessWidget {
             ),
           ),
         ),
-        TransferRoute(transaction: transaction, accounts: accounts),
+        TransferRoute(
+          transaction: transaction,
+          accounts: accounts,
+          other: other,
+          onPick: onPick,
+        ),
         SectionNote(
           'Si es un traslado, no cuenta como ${income ? 'ingreso' : 'gasto'}: '
           'esa plata sigue siendo tuya.',
@@ -52,32 +65,81 @@ class TransferQuestion extends StatelessWidget {
 }
 
 /// Las dos cuentas de un traslado que ya pasó. Si no se reconoce una, se
-/// muestra lo que dijo el banco.
+/// muestra lo que dijo el banco y se puede elegir.
 class TransferRoute extends StatelessWidget {
   const TransferRoute({
     required this.transaction,
     required this.accounts,
     super.key,
+    this.other,
+    this.onPick,
   });
 
   final Transaction transaction;
   final List<Account> accounts;
 
-  RouteEnd _end(String label, Account? account) => RouteEnd(
-    label: label,
-    account: account,
-    unknown: 'No reconocemos la cuenta',
-    note: account == null ? 'El banco dice “${transaction.title}”' : null,
-  );
+  /// La otra cuenta, si la persona la acaba de elegir. Si no, la que se
+  /// reconoce.
+  final Account? other;
+
+  /// Abre la lista para decir cuál es la otra cuenta. `null` si no se puede
+  /// cambiar (lo hizo la persona desde Inti).
+  final VoidCallback? onPick;
 
   @override
   Widget build(BuildContext context) {
-    final guess = TransferGuess.of(transaction, accounts);
+    final t = transaction;
+    final guess = TransferGuess.of(t, accounts);
+    final other = this.other ?? guess.otherThan(t);
+    final own = accounts.where((a) => a.id == t.accountId).firstOrNull;
+    final amount = Cop.format(t.amount);
+    final otherEnd = RouteEnd(
+      label: t.comesIn ? 'Salió de' : 'Llegó a',
+      account: other,
+      unknown: 'No reconocemos la cuenta',
+      note: other == null
+          // Lo que escribió la persona no lo dijo ningún banco.
+          ? t.source == TransactionSource.manual
+                ? null
+                : 'El banco dice «${t.title}»'
+          : other.isManual && t.source != TransactionSource.inti
+          ? t.comesIn
+                ? 'La llevas a mano: le restamos $amount'
+                : 'La llevas a mano: le sumamos $amount'
+          : null,
+      onPick: onPick,
+    );
+    final ownEnd = RouteEnd(
+      label: t.comesIn ? 'Llegó a' : 'Salió de',
+      account: own,
+      unknown: 'Una cuenta que ya no está en Inti',
+    );
     return FromTo(
-      from: _end('Salió de', guess.from),
-      to: _end('Llegó a', guess.to),
+      from: t.comesIn ? otherEnd : ownEnd,
+      to: t.comesIn ? ownEnd : otherEnd,
     );
   }
+}
+
+/// Pregunta cuál fue la otra cuenta de un traslado. `null` si se cierra sin
+/// elegir.
+Future<Account?> pickTransferAccount(
+  BuildContext context, {
+  required Transaction transaction,
+  required List<Account> accounts,
+  Account? current,
+}) async {
+  final others = [
+    for (final a in accounts)
+      if (a.id != transaction.accountId) a,
+  ];
+  final id = await pickAccount(
+    context,
+    title: transaction.comesIn ? '¿De dónde salió?' : '¿A dónde llegó?',
+    accounts: others,
+    selected: current?.id,
+  );
+  return others.where((a) => a.id == id).firstOrNull;
 }
 
 /// Las dos respuestas, fijas al pie.

@@ -67,9 +67,7 @@ int _median(List<int> values) {
 /// Revisa los gastos recientes en busca de duplicados, montos fuera de lo
 /// normal y comisiones del banco. Del más reciente al más antiguo.
 List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
-  final expenses = all
-      .where((t) => t.kind == TransactionKind.expense && !t.needsReview)
-      .toList();
+  final expenses = all.where((t) => t.isExpense).toList();
   final found = <Anomaly>[];
   for (final t in expenses) {
     // Lo que anotó la persona no es un cobro: nadie se lo cobró dos veces.

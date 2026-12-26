@@ -7,6 +7,7 @@ import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 
@@ -22,6 +23,10 @@ abstract interface class AccountsRepository {
   /// Refleja en el saldo un movimiento (registrado a mano o un traslado).
   /// `delta` negativo es plata que sale de la cuenta.
   Future<void> applyDelta(String accountId, int delta);
+
+  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
+  /// movimiento nunca se hubiera anotado.
+  Future<void> revertDelta(String accountId, int delta);
 
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
@@ -82,6 +87,21 @@ final accountsProvider = StreamProvider<List<Account>>(
   (ref) => ref.watch(accountsRepositoryProvider).watch(),
 );
 
+/// Las cuentas que se pueden elegir. Con el negocio oculto, solo las
+/// personales: lo que se guardara en una del negocio no saldría en ninguna
+/// pantalla.
+final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
+  final business = ref.watch(currentUserProvider.select((u) => u.hasBusiness));
+  final accounts = ref.watch(accountsProvider);
+  if (business) return accounts;
+  return accounts.whenData(
+    (all) => [
+      for (final a in all)
+        if (a.ownership == Ownership.personal) a,
+    ],
+  );
+});
+
 /// Datos de prueba en memoria, coherentes con el resto de la app.
 class MockAccountsRepository implements AccountsRepository {
   MockAccountsRepository({required this.now, required this.latency})
@@ -118,6 +138,15 @@ class MockAccountsRepository implements AccountsRepository {
     _items = [
       for (final a in _items)
         if (a.id == accountId) a.applyDelta(delta) else a,
+    ];
+    _changes.add(_items);
+  }
+
+  @override
+  Future<void> revertDelta(String accountId, int delta) async {
+    _items = [
+      for (final a in _items)
+        if (a.id == accountId) a.revertDelta(delta) else a,
     ];
     _changes.add(_items);
   }

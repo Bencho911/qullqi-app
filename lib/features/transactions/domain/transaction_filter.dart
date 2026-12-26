@@ -152,23 +152,35 @@ class FlowTotals {
     required this.income,
     required this.expense,
     this.moved = 0,
+    this.toReview = 0,
+    this.toReviewCount = 0,
   });
 
   factory FlowTotals.of(Iterable<Transaction> list) {
     var income = 0;
     var expense = 0;
     var moved = 0;
+    var toReview = 0;
+    var toReviewCount = 0;
     for (final t in list) {
-      switch (t.kind) {
-        case TransactionKind.income:
-          income += t.amount;
-        case TransactionKind.expense:
-          expense += t.amount;
-        case TransactionKind.transfer:
-          moved += t.amount;
+      if (t.isTransfer) {
+        moved += t.amount;
+      } else if (t.isIncome) {
+        income += t.amount;
+      } else if (t.isExpense) {
+        expense += t.amount;
+      } else {
+        toReview += t.amount;
+        toReviewCount++;
       }
     }
-    return FlowTotals(income: income, expense: expense, moved: moved);
+    return FlowTotals(
+      income: income,
+      expense: expense,
+      moved: moved,
+      toReview: toReview,
+      toReviewCount: toReviewCount,
+    );
   }
 
   final int income;
@@ -176,6 +188,11 @@ class FlowTotals {
 
   /// Traslados entre tus cuentas.
   final int moved;
+
+  /// Lo que llegó como gasto o ingreso y parece un traslado: no suma en
+  /// ninguno de los dos hasta que la persona responda.
+  final int toReview;
+  final int toReviewCount;
 
   int get net => income - expense;
 }

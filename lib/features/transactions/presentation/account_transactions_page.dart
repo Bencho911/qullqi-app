@@ -71,7 +71,7 @@ class AccountTransactionsPage extends ConsumerWidget {
               child: ListNothing(view: value, onFilter: filters.set),
             )
           else ...[
-            TransactionsList(view: value, showAccount: false),
+            TransactionsList(view: value, within: id),
             SliverToBoxAdapter(
               child: ListEnd(view: value, onFilter: filters.set),
             ),

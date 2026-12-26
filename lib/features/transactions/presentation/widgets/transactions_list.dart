@@ -19,12 +19,14 @@ class TransactionsList extends StatelessWidget {
     required this.view,
     super.key,
     this.showOwnership = false,
-    this.showAccount = true,
+    this.within,
   });
 
   final TransactionsView view;
   final bool showOwnership;
-  final bool showAccount;
+
+  /// La cuenta que se está mirando, si la lista es de una sola.
+  final String? within;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +46,7 @@ class TransactionsList extends StatelessWidget {
               now: view.now,
               showDay: false,
               showOwnership: showOwnership,
-              showAccount: showAccount,
+              within: within,
               onTap: () => context.push(Routes.transaction(entry.id)),
             ),
             if (!last) const RowDivider(),

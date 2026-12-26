@@ -31,7 +31,7 @@ class AccountMovements extends ConsumerWidget {
     final now = ref.watch(nowProvider);
     final all = ref.watch(transactionsProvider);
     final mine = all.value
-        ?.where((t) => t.accountId == account.id)
+        ?.where((t) => t.touches(account.id))
         .take(_shown)
         .toList();
     final some = mine != null && mine.isNotEmpty;
@@ -50,7 +50,7 @@ class AccountMovements extends ConsumerWidget {
                   transaction: t,
                   accounts: const [],
                   now: now,
-                  showAccount: false,
+                  within: account.id,
                   onTap: () => context.push(Routes.transaction(t.id)),
                 ),
             ],

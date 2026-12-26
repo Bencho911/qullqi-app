@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -97,16 +98,34 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     text: widget.t.note ?? '',
   );
 
-  /// Lo que se acaba de elegir, mientras se guarda: el selector responde al
-  /// toque, no al servidor.
-  Ownership? _ownership;
+  /// Lo último que se mandó a guardar: la pantalla responde al toque, no al
+  /// servidor, y un segundo cambio parte del primero en vez de pisarlo.
+  Transaction? _sent;
 
   /// Qué se respondió sobre el traslado, mientras se guarda.
   bool? _answer;
 
-  Transaction get _t => widget.t;
+  /// La otra cuenta del traslado, si se eligió antes de responder.
+  Account? _other;
+
+  Transaction get _t => _sent ?? widget.t;
 
   bool get _noteChanged => _note.text.trim() != (_t.note ?? '');
+
+  /// Guarda [after], y mientras tanto ya lo muestra.
+  Future<void> _change(Transaction after, {required String done}) async {
+    final before = _t;
+    setState(() => _sent = after);
+    await saveTransaction(
+      context,
+      ref,
+      before: before,
+      after: after,
+      done: done,
+    );
+    // Si mientras tanto se cambió otra cosa, lo que manda es eso.
+    if (mounted && identical(_sent, after)) setState(() => _sent = null);
+  }
 
   @override
   void didUpdateWidget(_Detail old) {
@@ -133,27 +152,30 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     );
     if (choice == null || !mounted) return;
     if (!choice.always && choice.id == t.categoryId) return;
+    final name = Categories.byId(choice.id).name;
+    if (!choice.always) {
+      await _change(_t.copyWith(categoryId: choice.id), done: 'Quedó en $name');
+      return;
+    }
     final repo = ref.read(transactionsRepositoryProvider);
     final rules = ref.read(categoryRulesProvider.notifier);
-    final name = Categories.byId(choice.id).name;
     final rule = CategoryRule(keyword: t.title, categoryId: choice.id);
     // La que hubiera para este comercio, por si se deshace.
     final replaced = ref
         .read(categoryRulesProvider)
         .where((r) => r.id == rule.id)
         .firstOrNull;
+    final after = _t.copyWith(categoryId: choice.id);
+    setState(() => _sent = after);
     await changeAndTell(
-      lastingContext(context),
+      context,
       () async {
-        await repo.update(t.copyWith(categoryId: choice.id));
-        if (choice.always) {
-          await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
-        }
+        await repo.update(after);
+        await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
       },
-      done: choice.always ? 'Desde ahora, siempre en $name' : 'Quedó en $name',
+      done: 'Desde ahora, siempre en $name',
       undo: () async {
         await repo.update(t);
-        if (!choice.always) return;
         await (replaced == null
             ? rules.remove(rule.id)
             : rules.add(
@@ -161,32 +183,64 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                 categoryId: replaced.categoryId,
               ));
       },
+      undone: '${t.title} quedó como estaba, sin la regla',
     );
+    if (mounted && identical(_sent, after)) setState(() => _sent = null);
   }
 
-  Future<void> _changeOwnership(Ownership o) async {
-    setState(() => _ownership = o);
-    await saveTransaction(
-      context,
-      ref,
-      _t.copyWith(ownership: o),
-      done: 'Ahora cuenta en ${o.label}',
-      undo: _t,
-    );
-    if (mounted) setState(() => _ownership = null);
-  }
+  Future<void> _changeOwnership(Ownership o) =>
+      _change(_t.copyWith(ownership: o), done: 'Ahora cuenta en ${o.label}');
 
-  Future<void> _resolve({required bool isTransfer}) async {
+  List<Account> get _accounts =>
+      ref.read(visibleAccountsProvider).value ?? const [];
+
+  Account? get _known =>
+      _other ?? TransferGuess.of(_t, _accounts).otherThan(_t);
+
+  Future<Account?> _askOther() => pickTransferAccount(
+    context,
+    transaction: _t,
+    accounts: _accounts,
+    current: _known,
+  );
+
+  Future<void> _resolve({required bool isTransfer, Account? other}) async {
     setState(() => _answer = isTransfer);
-    final counts = _t.kind == TransactionKind.income ? 'ingreso' : 'gasto';
-    await saveTransaction(
-      context,
-      ref,
-      resolveTransfer(_t, isTransfer: isTransfer),
+    final counts = _t.comesIn ? 'ingreso' : 'gasto';
+    await _change(
+      resolveTransfer(_t, isTransfer: isTransfer, other: other),
       done: isTransfer ? 'Ya no cuenta como $counts' : 'Cuenta como $counts',
-      undo: _t,
     );
-    if (mounted) setState(() => _answer = null);
+    if (mounted) {
+      setState(() {
+        _answer = null;
+        _other = null;
+      });
+    }
+  }
+
+  /// "Fue un traslado": sin saber a dónde llegó, el patrimonio quedaría corto.
+  Future<void> _markTransfer() async {
+    final other = _known ?? await _askOther();
+    if (other == null || !mounted) return;
+    await _resolve(isTransfer: true, other: other);
+  }
+
+  /// Corrige la otra cuenta de un traslado. Si todavía no se ha dicho que lo
+  /// es, espera a la respuesta.
+  Future<void> _pickOther() async {
+    final other = await _askOther();
+    if (other == null || !mounted) return;
+    if (_t.needsReview) {
+      setState(() => _other = other);
+      return;
+    }
+    await _change(
+      _t.copyWith(counterpartId: () => other.id),
+      done: _t.comesIn
+          ? 'Salió de ${other.shortName}'
+          : 'Llegó a ${other.shortName}',
+    );
   }
 
   Future<void> _saveNote() async {
@@ -213,6 +267,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
         () => ledger.remove(t),
         done: 'Eliminamos ${t.title}',
         undo: () => ledger.restore(t),
+        undone: '${t.title} volvió a tus movimientos',
         failed: 'No pudimos eliminar ${t.title}. Sigue en tus movimientos.',
       ),
     );
@@ -227,7 +282,9 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
         .where((a) => a.transaction.id == t.id)
         .firstOrNull;
     final history = ref.watch(_historyProvider(t.id));
-    final transfer = t.kind == TransactionKind.transfer;
+    final transfer = t.isTransfer;
+    // Lo que se movió desde Inti se sabe de seguro: no hay nada que corregir.
+    final sure = t.source == TransactionSource.inti;
     return DiscardGuard(
       dirty: _noteChanged && !busy,
       title: '¿Descartar la nota?',
@@ -247,11 +304,11 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
               )
             : t.needsReview
             ? TransferAnswer(
-                income: t.kind == TransactionKind.income,
+                income: t.comesIn,
                 saving: _answer,
                 locked: _answer != null,
                 onAnswer: ({required isTransfer}) =>
-                    unawaited(_resolve(isTransfer: isTransfer)),
+                    unawaited(_resolve(isTransfer: isTransfer, other: _known)),
               )
             : null,
         children: [
@@ -265,11 +322,20 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
               ),
             ),
           if (t.needsReview)
-            TransferQuestion(transaction: t, accounts: accounts)
+            TransferQuestion(
+              transaction: t,
+              accounts: accounts,
+              other: _other,
+              onPick: _answer != null ? null : () => unawaited(_pickOther()),
+            )
           else if (transfer)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.lg),
-              child: TransferRoute(transaction: t, accounts: accounts),
+              child: TransferRoute(
+                transaction: t,
+                accounts: accounts,
+                onPick: sure ? null : () => unawaited(_pickOther()),
+              ),
             )
           else ...[
             const SizedBox(height: AppSpace.xs),
@@ -289,7 +355,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
           ],
           const SizedBox(height: AppSpace.md),
           OwnershipField(
-            value: _ownership ?? t.ownership,
+            value: t.ownership,
             onChanged: (o) => unawaited(_changeOwnership(o)),
           ),
           const SizedBox(height: AppSpace.lg),
@@ -303,14 +369,18 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: AppSpace.lg),
-          if (!t.needsReview)
+          if (!t.needsReview && !sure)
             RowGroup(
               children: [
                 if (transfer)
                   RowTile(
-                    leading: const LeadingIcon(AppIcons.expense),
+                    leading: LeadingIcon(
+                      t.incoming ? AppIcons.income : AppIcons.expense,
+                    ),
                     title: 'No fue un traslado',
-                    subtitle: 'Vuelve a contar como gasto',
+                    subtitle: t.incoming
+                        ? 'Vuelve a contar como ingreso'
+                        : 'Vuelve a contar como gasto',
                     showChevron: false,
                     onTap: () => _resolve(isTransfer: false),
                   )
@@ -318,11 +388,12 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                   RowTile(
                     leading: const LeadingIcon(AppIcons.transfer),
                     title: 'Fue un traslado entre tus cuentas',
-                    subtitle: t.kind == TransactionKind.income
+                    subtitle: t.comesIn
                         ? 'Deja de contar como ingreso'
-                        : 'Deja de contar como gasto',
+                        : 'Un retiro del cajero, por ejemplo. Deja de contar '
+                              'como gasto',
                     showChevron: false,
-                    onTap: () => _resolve(isTransfer: true),
+                    onTap: () => unawaited(_markTransfer()),
                   ),
                   if (t.hasMerchant)
                     RowTile(
@@ -348,6 +419,14 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                 color: context.colors.danger,
                 onPressed: _delete,
               ),
+            )
+          else if (sure)
+            TrustNote(
+              t.pending && daysBetween(t.date, ref.watch(nowProvider)) <= 0
+                  ? 'Lo moviste desde Inti. El banco dijo que llega hoy.'
+                  : 'Lo moviste desde Inti: ya pasó en tu banco y no se puede '
+                        'eliminar.',
+              icon: AppIcons.transfer,
             )
           else
             const TrustNote(
@@ -378,6 +457,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final h = history;
     final income = t.kind == TransactionKind.income;
+    final expense = t.kind == TransactionKind.expense;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -385,7 +465,7 @@ class _Header extends StatelessWidget {
           label: t.kind.label,
           child: Figure(
             label: _nameOf(t),
-            value: t.kind == TransactionKind.expense ? -t.amount : t.amount,
+            value: expense ? -t.amount : t.amount,
             signed: income,
             caption: whenLabel(t.date),
           ),

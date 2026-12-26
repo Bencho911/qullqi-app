@@ -9,6 +9,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -606,10 +607,79 @@ void main() {
       );
       await open(tester, container, Routes.transaction('t4'));
       await tapText(tester, 'Fue un traslado entre tus cuentas');
+      // Hay que decir a dónde llegó: si no, el patrimonio quedaría corto.
+      expect(find.text('¿A dónde llegó?'), findsOneWidget);
+      await tapText(tester, 'Nequi');
       expect(find.text('Ya no cuenta como gasto'), findsOneWidget);
       expect(find.text('No fue un traslado'), findsOneWidget);
+      expect(find.text('Nequi'), findsOneWidget);
       await tapText(tester, 'Deshacer');
       expect(find.text('Starbucks Torre 72'), findsWidgets);
+    });
+
+    testWidgets('sin decir a dónde llegó, sigue siendo un gasto', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t4'));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      expect(find.text('Fue un traslado entre tus cuentas'), findsOneWidget);
+    });
+
+    testWidgets('un retiro del cajero suma al efectivo', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      unawaited(
+        container
+            .read(accountsRepositoryProvider)
+            .addManual(
+              name: 'Efectivo',
+              kind: AccountKind.cash,
+              balance: 20000,
+              ownership: Ownership.personal,
+            ),
+      );
+      await tester.pumpAndSettle();
+      int balance() => container
+          .read(accountsProvider)
+          .requireValue
+          .firstWhere((a) => a.kind == AccountKind.cash)
+          .balance;
+      await open(tester, container, Routes.transaction('t4'));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      await tapText(tester, 'Efectivo');
+      expect(balance(), 38500);
+      expect(
+        find.text(r'La llevas a mano: le sumamos $18.500'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Deshacer');
+      expect(balance(), 20000);
+    });
+
+    testWidgets('dos cambios seguidos: el segundo no pisa al primero', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      await open(tester, container, Routes.transaction('t4'));
+      await tapText(tester, 'Categoría');
+      await tester.tap(find.text('Salud').last);
+      await tester.pump();
+      await tester.tap(find.text('Negocio').last);
+      await tester.pumpAndSettle();
+      final t = container.read(transactionByIdProvider('t4')).requireValue!;
+      expect(t.categoryId, Categories.health.id);
+      expect(t.ownership, Ownership.business);
     });
 
     testWidgets('un posible traslado se responde ahí mismo', (tester) async {

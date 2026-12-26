@@ -162,22 +162,46 @@ class Account {
   }
 
   /// Aplica un movimiento de plata: `delta` negativo es lo que sale.
-  /// En una tarjeta, gastar sube la deuda y pagar la baja (también lo que
-  /// queda por pagar del corte).
+  /// En una tarjeta, gastar sube la deuda y pagar la baja, junto con lo que
+  /// falta del corte y del mínimo.
   Account applyDelta(int delta) {
     if (!isCard) return copyWith(balance: balance + delta);
-    final debt = (balance - delta).clamp(0, 1 << 40);
-    final statement = statementBalance == null || delta <= 0
-        ? statementBalance
-        : (statementBalance! - delta).clamp(0, 1 << 40);
-    return copyWith(balance: debt, statementBalance: statement);
+    int less(int value) => (value - delta).clamp(0, 1 << 40);
+    if (delta <= 0) return copyWith(balance: less(balance));
+    return copyWith(
+      balance: less(balance),
+      statementBalance: statementBalance == null
+          ? null
+          : less(statementBalance!),
+      minimumPayment: minimumPayment == null ? null : less(minimumPayment!),
+    );
   }
+
+  /// Deshace [applyDelta] con el mismo `delta`.
+  ///
+  /// No es aplicar el contrario: quitar una compra hecha con la tarjeta baja
+  /// la deuda, pero no es un pago, y lo que pide el corte queda igual.
+  Account revertDelta(int delta) {
+    if (!isCard) return copyWith(balance: balance - delta);
+    final debt = (balance + delta).clamp(0, 1 << 40);
+    if (delta <= 0 || statementBalance == null) return copyWith(balance: debt);
+    return copyWith(
+      balance: debt,
+      statementBalance: (statementBalance! + delta).clamp(0, debt),
+    );
+  }
+
+  /// La tarjeta pedía un mínimo y ya se cubrió: pagar el resto antes de la
+  /// fecha evita los intereses, pero ya no es una deuda por vencer.
+  bool get minimumCovered =>
+      isCard && minimumPayment == 0 && (statementBalance ?? 0) > 0;
 
   Account copyWith({
     int? balance,
     ConnectionStatus? status,
     DateTime? lastSync,
     int? statementBalance,
+    int? minimumPayment,
     bool? paymentsEnabled,
     Ownership? ownership,
   }) => Account(
@@ -193,7 +217,7 @@ class Account {
     badge: badge,
     creditLimit: creditLimit,
     statementBalance: statementBalance ?? this.statementBalance,
-    minimumPayment: minimumPayment,
+    minimumPayment: minimumPayment ?? this.minimumPayment,
     paymentDue: paymentDue,
     paymentsEnabled: paymentsEnabled ?? this.paymentsEnabled,
     interestRate: interestRate,

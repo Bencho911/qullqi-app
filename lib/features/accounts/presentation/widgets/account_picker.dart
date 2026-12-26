@@ -20,12 +20,14 @@ String accountHolds(Account a) => a.isCard
     : 'Tienes ${Cop.format(a.balance)}';
 
 /// Abre la lista de cuentas para elegir una, con lo que hay en cada una. Al
-/// final deja agregar otra, para no salir a buscar dónde se hace.
+/// final deja agregar otra, para no salir a buscar dónde se hace. [extra] es
+/// una respuesta que no es una cuenta ("Ya está en mis movimientos").
 Future<String?> pickAccount(
   BuildContext context, {
   required String title,
   required List<Account> accounts,
   String? selected,
+  PickOption<String>? extra,
 }) {
   return pickFromSheet<String>(
     context,
@@ -40,6 +42,7 @@ Future<String?> pickAccount(
           trailing: Cop.format(a.isCard ? a.debt : a.balance),
           leading: AccountBadge(a),
         ),
+      ?extra,
     ],
     footer: Builder(
       builder: (context) => RowTile(

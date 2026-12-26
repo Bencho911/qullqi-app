@@ -25,7 +25,6 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/category_suggestion.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/category_sheet.dart';
-import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 
 export 'package:inti/features/add/domain/add_prefill.dart';
 
@@ -213,17 +212,12 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
     if (!ok || !mounted) return;
     context.pop();
     if (!lasting.mounted) return;
-    showToast(
+    showUndo(
       lasting,
-      'Guardamos el $noun',
-      actionLabel: 'Deshacer',
-      onAction: () => unawaited(
-        runOrExplain(
-          lasting,
-          () => ledger.remove(saved),
-          failed: 'No pudimos deshacerlo. Elimínalo desde Movimientos.',
-        ),
-      ),
+      'Registramos el $noun en ${account.shortName}',
+      undo: () => ledger.remove(saved),
+      undone: 'Quitamos el $noun',
+      failed: 'No pudimos deshacerlo. Elimínalo desde Movimientos.',
     );
   }
 
@@ -346,7 +340,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
         onChanged: (d) => setState(() => _digits = d),
       ),
       action: AppButton(
-        label: 'Guardar $_noun',
+        label: 'Registrar $_noun',
         loading: busy,
         loadingLabel: 'Guardando…',
         onPressed: () => _save(account),

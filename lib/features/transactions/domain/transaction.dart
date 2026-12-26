@@ -24,6 +24,10 @@ enum TransactionSource {
   /// Vino de un extracto que importó la persona: se puede borrar, y borrarlo
   /// no cambia el saldo.
   imported,
+
+  /// Lo hizo la persona desde Inti (mover plata, pagar una tarjeta): pasó de
+  /// verdad en el banco, así que no se borra.
+  inti,
 }
 
 /// Categoría de un movimiento.
@@ -104,6 +108,9 @@ class Transaction {
     this.needsReview = false,
     this.note,
     this.source = TransactionSource.synced,
+    this.incoming = false,
+    this.counterpartId,
+    this.pending = false,
   });
 
   final String id;
@@ -124,12 +131,56 @@ class Transaction {
   final String? note;
   final TransactionSource source;
 
+  /// En un traslado, la plata llegó a [accountId] en vez de salir de ahí.
+  final bool incoming;
+
+  /// En un traslado, la otra cuenta: a dónde llegó o de dónde salió. `null` si
+  /// no se sabe.
+  final String? counterpartId;
+
+  /// El banco recibió la orden y todavía no confirma que llegó.
+  final bool pending;
+
   Category get category => Categories.byId(categoryId);
 
-  /// Efecto en el saldo de la cuenta (negativo si sale).
-  int get signedAmount => kind == TransactionKind.income ? amount : -amount;
+  bool get isTransfer => kind == TransactionKind.transfer;
 
-  bool get canDelete => source != TransactionSource.synced;
+  /// Cuenta como gasto. Lo que espera revisión no: puede ser plata pasando
+  /// entre tus cuentas.
+  ///
+  /// Es la única regla: la usan los movimientos, los resúmenes, los
+  /// presupuestos, el negocio y el IVA. Con otra, dos pantallas darían dos
+  /// cifras del mismo mes.
+  bool get isExpense => kind == TransactionKind.expense && !needsReview;
+
+  /// Cuenta como ingreso (ver [isExpense]).
+  bool get isIncome => kind == TransactionKind.income && !needsReview;
+
+  /// Entró plata a [accountId].
+  bool get comesIn => switch (kind) {
+    TransactionKind.income => true,
+    TransactionKind.expense => false,
+    TransactionKind.transfer => incoming,
+  };
+
+  /// Efecto en el saldo de la cuenta (negativo si sale).
+  int get signedAmount => comesIn ? amount : -amount;
+
+  /// Pasó por la cuenta [id], de un lado o del otro.
+  bool touches(String id) => accountId == id || counterpartId == id;
+
+  /// Lo que le hizo al saldo de la cuenta [id]: en un traslado, lo que baja en
+  /// una sube en la otra.
+  int effectOn(String id) => id == accountId
+      ? signedAmount
+      : id == counterpartId
+      ? -signedAmount
+      : 0;
+
+  bool get canDelete => switch (source) {
+    TransactionSource.manual || TransactionSource.imported => true,
+    TransactionSource.synced || TransactionSource.inti => false,
+  };
 
   /// Dice dónde fue. Lo anotado a mano sin comercio lleva el nombre de una
   /// categoría, o solo "Gasto".
@@ -145,6 +196,8 @@ class Transaction {
     Ownership? ownership,
     bool? needsReview,
     String? note,
+    bool? incoming,
+    String? Function()? counterpartId,
   }) => Transaction(
     id: id,
     title: title,
@@ -157,5 +210,8 @@ class Transaction {
     needsReview: needsReview ?? this.needsReview,
     note: note == null ? this.note : (note.trim().isEmpty ? null : note.trim()),
     source: source,
+    incoming: incoming ?? this.incoming,
+    counterpartId: counterpartId == null ? this.counterpartId : counterpartId(),
+    pending: pending,
   );
 }

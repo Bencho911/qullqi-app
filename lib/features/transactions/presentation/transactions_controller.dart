@@ -12,6 +12,7 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/period_flow.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -188,10 +189,7 @@ final ProviderFamily<AsyncValue<TransactionsView>, String>
 accountTransactionsViewProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsView>, String>((ref, id) {
       final filter = ref.watch(accountFilterProvider(id));
-      return _source(
-        ref,
-        (t) => t.accountId == id,
-      ).whenData((s) => s.view(filter));
+      return _source(ref, (t) => t.touches(id)).whenData((s) => s.view(filter));
     });
 
 AsyncValue<TransactionsSource> _source(
@@ -229,52 +227,21 @@ final ProviderFamily<AsyncValue<Transaction?>, String> transactionByIdProvider =
           .whenData((list) => list.where((t) => t.id == id).firstOrNull);
     });
 
-/// Contexto que sigue vivo cuando se cierra la pantalla: sirve para avisar y
-/// deshacer desde donde la persona haya quedado.
-BuildContext lastingContext(BuildContext context) =>
-    Navigator.of(context, rootNavigator: true).context;
-
-/// Hace un cambio y avisa, con "Deshacer" si se puede. Si falla, dice qué no se
-/// hizo. [context] tiene que durar más que la pantalla si esta se cierra.
-Future<bool> changeAndTell(
-  BuildContext context,
-  Future<void> Function() change, {
-  required String done,
-  Future<void> Function()? undo,
-  String failed = 'No pudimos guardar el cambio. Intenta de nuevo.',
-}) async {
-  final ok = await runOrExplain(context, change, failed: failed);
-  if (!ok || !context.mounted) return ok;
-  showToast(
-    context,
-    done,
-    actionLabel: undo == null ? null : 'Deshacer',
-    onAction: undo == null
-        ? null
-        : () => unawaited(
-            runOrExplain(
-              context,
-              undo,
-              failed: 'No pudimos deshacerlo. Intenta de nuevo.',
-            ),
-          ),
-  );
-  return ok;
-}
-
-/// [changeAndTell] para un movimiento: `undo` es como estaba antes.
+/// [changeAndTell] para un movimiento que pasa de [before] a [after], con lo
+/// que eso cambie en los saldos.
 Future<bool> saveTransaction(
   BuildContext context,
-  WidgetRef ref,
-  Transaction updated, {
+  WidgetRef ref, {
+  required Transaction before,
+  required Transaction after,
   required String done,
-  Transaction? undo,
 }) {
-  final repo = ref.read(transactionsRepositoryProvider);
+  final ledger = ref.read(ledgerProvider);
   return changeAndTell(
-    lastingContext(context),
-    () => repo.update(updated),
+    context,
+    () => ledger.change(before, after),
     done: done,
-    undo: undo == null ? null : () => repo.update(undo),
+    undo: () => ledger.change(after, before),
+    undone: '${before.title} quedó como estaba',
   );
 }
