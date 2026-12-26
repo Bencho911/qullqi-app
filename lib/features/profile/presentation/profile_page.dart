@@ -16,13 +16,13 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
-import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
 import 'package:inti/features/profile/presentation/widgets/appearance_picker.dart';
 import 'package:inti/features/profile/presentation/widgets/biometrics_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/business_tile.dart';
 import 'package:inti/features/profile/presentation/widgets/settings_block.dart';
+import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
 
 /// Perfil: tu cuenta de Inti y los ajustes de la app. Las herramientas de la
@@ -216,7 +216,7 @@ class _NoticesTile extends ConsumerWidget {
       hasBusiness: ref.watch(currentUserProvider).hasBusiness,
     );
     final on = ref.watch(noticePrefsProvider).where(kinds.contains).length;
-    final phone = ref.watch(pushPrefsProvider).enabled;
+    final phone = ref.watch(noticesReachPhoneProvider);
     return RowTile(
       leading: const LeadingIcon(AppIcons.bell),
       title: 'Avisos',
