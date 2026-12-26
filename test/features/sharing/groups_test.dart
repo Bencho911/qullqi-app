@@ -75,6 +75,8 @@ void main() {
         ],
       );
       expect(find.text('Estás a mano'), findsOneWidget);
+      // Solo de los grupos: por fuera de ellos sí hay deudas.
+      expect(find.text('En ninguno te deben ni debes.'), findsOneWidget);
       expect(find.byType(Landscape), findsOneWidget);
       expect(find.textContaining(r'$0'), findsNothing);
       expect(find.text('A mano'), findsNWidgets(2));

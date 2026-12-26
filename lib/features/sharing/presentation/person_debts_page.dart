@@ -104,7 +104,7 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
       header: switch (debts) {
         AsyncValue(:final value?) when value.isNotEmpty => NetHeader(
           DebtTotals.of(value),
-          label: 'Entre personas',
+          scope: NetScope.people,
         ),
         AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
         _ => const SizedBox.shrink(),

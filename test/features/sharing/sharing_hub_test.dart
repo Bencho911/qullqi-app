@@ -85,6 +85,36 @@ void main() {
     expect(find.text(r'$2.000'), findsOneWidget);
   });
 
+  testWidgets('si te deben lo mismo que debes no muestra un cero', (
+    tester,
+  ) async {
+    PersonDebt debt(String person, DebtDirection side) => PersonDebt(
+      id: person,
+      person: person,
+      amount: 40000,
+      direction: side,
+      concept: '',
+      date: testNow,
+    );
+    await openRoute(
+      tester,
+      Routes.sharingHub,
+      overrides: [
+        FixedGroups().asOverride,
+        TestDebts(
+          initial: [
+            debt('Marta', DebtDirection.theyOweMe),
+            debt('Beto', DebtDirection.iOwe),
+          ],
+        ).asOverride,
+      ],
+    );
+    expect(find.text('Quedas en cero'), findsOneWidget);
+    expect(find.text(r'Te deben $40.000 y debes lo mismo.'), findsOneWidget);
+    expect(find.text('Estás a mano'), findsNothing);
+    expect(find.text('Marta'), findsNWidgets(2));
+  });
+
   testWidgets('cada cuenta lleva a donde se resuelve', (tester) async {
     await openRoute(tester, Routes.sharingHub);
     await tapText(tester, 'Viaje a Cartagena');

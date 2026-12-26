@@ -82,6 +82,9 @@ void main() {
       await tapText(tester, 'Laura');
       await tapText(tester, 'Ya le pagué');
       expect(find.text('Estás a mano'), findsOneWidget);
+      // De las deudas sueltas. En los grupos todavía hay cuentas pendientes, y
+      // decir "no le debes a nadie" sería mentira.
+      expect(find.text('No queda ninguna deuda pendiente.'), findsOneWidget);
       final art = tester.widget<Landscape>(find.byType(Landscape));
       expect(art.showSun, isTrue);
       expect(art.sunLevel, greaterThan(0.5));
@@ -94,7 +97,8 @@ void main() {
       await tapText(tester, 'Andrés');
       await tapText(tester, 'Ya me pagó');
       expect(find.text(r'Andrés te pagó $45.000'), findsOneWidget);
-      expect(find.text('A ti nadie te debe.'), findsOneWidget);
+      // En el grupo de la casa Laura sí te debe: aquí no se promete que no.
+      expect(find.text('Aquí nadie te debe.'), findsOneWidget);
       await tapText(tester, 'Deshacer');
       expect(find.text('En total te deben'), findsOneWidget);
     });
