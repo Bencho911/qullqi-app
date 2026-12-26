@@ -188,9 +188,8 @@ class _CelebrationState extends State<Celebration>
       ),
     );
 
-    final size = MediaQuery.sizeOf(context);
     // En horizontal el amanecer va al lado: arriba no cabría.
-    if (size.height < 480 && size.width > size.height) {
+    if (isShortLandscape(context)) {
       return Scaffold(
         backgroundColor: c.page,
         body: Row(
