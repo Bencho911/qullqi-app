@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -21,6 +22,8 @@ import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/refresh_investments.dart';
 import 'package:inti/features/investments/presentation/widgets/investment_gate.dart';
 import 'package:inti/features/investments/presentation/widgets/investment_row.dart';
+import 'package:inti/features/investments/presentation/widgets/maturity_field.dart';
+import 'package:inti/features/investments/presentation/widgets/renew_sheet.dart';
 
 /// Una inversión: cuánto vale, cuánto ha ganado y cuándo se puede retirar.
 class InvestmentDetailPage extends ConsumerStatefulWidget {
@@ -49,6 +52,29 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
           'No pudimos reconectar ${i.place}. Sigues viendo el último valor.',
     );
     if (ok && mounted) showToast(context, 'Reconectamos ${i.place}');
+  }
+
+  /// La fecha que dice el banco. En el que se lleva a mano nadie más la sabe.
+  Future<void> _changeMaturity(Investment i) async {
+    final now = ref.read(clockProvider)();
+    final day = await pickMaturity(
+      context,
+      now: now,
+      // Pudo vencer después de anotarlo.
+      first: i.openedOn,
+      initial: i.maturity,
+    );
+    if (day == null || day == i.maturity || !mounted) return;
+    await changeAndTell(
+      context,
+      () => _repo.update(i.copyWith(maturity: day)),
+      done:
+          '${i.name} ${day.isBefore(dateOnly(now)) ? 'venció' : 'vence'} el '
+          '${Dates.day(day, now)}',
+      undo: () => _repo.update(i),
+      undone: '${i.name} quedó como estaba',
+      failed: 'No pudimos cambiar la fecha. Sigue como estaba.',
+    );
   }
 
   Future<void> _remove(Investment i) async {
@@ -132,17 +158,25 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
             )
           : null,
       children: [
+        FreshnessNotice([investmentsProvider]),
         if (i.needsReconnect)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
             child: InlineNotice(
-              tone: MessageTone.warning,
+              tone: MessageTone.danger,
               icon: AppIcons.disconnect,
               title: 'Venció el permiso de ${i.place}',
               message: 'Reconéctala para ver cuánto vale hoy.',
             ),
           ),
-        if (i.maturity != null) _Maturity(investment: i, now: now),
+        if (i.maturity != null)
+          _Maturity(
+            investment: i,
+            now: now,
+            onChange: i.isManual ? () => unawaited(_changeMaturity(i)) : null,
+          )
+        else if (i.isManual && i.kind == InvestmentKind.cdt)
+          _NoMaturity(onSet: () => unawaited(_changeMaturity(i))),
         _Behavior(investment: i, now: now),
         _More(
           investment: i,
@@ -166,7 +200,7 @@ class _Behavior extends StatelessWidget {
     final i = investment;
     return Section(
       title: 'Cómo se comporta',
-      first: i.maturity == null,
+      first: i.maturity == null && i.kind != InvestmentKind.cdt,
       children: [
         SectionNote(i.kind.risk),
         FactList(
@@ -237,12 +271,54 @@ class _More extends StatelessWidget {
   }
 }
 
-/// Cuánto falta para que venza: el plazo como barra y el sol en hoy.
+/// No se sabe cuándo vence, y sin eso no hay aviso.
+class _NoMaturity extends StatelessWidget {
+  const _NoMaturity({required this.onSet});
+
+  final VoidCallback onSet;
+
+  @override
+  Widget build(BuildContext context) => Section(
+    title: 'Cuándo vence',
+    first: true,
+    children: [
+      const SectionNote(
+        'Falta la fecha. Si la pones, te avisamos una semana antes.',
+      ),
+      _MaturityAction(label: 'Poner la fecha', onTap: onSet),
+    ],
+  );
+}
+
+/// Un botón de texto alineado con lo que hay encima.
+class _MaturityAction extends StatelessWidget {
+  const _MaturityAction({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: Padding(
+      // El botón trae su aire: su texto queda en el margen.
+      padding: const EdgeInsets.only(left: AppSpace.gutter - AppSpace.sm),
+      child: AppButton.text(label: label, onPressed: onTap),
+    ),
+  );
+}
+
+/// Cuánto falta para que venza: el plazo como barra y una raya en hoy. El que
+/// se lleva a mano se puede corregir y, ya vencido, renovar: un CDT que nadie
+/// retira suele renovarse solo.
 class _Maturity extends StatelessWidget {
-  const _Maturity({required this.investment, required this.now});
+  const _Maturity({required this.investment, required this.now, this.onChange});
 
   final Investment investment;
   final DateTime now;
+
+  /// Cambiar la fecha; `null` si la trae el banco.
+  final VoidCallback? onChange;
 
   @override
   Widget build(BuildContext context) {
@@ -252,6 +328,8 @@ class _Maturity extends StatelessWidget {
     final total = daysBetween(i.openedOn, due);
     final done = daysBetween(i.openedOn, now).clamp(0, total < 0 ? 0 : total);
     final style = AppTypography.small.copyWith(color: context.colors.inkMuted);
+    // De uno a mano solo se sabe desde cuándo está anotado, no cuándo se abrió.
+    final since = i.isManual ? ' desde el ${Dates.day(i.openedOn, now)}' : '';
     return Section(
       title: 'Cuándo vence',
       first: true,
@@ -286,7 +364,7 @@ class _Maturity extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpace.sm),
-          TodayLegend('Hoy: van $done de $total días.'),
+          TodayLegend('Hoy: van $done de $total días$since.'),
         ],
         SectionNote(
           left < 0
@@ -294,6 +372,19 @@ class _Maturity extends StatelessWidget {
                     'renovó o si ya te devolvieron la plata.'
               : 'Ese día puedes renovarlo o retirar la plata en ${i.place}.',
         ),
+        if (onChange != null && left <= 0)
+          Padding(
+            padding: AppSpace.side.copyWith(
+              top: AppSpace.xs,
+              bottom: AppSpace.xs,
+            ),
+            child: AppButton.secondary(
+              label: 'Lo renové',
+              onPressed: () => unawaited(renewInvestment(context, i)),
+            ),
+          ),
+        if (onChange case final change?)
+          _MaturityAction(label: 'Cambiar vencimiento', onTap: change),
       ],
     );
   }

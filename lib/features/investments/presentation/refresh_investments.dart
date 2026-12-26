@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
@@ -8,10 +9,19 @@ import 'package:inti/features/investments/domain/investment.dart';
 /// Pide el valor de hoy y cuenta qué se actualizó de verdad. Lo que se lleva a
 /// mano no se actualiza solo, y lo que tiene el permiso vencido, tampoco.
 Future<void> refreshInvestments(BuildContext context, WidgetRef ref) async {
+  var updated = false;
   try {
-    await ref.read(investmentsRepositoryProvider).sync();
+    // Si la lista no había cargado, también se vuelve a pedir.
+    final (_, failed) = await (
+      ref.read(investmentsRepositoryProvider).sync(),
+      retryFailed(ref, [investmentsProvider]),
+    ).wait;
+    updated = failed == null;
   } on Object {
-    if (!context.mounted) return;
+    // Se dice abajo.
+  }
+  if (!context.mounted) return;
+  if (!updated) {
     showToast(
       context,
       'No pudimos actualizar tus inversiones. Ves los últimos valores.',
@@ -19,7 +29,6 @@ Future<void> refreshInvestments(BuildContext context, WidgetRef ref) async {
     );
     return;
   }
-  if (!context.mounted) return;
   final linked = (ref.read(investmentsProvider).value ?? const <Investment>[])
       .where((i) => !i.isManual)
       .toList();
@@ -36,13 +45,13 @@ Future<void> refreshInvestments(BuildContext context, WidgetRef ref) async {
     showToast(context, 'Actualizamos tus inversiones');
     return;
   }
-  final missing = expired.length == 1
+  final waiting = expired.length == 1
       ? 'Falta ${expired.single.place}.'
       : 'Faltan ${expired.length}.';
   showToast(
     context,
     'Actualizamos ${linked.length - expired.length} de ${linked.length} '
-    'inversiones. $missing',
+    'inversiones. $waiting',
     kind: ToastKind.info,
   );
 }

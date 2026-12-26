@@ -4,13 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -30,9 +33,9 @@ class InvestmentsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final investments = ref.watch(investmentsProvider);
     final scope = ref.watch(scopeProvider);
-    final all = investments.value;
+    final business = ref.watch(currentUserProvider).hasBusiness;
     final mine =
-        (all ?? const <Investment>[])
+        (investments.value ?? const <Investment>[])
             .where((i) => i.ownership.visibleIn(scope))
             .toList()
           ..sort((a, b) => b.value.compareTo(a.value));
@@ -40,7 +43,7 @@ class InvestmentsPage extends ConsumerWidget {
       return AppPage.sky(
         title: 'Inversiones',
         actions: const [ScopeAction()],
-        header: investments.hasValue || investments.hasError
+        header: investments.hasValue || investments.failed
             ? const SizedBox.shrink()
             : const SkySkeleton(caption: false, parts: true),
         children: [
@@ -48,8 +51,12 @@ class InvestmentsPage extends ConsumerWidget {
             value: investments,
             what: 'tus inversiones',
             onRetry: () => ref.invalidate(investmentsProvider),
-            loading: const LoadingRows(count: 5),
-            builder: (value) => value.isEmpty
+            loading: LoadingRows(
+              count: 5,
+              onRetry: () => ref.invalidate(investmentsProvider),
+            ),
+            // Con el negocio oculto no hay otra parte que ofrecer.
+            builder: (value) => value.isEmpty || !business
                 ? const _NoneYet()
                 : _NoneInScope(scope: scope, elsewhere: value.length),
           ),
@@ -98,15 +105,7 @@ class InvestmentsPage extends ConsumerWidget {
         ),
       ],
       children: [
-        if (investments.hasError)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.md),
-            child: InlineNotice(
-              icon: AppIcons.offline,
-              title: 'No pudimos actualizar tus inversiones',
-              message: 'Ves los últimos valores que guardamos.',
-            ),
-          ),
+        FreshnessNotice([investmentsProvider]),
         _MaturityNotice(investments: mine, now: now),
         Section(
           title: mine.length == 1 ? 'Tu inversión' : 'Tus inversiones',

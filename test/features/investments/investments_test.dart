@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,9 +15,12 @@ import 'package:inti/features/accounts/data/accounts_repository.dart'
     show ConnectionFailure;
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/rates.dart';
+import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart'
+    show connectTimeout;
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/domain/investment_source.dart';
+import 'package:inti/features/investments/presentation/widgets/rate_field.dart';
 import 'package:inti/features/networth/presentation/widgets/step_chart.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
@@ -74,9 +79,20 @@ class _Fund extends MockInvestmentsRepository {
   Future<List<Investment>> connect(
     InvestmentSource source, {
     Ownership ownership = Ownership.personal,
+    String? requestId,
   }) async {
     await _answer('connect ${source.id} ${ownership.name}');
-    return await super.connect(source, ownership: ownership);
+    return await super.connect(
+      source,
+      ownership: ownership,
+      requestId: requestId,
+    );
+  }
+
+  @override
+  Future<void> update(Investment investment) async {
+    await _answer('update ${investment.id}');
+    return await super.update(investment);
   }
 
   @override
@@ -89,9 +105,11 @@ class _Fund extends MockInvestmentsRepository {
     String? institution,
     DateTime? maturity,
     double? annualRate,
+    String? requestId,
   }) async {
     await _answer('add $name');
     return await super.addManual(
+      requestId: requestId,
       name: name,
       kind: kind,
       invested: invested,
@@ -133,6 +151,46 @@ class _BrokenGoals implements PlansRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// Trae la lista una vez, y la siguiente actualización falla.
+class _Stale extends MockInvestmentsRepository {
+  _Stale() : super(now: () => testNow, latency: Duration.zero);
+
+  @override
+  Stream<List<Investment>> watch() {
+    final out = StreamController<List<Investment>>();
+    out.onCancel = super.watch().listen((value) {
+      out
+        ..add(value)
+        ..addError(Exception('sin respuesta'));
+    }).cancel;
+    return out.stream;
+  }
+}
+
+/// Un CDT a mano que vence [maturity], con lo demás igual.
+_Fund _withCdt(DateTime? maturity) {
+  final fund = _Fund();
+  unawaited(
+    fund.addManual(
+      name: 'CDT Coopcentral',
+      kind: InvestmentKind.cdt,
+      institution: 'Coopcentral',
+      invested: 5000000,
+      value: 5120000,
+      ownership: Ownership.personal,
+      maturity: maturity,
+      annualRate: 0.105,
+    ),
+  );
+  fund.calls.clear();
+  return fund;
+}
+
+Investment _cdtOf(ProviderContainer c) => c
+    .read(investmentsProvider)
+    .requireValue
+    .firstWhere((i) => i.id == 'manual-0');
 
 Override _fund(InvestmentsRepository repo) =>
     investmentsRepositoryProvider.overrideWith((_) => repo);
@@ -217,6 +275,81 @@ void main() {
       expect(perYear(0.098), '9,8 % al año');
       expect(perYear(0.27), '27 % al año');
       expect(perYear(0.08), '8 % al año');
+    });
+
+    test('el mismo día, unos meses después', () {
+      expect(inMonths(DateTime(2026, 10, 24), 3), DateTime(2027, 1, 24));
+      // Febrero es más corto: su último día.
+      expect(inMonths(DateTime(2026, 11, 30), 3), DateTime(2027, 2, 28));
+    });
+
+    test('la tasa se escribe y se lee igual', () {
+      for (final (text, rate) in [
+        ('9,8', 0.098),
+        ('10', 0.1),
+        ('8,25', 0.0825),
+        ('100', 1.0),
+      ]) {
+        expect(rateFrom(text), closeTo(rate, 1e-9), reason: text);
+        expect(rateText(rate), text);
+      }
+      expect(rateText(null), isEmpty);
+      expect(rateError(''), isNull);
+      expect(rateError('980'), isNotNull);
+    });
+
+    group('al renovar un CDT', () {
+      final before = Investment(
+        id: 'c',
+        name: 'CDT',
+        kind: InvestmentKind.cdt,
+        ownership: Ownership.personal,
+        invested: 5000000,
+        value: 5120000,
+        openedOn: DateTime(2026, 4, 21),
+        maturity: DateTime(2026, 10, 21),
+        annualRate: 0.105,
+        status: ConnectionStatus.manual,
+        lastSync: DateTime(2026, 10, 14),
+      );
+      Investment renew(int value, {int added = 0, double? rate = 0.09}) =>
+          before.renewed(
+            until: DateTime(2027, 4, 21),
+            value: value,
+            added: added,
+            annualRate: rate,
+            now: now,
+          );
+
+      test('el plazo nuevo empieza donde acabó el anterior', () {
+        final after = renew(5262000);
+        expect(after.openedOn, DateTime(2026, 10, 21));
+        expect(after.maturity, DateTime(2027, 4, 21));
+        expect(after.annualRate, 0.09);
+        expect(after.lastSync, now);
+        expect(renew(5262000, rate: null).annualRate, isNull);
+      });
+
+      test('con todo adentro, lo ganado sigue contando', () {
+        expect(renew(5262000).invested, 5000000);
+        expect(renew(5262000).gain, 262000);
+      });
+
+      test('la plata nueva no es ganancia', () {
+        final after = renew(8262000, added: 3000000);
+        expect(after.invested, 8000000);
+        expect(after.gain, 262000);
+      });
+
+      test('sacar una parte no es una pérdida', () {
+        expect(renew(5000000).gain, 0);
+        expect(renew(3000000).invested, 3000000);
+        expect(renew(3000000).gain, 0);
+        // Sacó lo ganado y puso más: solo queda lo que es suyo.
+        final after = renew(6000000, added: 2000000);
+        expect(after.invested, 6000000);
+        expect(after.gain, 0);
+      });
     });
 
     test('días para el vencimiento', () {
@@ -370,6 +503,15 @@ void main() {
       expect(items.any((i) => i.id == 'cripto-bitcoin'), isFalse);
     });
 
+    test('repetir la misma solicitud no la trae dos veces', () async {
+      final source = InvestmentSources.byId('bancolombia')!;
+      final before = (await repo.watch().first).length;
+      final first = await repo.connect(source, requestId: 'a');
+      final again = await repo.connect(source, requestId: 'a');
+      expect(again.map((i) => i.id), first.map((i) => i.id));
+      expect(await repo.watch().first, hasLength(before + first.length));
+    });
+
     test('reconectar deja la inversión al día', () async {
       await repo.reconnect('pension-proteccion');
       final p = (await repo.watch().first).firstWhere(
@@ -406,6 +548,38 @@ void main() {
       // El CDT del negocio vence en 6 días: se destaca arriba.
       expect(find.text('CDT Confiar vence en 6 días'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('cada una dice cuánto ha rendido, para compararlas', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.investments);
+      expect(find.text(r'+$87.500 (2,9 %)'), findsOneWidget);
+      expect(find.text(r'−$126.000 (6,3 %)'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          RegExp('^Acciones y ETF.*Perdiste 126.000 pesos, el 6,3 %'),
+        ),
+        findsOne,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('si no se pudo actualizar, lo dice y deja reintentar', (
+      tester,
+    ) async {
+      for (final route in [
+        Routes.investments,
+        Routes.investment('cdt-bancolombia'),
+      ]) {
+        await openRoute(tester, route, overrides: [_fund(_Stale())]);
+        expect(
+          find.text('No pudimos actualizar tus inversiones'),
+          findsOneWidget,
+        );
+        expect(find.text('Reintentar'), findsOneWidget);
+      }
     });
 
     testWidgets('la vista Personal deja fuera lo del negocio', (tester) async {
@@ -518,11 +692,149 @@ void main() {
       expect(find.textContaining('Hoy: van'), findsNothing);
     });
 
+    testWidgets('un CDT a mano ya vencido se renueva, y se puede deshacer', (
+      tester,
+    ) async {
+      final container = await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(_withCdt(DateTime(2026, 10, 21)))],
+      );
+      expect(find.text('Venció hace 3 días'), findsOneWidget);
+      await tapText(tester, 'Lo renové');
+      // Sin decir hasta cuándo no se guarda.
+      await tapText(tester, 'Guardar renovación');
+      expect(find.text('Elige hasta cuándo va ahora.'), findsOneWidget);
+      // El plazo corre desde que venció, no desde hoy.
+      await tapText(tester, '6 meses más');
+      expect(find.text('Vence el 21 de abril de 2027.'), findsOneWidget);
+      await writeIn(tester, '¿Con cuánto se renovó?', '5262000');
+      expect(
+        find.text(r'Ganaste $262.000 desde que lo abriste.'),
+        findsOneWidget,
+      );
+      await writeIn(
+        tester,
+        '¿Qué porcentaje te paga al año? (opcional)',
+        '9,1',
+      );
+      await tapText(tester, 'Guardar renovación');
+      expect(
+        find.text('Renovamos CDT Coopcentral hasta el 21 de abril de 2027'),
+        findsOneWidget,
+      );
+      expect(find.text('Vence en 179 días'), findsOneWidget);
+      expect(find.text('9,1 % al año'), findsOneWidget);
+      expect(find.text('Lo renové'), findsNothing);
+      expect(_cdtOf(container).value, 5262000);
+      expect(_cdtOf(container).gain, 262000);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Venció hace 3 días'), findsOneWidget);
+      expect(_cdtOf(container).value, 5120000);
+      expect(_cdtOf(container).annualRate, 0.105);
+    });
+
+    testWidgets('la plata nueva de una renovación no se cuenta como ganada', (
+      tester,
+    ) async {
+      final container = await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(_withCdt(DateTime(2026, 10, 21)))],
+      );
+      await tapText(tester, 'Lo renové');
+      await tapText(tester, '6 meses más');
+      await writeIn(tester, '¿Con cuánto se renovó?', '8120000');
+      await tapText(tester, 'Le puse plata nueva');
+      await tapText(tester, 'Guardar renovación');
+      expect(find.text('Escribe cuánta plata nueva pusiste.'), findsOneWidget);
+      await writeIn(tester, '¿Cuánta plata nueva?', '3000000');
+      expect(
+        find.text(r'Ganaste $120.000 desde que lo abriste.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Guardar renovación');
+      expect(_cdtOf(container).invested, 8000000);
+      expect(_cdtOf(container).gain, 120000);
+    });
+
+    testWidgets('cerrar la renovación a medias pregunta', (tester) async {
+      await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(_withCdt(DateTime(2026, 10, 21)))],
+      );
+      await tapText(tester, 'Lo renové');
+      await tapText(tester, '6 meses más');
+      await closeSheet(tester);
+      expect(find.text('¿Descartar la renovación?'), findsOneWidget);
+    });
+
+    testWidgets('la fecha de un CDT a mano se corrige en el calendario', (
+      tester,
+    ) async {
+      final container = await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(_withCdt(DateTime(2027, 4, 24)))],
+      );
+      // Todavía no vence: no hay nada que renovar.
+      expect(find.text('Lo renové'), findsNothing);
+      // De uno a mano no se sabe cuándo se abrió: no se da por empezado hoy.
+      expect(
+        find.text('Hoy: van 0 de 182 días desde el 24 de octubre.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Cambiar vencimiento');
+      await tapText(tester, '15');
+      await tapText(tester, 'Elegir fecha');
+      expect(_cdtOf(container).maturity, DateTime(2027, 4, 15));
+      expect(
+        find.text('CDT Coopcentral vence el 15 de abril de 2027'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Deshacer');
+      expect(_cdtOf(container).maturity, DateTime(2027, 4, 24));
+    });
+
+    testWidgets('sin fecha, el detalle deja ponerla', (tester) async {
+      final container = await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(_withCdt(null))],
+      );
+      expect(find.textContaining('Falta la fecha.'), findsOneWidget);
+      await tapText(tester, 'Poner la fecha');
+      // Se abre tres meses adelante: el plazo más común.
+      await tapText(tester, '15');
+      await tapText(tester, 'Elegir fecha');
+      expect(_cdtOf(container).maturity, DateTime(2027, 1, 15));
+      expect(find.text('Cambiar vencimiento'), findsOneWidget);
+    });
+
+    testWidgets('la de un CDT conectado la trae el banco', (tester) async {
+      await openRoute(tester, Routes.investment('cdt-bancolombia'));
+      expect(find.text('Cambiar vencimiento'), findsNothing);
+      expect(find.text('Lo renové'), findsNothing);
+    });
+
     testWidgets('reconectar una inversión con el permiso vencido', (
       tester,
     ) async {
       await openRoute(tester, Routes.investment('pension-proteccion'));
       expect(find.text('Venció el permiso de Protección'), findsOneWidget);
+      // Igual de grave que en la lista.
+      expect(
+        tester
+            .widget<InlineNotice>(
+              find.widgetWithText(
+                InlineNotice,
+                'Venció el permiso de Protección',
+              ),
+            )
+            .tone,
+        MessageTone.danger,
+      );
       await tapText(tester, 'Reconectar Protección');
       expect(find.text('Reconectamos Protección'), findsOneWidget);
       expect(find.text('Venció el permiso de Protección'), findsNothing);
@@ -618,11 +930,115 @@ void main() {
 
     testWidgets('el vencimiento se ve como fecha', (tester) async {
       await openRoute(tester, Routes.addInvestment);
-      await tapText(tester, '3 meses');
+      await tapText(tester, 'En 3 meses');
       expect(find.text('Vence el 24 de enero de 2027.'), findsOneWidget);
       // Cambiar solo eso ya cuenta como algo por guardar.
       await closeTask(tester);
       expect(find.text('¿Descartar esta inversión?'), findsOneWidget);
+    });
+
+    testWidgets('se puede poner la fecha exacta que dice el banco', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await openRoute(
+        tester,
+        Routes.addInvestment,
+        overrides: [_fund(_Fund())],
+      );
+      await writeIn(tester, '¿Cómo la llamas?', 'Mi CDT');
+      await writeIn(tester, '¿Cuánto pusiste?', '1000000');
+      await tapText(tester, 'Otra fecha');
+      await tapText(tester, '15');
+      await tapText(tester, 'Elegir fecha');
+      // El chip dice cuál, y el lector, que se puede cambiar.
+      expect(
+        find.bySemanticsLabel('15 de enero de 2027. Cambiar'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Agregar inversión');
+      expect(_cdtOf(container).maturity, DateTime(2027, 1, 15));
+      handle.dispose();
+    });
+
+    testWidgets('arrepentirse de agregarla a mano vuelve a la lista con la '
+        'búsqueda', (tester) async {
+      await openRoute(tester, Routes.connectInvestment);
+      await tester.enterText(find.byType(TextField), 'Coopcentral');
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Agregar «Coopcentral» a mano');
+      expect(find.text('Inversión a mano'), findsWidgets);
+      expect(find.widgetWithText(TextField, 'Coopcentral'), findsOneWidget);
+      await closeTask(tester);
+      expect(find.text('Inversión a mano'), findsNothing);
+      expect(find.text('Conectar un banco o fondo'), findsWidgets);
+      expect(find.widgetWithText(TextField, 'Coopcentral'), findsOneWidget);
+    });
+
+    testWidgets('al guardarla a mano se cierran las dos y se ve', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.connectInvestment);
+      await tapText(tester, 'Skandia');
+      await writeIn(tester, '¿Cómo la llamas?', 'Mi fondo');
+      await writeIn(tester, '¿Cuánto pusiste?', '1000000');
+      await tapText(tester, 'Agregar inversión');
+      expect(find.text('Agregamos Mi fondo'), findsOneWidget);
+      expect(find.text('Fondo de inversión en Skandia'), findsOneWidget);
+      await goBack(tester);
+      expect(find.text('Conectar un banco o fondo'), findsNothing);
+      expect(container.read(routerProvider).state.uri.path, Routes.home);
+    });
+
+    testWidgets('si el banco no contesta, no encierra ni dice que falló', (
+      tester,
+    ) async {
+      final fund = _Fund()..hold = Completer<void>();
+      final container = await openRoute(
+        tester,
+        Routes.connectInvestment,
+        overrides: [_fund(fund)],
+      );
+      await tapText(tester, 'Davivienda');
+      await accept(tester);
+      await tester.tap(find.text('Conectar Davivienda').last);
+      await tester.pump();
+      await tester.pump(connectTimeout);
+      await tester.pumpAndSettle();
+      expect(find.text('No sabemos si quedó conectada'), findsWidgets);
+      expect(find.textContaining('No se guardó nada'), findsNothing);
+      // Volver a intentar no la trae dos veces.
+      final before = container.read(investmentsProvider).requireValue.length;
+      await tester.tap(find.text('Volver a intentar'));
+      await tester.pump();
+      expect(find.text('Conectando con Davivienda'), findsOneWidget);
+      fund.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos Davivienda'), findsWidgets);
+      expect(
+        container.read(investmentsProvider).requireValue,
+        hasLength(before + 1),
+      );
+    });
+
+    testWidgets('el atrás del sistema responde mientras conecta', (
+      tester,
+    ) async {
+      final fund = _Fund()..hold = Completer<void>();
+      await openRoute(
+        tester,
+        Routes.connectInvestment,
+        overrides: [_fund(fund)],
+      );
+      await tapText(tester, 'Davivienda');
+      await accept(tester);
+      await tester.tap(find.text('Conectar Davivienda').last);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('No sabemos si quedó conectada'), findsWidgets);
+      await tapText(tester, 'Ver tus inversiones');
+      expect(find.text('No sabemos si quedó conectada'), findsNothing);
     });
 
     testWidgets('conectar un banco trae sus inversiones', (tester) async {
@@ -742,6 +1158,72 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(find.text('En 5 años tendrías'), findsOneWidget);
+    });
+
+    testWidgets('con un teclado físico, las flechas leen otro año', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.simulator);
+      bool onChart() =>
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<StepChart>() !=
+          null;
+      for (var i = 0; i < 20 && !onChart(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(onChart(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('En 4 años tendrías'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(find.text('En 5 años tendrías'), findsOneWidget);
+    });
+
+    testWidgets('el resultado se oye una sola vez, se escriba o se elija', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      List<String> spoken() {
+        final out = <String>[];
+        void visit(SemanticsNode n) {
+          final d = n.getSemanticsData();
+          if (d.flagsCollection.isLiveRegion && !n.isMergedIntoParent) {
+            out.add(d.label);
+          }
+          n.visitChildren((c) {
+            visit(c);
+            return true;
+          });
+        }
+
+        visit(
+          tester
+              .binding
+              .renderViews
+              .first
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!,
+        );
+        return out;
+      }
+
+      await openRoute(tester, Routes.simulator);
+      await tapText(tester, '12 % al año');
+      final p = projectGrowth(
+        initial: 0,
+        monthly: 100000,
+        months: 60,
+        annualRate: 0.12,
+      );
+      expect(spoken(), ['En 5 años tendrías: ${Cop.spoken(p.finalValue)}']);
+      // Con el teclado abierto lo dice la franja que está encima de él.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await writeIn(tester, '¿Cuánto pones cada mes?', '250000');
+      expect(spoken(), [startsWith('En 5 años tendrías')]);
+      handle.dispose();
     });
 
     testWidgets('con una meta compara llegar guardando o invirtiendo', (
