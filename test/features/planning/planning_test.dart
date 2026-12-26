@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
     show ProviderContainer, ProviderScope, Ref;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -241,6 +242,12 @@ Stream<T> Function(Ref) worksOnce<T>(Stream<T> Function() data) {
     asked = true;
     return data();
   };
+}
+
+/// Los datos de siempre, pero llegan cuando se abre [gate].
+Stream<T> _after<T>(Completer<void> gate, Stream<T> Function() data) async* {
+  await gate.future;
+  yield* data();
 }
 
 class _FailingTransactions implements TransactionsRepository {
@@ -1567,6 +1574,57 @@ void main() {
         await open(tester, route);
         expect(find.text(title), findsOneWidget);
         expect(tester.widget<AppPage>(find.byType(AppPage)).sky, isTrue);
+      });
+    }
+
+    final transactions = MockTransactionsRepository(
+      now: () => testNow,
+      latency: Duration.zero,
+    );
+    final plans = MockPlansRepository(
+      now: () => testNow,
+      latency: Duration.zero,
+    );
+    for (final (name, route, late) in [
+      (
+        'Pagos',
+        Routes.payments,
+        (Completer<void> gate) => transactionsProvider.overrideWith(
+          (ref) => _after(gate, transactions.watch),
+        ),
+      ),
+      (
+        'Presupuestos',
+        Routes.budgets,
+        (Completer<void> gate) => transactionsProvider.overrideWith(
+          (ref) => _after(gate, transactions.watch),
+        ),
+      ),
+      (
+        'un presupuesto',
+        Routes.budget('b-mercado'),
+        (Completer<void> gate) => transactionsProvider.overrideWith(
+          (ref) => _after(gate, transactions.watch),
+        ),
+      ),
+      (
+        'una meta',
+        Routes.goal('g-emergencia'),
+        (Completer<void> gate) =>
+            goalsProvider.overrideWith((ref) => _after(gate, plans.watchGoals)),
+      ),
+    ]) {
+      testWidgets('$name: al llegar los datos nada salta', (tester) async {
+        final gate = Completer<void>();
+        await open(tester, route, size: phone, overrides: [late(gate)]);
+        // Solo lo que se ve: debajo sigue montado el Inicio.
+        double top(Type first) => tester.getTopLeft(find.byType(first)).dy;
+        final before = top(LoadingRows);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(LoadingRows), findsNothing);
+        // Lo primero que va debajo del cielo.
+        expect(top(FreshnessNotice), closeTo(before, 4));
       });
     }
 
