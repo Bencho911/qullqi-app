@@ -24,6 +24,7 @@ import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -743,12 +744,65 @@ void main() {
         find.text('Vas a tiempo: llegas en abril de 2027'),
         findsOneWidget,
       );
+      // Lo suyo más su parte en las compartidas: lo mismo que dice el Inicio.
+      expect(headline('6.720.000 pesos'), findsOneWidget);
       expect(
         find.text(
-          'Sigue en tus cuentas y dentro de tu disponible para gastar.',
+          'Sigue en tus cuentas y dentro de tu disponible para gastar. '
+          r'$1.200.000 son de metas con otras personas.',
         ),
         findsOneWidget,
       );
+      expect(find.text('tu parte'), findsOneWidget);
+    });
+
+    testWidgets('en Negocio no cuentan las que tiene con otras personas', (
+      tester,
+    ) async {
+      await open(tester, Routes.goals, prefs: {'scope': 'business'});
+      expect(headline('1.200.000 pesos'), findsOneWidget);
+      expect(find.textContaining('son de metas con otras'), findsNothing);
+      expect(find.text('tu parte'), findsNothing);
+    });
+
+    testWidgets('si las compartidas no cargan, no dice que no hay', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Routes.goals,
+        overrides: [
+          sharedGoalsProvider.overrideWith(
+            (ref) => Stream.error(Exception('falla')),
+          ),
+        ],
+      );
+      expect(headline('5.520.000 pesos'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'No cuenta tus metas compartidas: no pudimos cargarlas.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No pudimos cargarlas. Toca para ver'), findsOneWidget);
+      expect(find.text('Ahorra con tu pareja o tus amigos'), findsNothing);
+    });
+
+    testWidgets('con solo metas compartidas también dice cuánto separó', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Routes.goals,
+        overrides: [plansRepositoryProvider.overrideWithValue(FakePlans())],
+      );
+      expect(headline('1.200.000 pesos'), findsOneWidget);
+      expect(
+        find.textContaining('Las que tienes son con otras personas'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Crear');
+      expect(find.text('Meta nueva'), findsWidgets);
     });
 
     testWidgets('avisa si se separó más de lo que hay', (tester) async {

@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -14,7 +16,9 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/planning/data/savings.dart';
 import 'package:inti/features/planning/presentation/planning_controller.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
@@ -27,7 +31,7 @@ class GoalsHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (ref.watch(goalsViewProvider)) {
-      AsyncValue(:final value?) when value.goals.isNotEmpty => PlanHeader(
+      AsyncValue(:final value?) when !value.isEmpty => PlanHeader(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -35,11 +39,7 @@ class GoalsHeader extends ConsumerWidget {
               key: ValueKey(value.scope),
               label: 'Separado para tus metas',
               value: value.saved,
-              // Si ya se gastó una parte, decir que sigue ahí sería mentira.
-              caption: value.overcommitted
-                  ? 'Está dentro de tu disponible para gastar.'
-                  : 'Sigue en tus cuentas y dentro de tu disponible para '
-                        'gastar.',
+              caption: _whereItIs(value),
             ),
             if (value.saved > 0 &&
                 value.inAccounts != null &&
@@ -49,7 +49,22 @@ class GoalsHeader extends ConsumerWidget {
         ),
       ),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const SkySkeleton(),
+      // Con el aire de la barra y su total.
+      _ => const SkySkeleton(chart: 100),
+    };
+  }
+
+  static String _whereItIs(GoalsView v) {
+    // Si ya se gastó una parte, decir que sigue ahí sería mentira.
+    final where = v.overcommitted
+        ? 'Está dentro de tu disponible para gastar.'
+        : 'Sigue en tus cuentas y dentro de tu disponible para gastar.';
+    final Savings(:shared, :sharedFailed) = v.savings;
+    return switch (shared) {
+      _ when sharedFailed =>
+        '$where No cuenta tus metas compartidas: no pudimos cargarlas.',
+      0 => where,
+      _ => '$where ${Cop.format(shared)} son de metas con otras personas.',
     };
   }
 }
@@ -70,7 +85,12 @@ class _InAccounts extends StatelessWidget {
     final total = v.inAccounts!;
     // En miles: para repartir el ancho no hace falta más detalle.
     int share(int money) => math.max(1, money ~/ 1000);
-    final goals = v.goals.where((g) => g.saved > 0);
+    // Las compartidas van juntas, al final: en la lista también son una fila.
+    final parts = [
+      for (final g in v.goals)
+        if (g.saved > 0) g.saved,
+      if (v.savings.shared > 0) v.savings.shared,
+    ];
     return Padding(
       padding: AppSpace.side.copyWith(top: AppSpace.md),
       child: Column(
@@ -83,9 +103,9 @@ class _InAccounts extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 2,
                 children: [
-                  for (final (i, g) in goals.indexed)
+                  for (final (i, saved) in parts.indexed)
                     Expanded(
-                      flex: share(g.saved),
+                      flex: share(saved),
                       child: ColoredBox(
                         color: c.terraces[i % c.terraces.length],
                       ),
@@ -120,17 +140,16 @@ class GoalsSliver extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Se piden junto con las metas: si esperaran a que cargaran, tardarían el
-    // doble. Mientras no lleguen no se inventa cuántas hay.
-    final shared = ref.watch(sharedGoalsProvider).value?.length;
-    return switch (ref.watch(goalsViewProvider)) {
-      AsyncValue(:final value?) when value.goals.isEmpty => SliverToBoxAdapter(
-        child: _Empty(value, shared: shared),
+    final view = ref.watch(goalsViewProvider);
+    return switch (view) {
+      AsyncValue(:final value?) when value.isEmpty => SliverToBoxAdapter(
+        child: _Empty(value),
       ),
-      AsyncValue(:final value?) => _GoalsList(value, shared: shared),
+      AsyncValue(:final value?) => _GoalsList(value),
       AsyncError() => SliverToBoxAdapter(
         child: LoadError(
           what: 'tus metas',
+          retrying: view.isLoading,
           onRetry: () => ref.invalidate(goalsProvider),
         ),
       ),
@@ -142,10 +161,9 @@ class GoalsSliver extends ConsumerWidget {
 }
 
 class _GoalsList extends StatelessWidget {
-  const _GoalsList(this.view, {required this.shared});
+  const _GoalsList(this.view);
 
   final GoalsView view;
-  final int? shared;
 
   @override
   Widget build(BuildContext context) {
@@ -156,6 +174,8 @@ class _GoalsList extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Cuánto hay en las cuentas también se dice arriba.
+              FreshnessNotice([...goalSources, accountsProvider]),
               if (v.overcommitted)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpace.md),
@@ -174,7 +194,13 @@ class _GoalsList extends StatelessWidget {
                 action: 'Crear',
                 actionLabel: 'Crear una meta',
                 onAction: () => unawaited(context.push(Routes.newGoal)),
-                children: const [],
+                children: [
+                  if (v.goals.isEmpty)
+                    const SectionNote(
+                      'Las que tienes son con otras personas. Crea una tuya y '
+                      'te decimos cuánto separar cada mes.',
+                    ),
+                ],
               ),
             ],
           ),
@@ -189,31 +215,40 @@ class _GoalsList extends StatelessWidget {
           ),
           separatorBuilder: (context, i) => const RowDivider(),
         ),
-        SliverToBoxAdapter(child: _SharedGoals(shared)),
+        SliverToBoxAdapter(child: _SharedGoals(v.savings)),
       ],
     );
   }
 }
 
-/// Las metas con otras personas viven en su propia lista.
-class _SharedGoals extends StatelessWidget {
-  const _SharedGoals(this.count);
+/// Las metas con otras personas viven en su propia lista. Aquí, cuántas son y
+/// cuánto ha separado la persona: es parte de la cifra de arriba.
+class _SharedGoals extends ConsumerWidget {
+  const _SharedGoals(this.savings);
 
-  /// `null` si aún no se sabe.
-  final int? count;
+  final Savings savings;
 
   @override
-  Widget build(BuildContext context) => Section(
+  Widget build(BuildContext context, WidgetRef ref) => Section(
     title: 'Con otras personas',
     children: [
       RowTile(
         leading: const LeadingIcon(AppIcons.sharedGoal),
         title: 'Metas compartidas',
-        subtitle: switch (count) {
-          null || 0 => 'Ahorra con tu pareja o tus amigos',
-          1 => '1 meta',
-          _ => '$count metas',
+        // No es lo mismo no tener ninguna que no haber podido mirar.
+        subtitle: switch (ref.watch(sharedGoalsProvider).settled) {
+          AsyncValue(value: final all?) => switch (all.length) {
+            0 => 'Ahorra con tu pareja o tus amigos',
+            1 => '1 meta',
+            final n => '$n metas',
+          },
+          AsyncError() => 'No pudimos cargarlas. Toca para ver',
+          _ => 'Cargando…',
         },
+        value: savings.shared == 0
+            ? null
+            : AmountPer(savings.shared, 'tu parte'),
+        showChevron: true,
         onTap: () => unawaited(context.push(Routes.sharedGoals)),
       ),
     ],
@@ -221,10 +256,9 @@ class _SharedGoals extends StatelessWidget {
 }
 
 class _Empty extends ConsumerWidget {
-  const _Empty(this.view, {required this.shared});
+  const _Empty(this.view);
 
   final GoalsView view;
-  final int? shared;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -246,7 +280,7 @@ class _Empty extends ConsumerWidget {
           onSecondary: () =>
               unawaited(ref.read(scopeProvider.notifier).select(other)),
         ),
-        _SharedGoals(shared),
+        _SharedGoals(view.savings),
       ],
     );
   }
