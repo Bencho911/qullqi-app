@@ -234,6 +234,7 @@ class _People extends ConsumerWidget {
     final email = await showAppSheet<String>(
       context,
       title: 'Invitar a tu contador',
+      guarded: true,
       builder: (_) => const _InviteForm(),
     );
     if (email != null && context.mounted) {
@@ -358,38 +359,44 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
         if (mounted) setState(() => _failed = true);
       }
     }, failed: '');
-    if (sent != null && mounted) Navigator.of(context).pop(sent!.email);
+    if (sent != null && mounted) context.finish(sent!.email);
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      AppField(
-        label: 'Correo de tu contador',
-        hint: 'contadora@ejemplo.co',
-        help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
-        controller: _address,
-        autofocus: true,
-        keyboardType: TextInputType.emailAddress,
-        textInputAction: TextInputAction.done,
-        error: _failed
-            ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
-            : _tried
-            ? _error
-            : null,
-        onChanged: (_) => setState(() => _failed = false),
-        onSubmitted: (_) => unawaited(_send()),
-      ),
-      Padding(
-        padding: AppSpace.side.copyWith(top: AppSpace.lg),
-        child: AppButton(
-          label: 'Invitar a ver el negocio',
-          loading: busy,
-          loadingLabel: 'Invitando…',
-          onPressed: _send,
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _address.text.trim().isNotEmpty,
+    busy: busy,
+    title: '¿Descartar esta invitación?',
+    confirmLabel: 'Descartar invitación',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppField(
+          label: 'Correo de tu contador',
+          hint: 'contadora@ejemplo.co',
+          help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
+          controller: _address,
+          autofocus: true,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          error: _failed
+              ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
+              : _tried
+              ? _error
+              : null,
+          onChanged: (_) => setState(() => _failed = false),
+          onSubmitted: (_) => unawaited(_send()),
         ),
-      ),
-    ],
+        Padding(
+          padding: AppSpace.side.copyWith(top: AppSpace.lg),
+          child: AppButton(
+            label: 'Invitar a ver el negocio',
+            loading: busy,
+            loadingLabel: 'Invitando…',
+            onPressed: _send,
+          ),
+        ),
+      ],
+    ),
   );
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
@@ -655,6 +656,43 @@ void main() {
         find.text('Invitación pendiente desde el 24 de octubre'),
         findsOneWidget,
       );
+    });
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('con un correo escrito, cerrar la hoja pregunta '
+          '(${platform.name})', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        await openRoute(tester, Routes.accountant, size: phone);
+        await tapText(tester, 'Invitar a tu contador');
+        await writeIn(tester, 'Correo de tu contador', 'nuevo@contador.co');
+        // Arrastrarla no la cierra: es un gesto que no pregunta.
+        await tester.drag(
+          find.text('Invitar a tu contador').last,
+          const Offset(0, 500),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('nuevo@contador.co'), findsOneWidget);
+        // Tocar fuera sí, pero antes pregunta.
+        await tester.tapAt(const Offset(200, 20));
+        await tester.pumpAndSettle();
+        expect(find.text('¿Descartar esta invitación?'), findsOneWidget);
+        await tapText(tester, 'Seguir editando');
+        expect(find.text('nuevo@contador.co'), findsOneWidget);
+        // Y con la X, igual.
+        await closeSheet(tester);
+        await tapText(tester, 'Descartar invitación');
+        expect(find.text('nuevo@contador.co'), findsNothing);
+        expect(find.text('Quién puede ver tu negocio'), findsOneWidget);
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
+
+    testWidgets('sin nada escrito, la hoja se cierra de una', (tester) async {
+      await openRoute(tester, Routes.accountant);
+      await tapText(tester, 'Invitar a tu contador');
+      await closeSheet(tester);
+      expect(find.text('Correo de tu contador'), findsNothing);
+      expect(find.text('¿Descartar esta invitación?'), findsNothing);
     });
 
     testWidgets('quitar el acceso pide confirmar', (tester) async {

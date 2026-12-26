@@ -13,6 +13,7 @@ import 'package:inti/features/taxes/domain/tax_calendar.dart';
 Future<void> askTaxDocument(BuildContext context) => showAppSheet<void>(
   context,
   title: 'Tu documento',
+  guarded: true,
   builder: (context) => const _DocumentForm(),
 );
 
@@ -49,7 +50,7 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Armamos tu calendario');
-    Navigator.of(context).pop();
+    context.finish();
   }
 
   void _remove(TaxDocument document) {
@@ -61,7 +62,14 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
       actionLabel: 'Deshacer',
       onAction: () => unawaited(notifier.save(document)),
     );
-    Navigator.of(context).pop();
+    context.finish();
+  }
+
+  /// Hay un número escrito que no es el guardado.
+  bool get _dirty {
+    final saved = _saved;
+    return _number.text.isNotEmpty &&
+        (saved == null || _number.text != saved.number || _type != saved.type);
   }
 
   /// Ayuda para escribirlo bien; con el NIT, el dígito para comprobarlo.
@@ -81,7 +89,17 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _dirty,
+    busy: busy,
+    title: _saved == null
+        ? '¿Descartar este documento?'
+        : '¿Descartar el cambio?',
+    confirmLabel: _saved == null ? 'Descartar documento' : 'Descartar cambio',
+    child: _form(),
+  );
+
+  Widget _form() {
     final saved = _saved;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

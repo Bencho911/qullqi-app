@@ -341,6 +341,23 @@ void main() {
       expect(find.text(r'$1.492'), findsOneWidget);
     });
 
+    testWidgets('con un número escrito, cerrar la hoja pregunta', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await writeIn(tester, 'Número de cédula', '1032454242');
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Descartar este documento?'), findsOneWidget);
+      await tapText(tester, 'Seguir editando');
+      expect(find.text('1032454242'), findsOneWidget);
+      await closeSheet(tester);
+      await tapText(tester, 'Descartar documento');
+      expect(find.text('Número de cédula'), findsNothing);
+      expect(container.read(taxDocumentProvider), isNull);
+    });
+
     testWidgets('cambiar el documento no borra el que había', (tester) async {
       final container = await openRoute(
         tester,
@@ -350,6 +367,13 @@ void main() {
       await tapText(tester, 'Cédula •••• 4242');
       expect(find.text('1032454242'), findsOneWidget);
       await closeSheet(tester);
+      expect(container.read(taxDocumentProvider)?.number, '1032454242');
+      // Con otro número escrito, se dice que lo que se pierde es el cambio.
+      await tapText(tester, 'Cédula •••• 4242');
+      await writeIn(tester, 'Número de cédula', '52000111');
+      await closeSheet(tester);
+      expect(find.text('¿Descartar el cambio?'), findsOneWidget);
+      await tapText(tester, 'Descartar cambio');
       expect(container.read(taxDocumentProvider)?.number, '1032454242');
     });
 
