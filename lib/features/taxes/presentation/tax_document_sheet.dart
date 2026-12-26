@@ -10,13 +10,22 @@ import 'package:inti/features/business/presentation/widgets/check_first.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 
-/// Pide la cédula o el NIT con que se arma el calendario.
-Future<void> askTaxDocument(BuildContext context) => showAppSheet<void>(
-  context,
-  title: 'Tu documento',
-  guarded: true,
-  builder: (context) => const _DocumentForm(),
-);
+/// Pide la cédula o el NIT con que se arma el calendario. "Ver mis fechas" las
+/// muestra desde la primera, no desde donde había quedado la pantalla.
+Future<void> askTaxDocument(BuildContext context) async {
+  // Antes de abrir la hoja: quien la pide puede dejar de estar.
+  final page = Scrollable.maybeOf(context);
+  final duration = AppMotion.of(context, AppMotion.standard);
+  final saved = await showAppSheet<bool>(
+    context,
+    title: 'Tu documento',
+    guarded: true,
+    builder: (context) => const _DocumentForm(),
+  );
+  if (!(saved ?? false) || page == null || !page.mounted) return;
+  if (duration == Duration.zero) return page.position.jumpTo(0);
+  await page.position.animateTo(0, duration: duration, curve: AppMotion.enter);
+}
 
 class _DocumentForm extends ConsumerStatefulWidget {
   const _DocumentForm();
@@ -93,7 +102,7 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Armamos tu calendario');
-    context.finish();
+    context.finish(true);
   }
 
   void _remove(TaxDocument document) {

@@ -390,6 +390,37 @@ void main() {
       );
     });
 
+    test('la venta lleva el número y la fecha de la factura real', () async {
+      final w = _World();
+      await w.invoices.create(
+        client: 'Tienda Ruda',
+        concept: 'Logo',
+        number: 'FE-1284',
+        base: 1000000,
+        chargesIva: true,
+        issued: DateTime(2026, 10, 2),
+        due: DateTime(2026, 11),
+      );
+      expect(
+        (await october(w)).csv.split('\n'),
+        contains(
+          row([
+            'venta',
+            '2026-10-02',
+            '2026-11-01',
+            'Factura FE-1284: Logo',
+            'Tienda Ruda',
+            '',
+            '1000000',
+            '190000',
+            '1190000',
+            'por cobrar',
+            '',
+          ]),
+        ),
+      );
+    });
+
     test('sin la factura, su pago vuelve a ser un ingreso', () async {
       final w = _World();
       await w.ledger.collect(_invoice, accountId: _account);

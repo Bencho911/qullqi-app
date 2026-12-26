@@ -332,6 +332,31 @@ void main() {
       expect(find.text('Estudio Alameda S.A.S.'), findsOneWidget);
     });
 
+    testWidgets('dice su número, y si es el de Inti', (tester) async {
+      final container = await openRoute(tester, Routes.invoice('f-42'));
+      expect(find.widgetWithText(FactRow, 'Número en Inti'), findsOneWidget);
+      unawaited(
+        container
+            .read(invoicesRepositoryProvider)
+            .create(
+              client: 'Tienda Ruda',
+              number: 'FE-1284',
+              base: 100000,
+              chargesIva: false,
+              due: DateTime(2026, 11, 8),
+            ),
+      );
+      await tester.pumpAndSettle();
+      await openOn(tester, container, Routes.invoice('f-43'));
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'Número'),
+          matching: find.text('FE-1284'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('una pagada dice cuándo se hizo y cuándo vencía', (
       tester,
     ) async {
@@ -548,8 +573,8 @@ void main() {
     for (final (name, route, size) in [
       ('invoices', Routes.invoices, phone),
       ('invoice_detail', Routes.invoice('f-42'), phone),
-      ('invoice_overdue', Routes.invoice('f-41'), phone),
-      // Entero: con número, fecha y plazo no cabe en una pantalla.
+      // Enteras: la revisión de contraste también mide lo que tapa el pie.
+      ('invoice_overdue', Routes.invoice('f-41'), const Size(390, 1000)),
       ('new_invoice', Routes.newInvoice, const Size(390, 1200)),
       ('iva', Routes.iva, phone),
     ]) {

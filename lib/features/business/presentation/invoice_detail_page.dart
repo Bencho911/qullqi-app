@@ -278,6 +278,8 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
         FactList(
           children: [
             if (i.concept != null) FactRow('Concepto', i.concept!),
+            // El de Inti lo dice: en la factura real hay otro.
+            FactRow(i.ownNumber ? 'Número' : 'Número en Inti', i.number),
             FactRow.money('Valor', i.base),
             if (i.chargesIva)
               FactRow.money('IVA del 19 %', i.iva)
