@@ -97,6 +97,10 @@ abstract final class Routes {
   /// Resumen semanal y cierre mensual.
   static const summaries = '/resumenes';
 
+  /// El resumen de un mes: `/resumenes?mes=2026-09`.
+  static String summariesOf(DateTime month) =>
+      '$summaries?mes=${month.year}-${'${month.month}'.padLeft(2, '0')}';
+
   /// Los gastos de una categoría entre dos días, ambos incluidos.
   static const categoryExpensesPattern = '/resumenes/categoria/:id';
   static String categoryExpenses(String id, DateTime from, DateTime to) =>

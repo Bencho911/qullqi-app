@@ -26,6 +26,7 @@ Future<ProviderContainer> open(
   double textScale = 1,
   Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
+  String route = Routes.summaries,
 }) async {
   final container = await pumpApp(
     tester,
@@ -35,7 +36,7 @@ Future<ProviderContainer> open(
     prefs: prefs,
     overrides: overrides,
   );
-  unawaited(container.read(routerProvider).push<void>(Routes.summaries));
+  unawaited(container.read(routerProvider).push<void>(route));
   await tester.pumpAndSettle();
   return container;
 }
@@ -186,6 +187,17 @@ void main() {
       expect(semanticsLabel('Entró 5.571.000 pesos'), findsOneWidget);
       expect(semanticsLabel('Salió 511.900 pesos'), findsOneWidget);
       expect(find.text(r'Ya llevas $50.400 más en Mercado'), findsOneWidget);
+    });
+
+    testWidgets('un enlace abre el mes que pide, si tiene movimientos', (
+      tester,
+    ) async {
+      await open(tester, route: Routes.summariesOf(DateTime(2026, 9)));
+      expect(find.text('Del 1 al 30 de septiembre.'), findsOneWidget);
+      await open(tester, route: '/resumenes?mes=2019-01');
+      expect(find.text('Del 1 al 24 de octubre.'), findsOneWidget);
+      await open(tester, route: '/resumenes?mes=nada');
+      expect(find.text('Del 1 al 24 de octubre.'), findsOneWidget);
     });
 
     testWidgets('otro mes y la semana, en un toque', (tester) async {

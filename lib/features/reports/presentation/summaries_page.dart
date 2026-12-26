@@ -22,7 +22,10 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// Resumen: qué entró, qué salió, en qué se fue y qué cambió. Un periodo a la
 /// vez, listo para compartir.
 class SummariesPage extends ConsumerStatefulWidget {
-  const SummariesPage({super.key});
+  const SummariesPage({super.key, this.month});
+
+  /// Con qué mes abrir; por defecto, el actual.
+  final DateTime? month;
 
   @override
   ConsumerState<SummariesPage> createState() => _SummariesPageState();
@@ -33,8 +36,18 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
   static const int _week = -1;
   static const String _title = 'Resumen';
 
-  /// Hace cuántos meses (0 es el actual), o [_week].
-  int _period = 0;
+  /// Lo que eligió la persona: un puesto en la lista de meses (0 es el actual)
+  /// o [_week].
+  int? _chosen;
+
+  /// El mes pedido en el enlace; si no tiene movimientos, el actual.
+  int _asked(List<DateTime> months) {
+    final m = widget.month;
+    final i = m == null
+        ? 0
+        : months.indexWhere((x) => x.year == m.year && x.month == m.month);
+    return i < 0 ? 0 : i;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,9 +78,10 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
     }
 
     final months = monthsWithHistory(all, now);
-    final summary = _period == _week
+    final period = _chosen ?? _asked(months);
+    final summary = period == _week
         ? lastSevenDays(all, now, scope)
-        : monthSummary(all, months[_period], now, scope);
+        : monthSummary(all, months[period], now, scope);
     final periods = ChoiceChips<int>(
       label: 'Periodo',
       scroll: true,
@@ -76,8 +90,8 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
         const Choice(_week, 'Últimos 7 días'),
         for (final (i, m) in months.indexed) Choice(i, monthTitle(m, now)),
       ],
-      selected: _period,
-      onSelected: (p) => setState(() => _period = p),
+      selected: period,
+      onSelected: (p) => setState(() => _chosen = p),
     );
 
     if (summary.count == 0) {
@@ -89,8 +103,8 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
           _Nothing(
             summary: summary,
             scope: scope,
-            week: _period == _week,
-            onCurrent: _period == 0 ? null : () => setState(() => _period = 0),
+            week: period == _week,
+            onCurrent: period == 0 ? null : () => setState(() => _chosen = 0),
           ),
         ],
       );

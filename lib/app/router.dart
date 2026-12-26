@@ -226,7 +226,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           child: _ShortcutPage(state.pathParameters['id'] ?? ''),
         ),
       ),
-      _stacked(Routes.summaries, (state) => const SummariesPage()),
+      _stacked(
+        Routes.summaries,
+        (state) => SummariesPage(
+          month: DateTime.tryParse('${state.uri.queryParameters['mes']}-01'),
+        ),
+      ),
       _stacked(
         Routes.categoryExpensesPattern,
         (state) => CategoryExpensesPage(
