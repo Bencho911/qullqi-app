@@ -52,7 +52,10 @@ class TransactionsPage extends ConsumerWidget {
       },
       slivers: switch (view) {
         AsyncValue(:final value?) when value.isEmpty => [
-          SliverToBoxAdapter(child: _NeverAny(scope: scope)),
+          SliverToBoxAdapter(
+            child: _NeverAny(scope: scope, others: value.source.others.length),
+          ),
+          SliverToBoxAdapter(child: FreshnessNotice(accountSources)),
         ],
         AsyncValue(:final value?) => [
           SliverToBoxAdapter(
@@ -223,20 +226,22 @@ class _ReviewRow extends StatelessWidget {
 
 /// Todavía no hay historia que mostrar en esta vista.
 class _NeverAny extends ConsumerWidget {
-  const _NeverAny({required this.scope});
+  const _NeverAny({required this.scope, required this.others});
 
   final Scope scope;
 
+  /// Cuántos hay en la otra vista. Con el negocio oculto no se cuentan.
+  final int others;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final total = ref.watch(transactionsProvider).value?.length ?? 0;
-    if (scope != Scope.all && total > 0) {
+    if (others > 0) {
       final other = scope == Scope.personal ? Scope.business : Scope.personal;
       return StateView(
         title: 'Nada en ${scope.label} todavía',
-        message: total == 1
+        message: others == 1
             ? 'El movimiento que tienes está en ${other.label}.'
-            : 'Los $total movimientos que tienes están en ${other.label}.',
+            : 'Los $others movimientos que tienes están en ${other.label}.',
         actionLabel: 'Ver ${other.label}',
         onAction: () =>
             unawaited(ref.read(scopeProvider.notifier).select(other)),

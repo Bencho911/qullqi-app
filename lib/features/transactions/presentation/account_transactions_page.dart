@@ -51,6 +51,7 @@ class AccountTransactionsPage extends ConsumerWidget {
       slivers: switch (view) {
         AsyncValue(:final value?) when value.isEmpty => [
           SliverToBoxAdapter(child: _Empty(account: account)),
+          SliverToBoxAdapter(child: FreshnessNotice(accountSources)),
         ],
         AsyncValue(:final value?) => [
           SliverToBoxAdapter(

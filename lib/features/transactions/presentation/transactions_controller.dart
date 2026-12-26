@@ -215,11 +215,19 @@ final transactionsViewProvider = Provider<AsyncValue<TransactionsView>>((ref) {
   return combineAsync([source], () => source.requireValue.view(filter));
 });
 
+/// Los movimientos de una cuenta. Aparte de su filtro, para no prepararlos otra
+/// vez en cada letra que se escribe en el buscador.
+final ProviderFamily<AsyncValue<TransactionsSource>, String>
+accountTransactionsSourceProvider = Provider.autoDispose
+    .family<AsyncValue<TransactionsSource>, String>(
+      (ref, id) => _source(ref, (t) => t.touches(id)),
+    );
+
 final ProviderFamily<AsyncValue<TransactionsView>, String>
 accountTransactionsViewProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsView>, String>((ref, id) {
       final filter = ref.watch(accountFilterProvider(id));
-      final source = _source(ref, (t) => t.touches(id));
+      final source = ref.watch(accountTransactionsSourceProvider(id));
       return combineAsync([source], () => source.requireValue.view(filter));
     });
 
