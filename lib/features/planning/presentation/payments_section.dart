@@ -76,7 +76,8 @@ class PaymentsSliver extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return switch (ref.watch(homeDataProvider)) {
+    final data = ref.watch(homeDataProvider);
+    return switch (data) {
       AsyncValue(:final value?) when !value.hasAnyAccount => SliverToBoxAdapter(
         child: StateView(
           title: 'Conecta una cuenta',
@@ -93,6 +94,7 @@ class PaymentsSliver extends ConsumerWidget {
       AsyncError() => SliverToBoxAdapter(
         child: LoadError(
           what: 'tus pagos',
+          retrying: data.isLoading,
           onRetry: () => retryAll(ref, homeSources),
         ),
       ),
@@ -154,7 +156,7 @@ class _PaymentsList extends StatelessWidget {
             ),
           ),
         const SliverToBoxAdapter(child: _AutomaticCharges()),
-        const SliverToBoxAdapter(child: _TaxDates()),
+        const SliverToBoxAdapter(child: _Taxes()),
       ],
     );
   }
@@ -168,10 +170,11 @@ class _Start extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: AppSpace.sm),
+    padding: const EdgeInsets.only(top: AppSpace.md),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        MoneyStripLegend(short: horizon.end < 0),
         FactRow.money('Hoy en tus cuentas', horizon.start),
         Padding(
           padding: AppSpace.side,
@@ -281,11 +284,13 @@ class _AutomaticCharges extends ConsumerWidget {
   }
 }
 
-/// Las próximas fechas de impuestos, o cómo armar el calendario.
-class _TaxDates extends ConsumerWidget {
-  const _TaxDates();
+/// Las próximas fechas de impuestos y el camino a lo demás. Sin negocio es la
+/// única entrada, y por eso nombra lo que hay adentro.
+class _Taxes extends ConsumerWidget {
+  const _Taxes();
 
   static const int _shown = 2;
+  static const String _inside = 'Tus fechas, el 4x1000 y lo de la renta';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -294,11 +299,11 @@ class _TaxDates extends ConsumerWidget {
     void open() => unawaited(context.push(Routes.taxes));
     if (document == null) {
       return Section(
-        title: 'Fechas de impuestos',
+        title: 'Impuestos',
         children: [
           RowTile(
             leading: const LeadingIcon(AppIcons.taxes),
-            title: 'Arma tu calendario',
+            title: _inside,
             subtitle: 'Con tu cédula o NIT te decimos qué fechas te tocan',
             onTap: open,
           ),
@@ -311,10 +316,7 @@ class _TaxDates extends ConsumerWidget {
       hasBusiness: ref.watch(currentUserProvider).hasBusiness,
     );
     return Section(
-      title: 'Fechas de impuestos',
-      action: 'Ver todo',
-      actionLabel: 'Ver todas tus fechas de impuestos',
-      onAction: open,
+      title: 'Impuestos',
       children: [
         RowGroup(
           children: [
@@ -325,6 +327,12 @@ class _TaxDates extends ConsumerWidget {
                 subtitle: '${Dates.dayMonth(o.due)}, ${inDays(o.due, now)}',
                 onTap: open,
               ),
+            RowTile(
+              leading: const LeadingIcon(AppIcons.taxes),
+              title: 'Todo lo de impuestos',
+              subtitle: _inside,
+              onTap: open,
+            ),
           ],
         ),
       ],

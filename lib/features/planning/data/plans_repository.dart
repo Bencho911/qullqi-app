@@ -9,15 +9,20 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 
 /// Presupuestos y metas de la persona.
+///
+/// Con el mismo `requestId`, repetir una solicitud devuelve lo que ya quedó en
+/// vez de guardarlo otra vez: la respuesta se pudo perder en el camino.
 abstract interface class PlansRepository {
   Stream<List<Budget>> watchBudgets();
   Stream<List<Goal>> watchGoals();
 
+  /// Crea un presupuesto o, con [id], cambia el que ya existe.
   Future<Budget> saveBudget({
     required String categoryId,
     required int limit,
     required Ownership ownership,
     String? id,
+    String? requestId,
   });
   Future<void> deleteBudget(String id);
 
@@ -26,11 +31,12 @@ abstract interface class PlansRepository {
     required int target,
     required Ownership ownership,
     DateTime? deadline,
+    String? requestId,
   });
 
   /// Separa plata para la meta. La plata sigue en tu cuenta: es un
   /// compromiso contigo, no un movimiento.
-  Future<void> contribute(String goalId, int amount);
+  Future<void> contribute(String goalId, int amount, {String? requestId});
   Future<void> deleteGoal(String id);
 }
 
@@ -58,6 +64,9 @@ class MockPlansRepository implements PlansRepository {
   final DateTime Function() now;
   final Duration latency;
   int _seq = 0;
+
+  /// Lo que ya se guardó con cada `requestId`: el presupuesto o la meta.
+  final Map<String, String> _byRequest = {};
 
   List<Budget> _budgets = const [
     Budget(
@@ -116,8 +125,12 @@ class MockPlansRepository implements PlansRepository {
     required int limit,
     required Ownership ownership,
     String? id,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency ~/ 2);
+    final made = _byRequest[requestId];
+    final same = _budgets.where((b) => b.id == made).firstOrNull;
+    if (id == null && same != null) return same;
     final budget = Budget(
       id: id ?? 'b-${_seq++}',
       categoryId: categoryId,
@@ -131,6 +144,7 @@ class MockPlansRepository implements PlansRepository {
               if (b.id == budget.id) budget else b,
           ]
         : [..._budgets, budget];
+    if (requestId != null) _byRequest[requestId] = budget.id;
     _budgetChanges.add(_budgets);
     return budget;
   }
@@ -148,8 +162,12 @@ class MockPlansRepository implements PlansRepository {
     required int target,
     required Ownership ownership,
     DateTime? deadline,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency ~/ 2);
+    final made = _byRequest[requestId];
+    final same = _goals.where((g) => g.id == made).firstOrNull;
+    if (same != null) return same;
     final goal = Goal(
       id: 'g-${_seq++}',
       name: name.trim(),
@@ -158,14 +176,21 @@ class MockPlansRepository implements PlansRepository {
       contributions: const [],
       deadline: deadline,
     );
+    if (requestId != null) _byRequest[requestId] = goal.id;
     _goals = [..._goals, goal];
     _goalChanges.add(_goals);
     return goal;
   }
 
   @override
-  Future<void> contribute(String goalId, int amount) async {
+  Future<void> contribute(
+    String goalId,
+    int amount, {
+    String? requestId,
+  }) async {
     await Future<void>.delayed(latency ~/ 2);
+    if (_byRequest.containsKey(requestId)) return;
+    if (requestId != null) _byRequest[requestId] = goalId;
     _goals = [
       for (final g in _goals)
         if (g.id == goalId)

@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -40,7 +39,8 @@ class PaymentStepRow extends StatelessWidget {
     final p = step.payment;
     final now = horizon.now;
     final overdue = step.overdue(now);
-    final urgent = !overdue && daysBetween(now, p.due) <= urgentDays;
+    final urgent = p.urgentOn(now);
+    final minimum = minimumLine(p, Cop.format);
     final short = step.after < 0;
     final due = p.dueLabel(now);
     final business = showOwnership && p.ownership == Ownership.business;
@@ -135,15 +135,14 @@ class PaymentStepRow extends StatelessWidget {
                               ),
                             ],
                           ),
-                          if (business || p.minimum != null)
+                          if (business || minimum != null)
                             Padding(
                               padding: const EdgeInsets.only(top: AppSpace.xxs),
                               child: Wrap(
                                 spacing: AppSpace.xxs,
                                 runSpacing: AppSpace.xxs,
                                 children: [
-                                  if (p.minimum != null)
-                                    Tag('Mínimo ${Cop.format(p.minimum!)}'),
+                                  if (minimum != null) Tag(minimum),
                                   if (business)
                                     const Tag(
                                       'Negocio',
@@ -174,6 +173,71 @@ class PaymentStepRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Qué es cada color de las franjas. Va una vez, antes de la primera: sin esto
+/// parecen un separador grueso.
+///
+/// El lector no la dice: tampoco las franjas, porque cada fila ya cuenta cuánto
+/// queda.
+class MoneyStripLegend extends StatelessWidget {
+  const MoneyStripLegend({super.key, this.short = false});
+
+  /// La plata no alcanza: hay franjas con lo que falta.
+  final bool short;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: AppSpace.side,
+        child: Wrap(
+          spacing: AppSpace.md,
+          runSpacing: AppSpace.xxs,
+          children: [
+            _StripKey('Lo que te queda', [c.ground]),
+            // Los pagos alternan entre estos tonos.
+            _StripKey('Lo que pagas', c.terraces),
+            if (short) _StripKey('Lo que falta', [c.deficit]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StripKey extends StatelessWidget {
+  const _StripKey(this.label, this.colors);
+
+  final String label;
+  final List<Color> colors;
+
+  static const double _size = 12;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox.square(
+        dimension: _size,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final color in colors)
+              Expanded(child: ColoredBox(color: color)),
+          ],
+        ),
+      ),
+      const SizedBox(width: AppSpace.xs - 2),
+      Flexible(
+        child: Text(
+          label,
+          style: AppTypography.small.copyWith(color: context.colors.inkMuted),
+        ),
+      ),
+    ],
+  );
 }
 
 /// Franja con la plata que hay, la que se lleva un pago y la que falta. Todas

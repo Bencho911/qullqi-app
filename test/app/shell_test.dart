@@ -72,7 +72,7 @@ void main() {
       await pumpApp(tester);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
       await tester.pumpAndSettle();
-      expect(find.text('Por ordenar').hitTestable(), findsNothing);
+      expect(find.textContaining('Por resolver').hitTestable(), findsNothing);
       await tester.tap(tab('Inicio'));
       await tester.pumpAndSettle();
       expect(onHome.hitTestable(), findsOneWidget);

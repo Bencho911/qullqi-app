@@ -17,12 +17,13 @@ const String _alreadyThere = 'ya-esta';
 /// de este mes. Si el banco ya trajo el gasto, solo lo cierra.
 ///
 /// Devuelve `true` si quedó pagado. Se puede deshacer desde donde la persona
-/// haya quedado.
+/// haya quedado. [onChosen] avisa que ya dijo con qué y empieza a guardarse.
 Future<bool> settlePayment(
   BuildContext context,
   WidgetRef ref,
-  Commitment c,
-) async {
+  Commitment c, {
+  VoidCallback? onChosen,
+}) async {
   final payments = ref.read(commitmentPaymentsProvider);
   final root = lastingContext(context);
   final List<Account> all;
@@ -56,6 +57,7 @@ Future<bool> settlePayment(
     ),
   );
   if (id == null || !root.mounted) return false;
+  onChosen?.call();
   final from = accounts.where((a) => a.id == id).firstOrNull;
   return await changeAndTell(
     root,

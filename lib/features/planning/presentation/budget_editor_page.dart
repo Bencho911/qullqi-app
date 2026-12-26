@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
@@ -14,12 +17,13 @@ import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/planning/presentation/planning_controller.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -57,6 +61,7 @@ class BudgetEditorPage extends ConsumerStatefulWidget {
 
 class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     with BusyAction<BudgetEditorPage> {
+  final _request = RequestKey();
   String? _categoryId;
   Ownership _ownership = Ownership.personal;
   int? _amount;
@@ -112,6 +117,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
       return;
     }
     final name = Categories.byId(_categoryId!).name;
+    final limit = '${Cop.format(_amount!)} al mes';
     final ok = await runBusy(
       () => ref
           .read(plansRepositoryProvider)
@@ -120,12 +126,24 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
             categoryId: _categoryId!,
             limit: _amount!,
             ownership: _ownership,
+            requestId: _request.of((
+              editing?.id,
+              _categoryId,
+              _amount,
+              _ownership,
+            )),
           ),
       failed:
-          'No pudimos guardar el tope de $name. Lo que escribiste sigue aquí.',
+          'No pudimos ${_isNew ? 'crear el presupuesto' : 'guardar el tope'} '
+          'de $name. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    showToast(context, '$name: tope de ${Cop.format(_amount!)} al mes');
+    showToast(
+      context,
+      _isNew
+          ? 'Creamos el presupuesto de $name: $limit'
+          : 'El tope de $name ahora es $limit',
+    );
     context.finish();
   }
 
@@ -144,24 +162,29 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
       _start(editing, budgets.requireValue, txs.value ?? const [], now);
     }
     if (!_ready) {
+      final title = _isNew ? 'Presupuesto nuevo' : 'Cambiar el tope';
+      if (gone || budgets.failed) {
+        return PlanStatePage(
+          title: title,
+          modal: true,
+          value: budgets,
+          what: 'tus presupuestos',
+          onRetry: () => ref.invalidate(budgetsProvider),
+          gone: const BudgetGone(),
+        );
+      }
       return AppPage(
-        title: _isNew ? 'Presupuesto nuevo' : 'Cambiar el tope',
+        title: title,
         modal: true,
-        showTitle: !gone,
         children: [
-          if (gone)
-            const BudgetGone()
-          else if (budgets.hasError)
-            LoadError(
-              what: 'tus presupuestos',
-              onRetry: () => ref.invalidate(budgetsProvider),
-            )
-          else
-            Semantics(
-              label: 'Cargando',
-              liveRegion: true,
-              child: const SkeletonRows(count: 3),
+          Semantics(
+            label: 'Cargando',
+            liveRegion: true,
+            child: SkeletonRows(
+              count: 3,
+              onRetry: () => retryAll(ref, budgetSources),
             ),
+          ),
         ],
       );
     }
@@ -170,8 +193,14 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final habit = _categoryId == null || !txs.hasValue
         ? null
         : SpendingHabit.of(_categoryId!, _ownership, txs.value!, now);
+    // La elegida se queda: si se guardó sin que llegara la respuesta, ya tiene
+    // tope.
     final choices = [
-      for (final c in _free(budgets.value ?? const [], _ownership))
+      for (final c in _free(
+        budgets.value ?? const [],
+        _ownership,
+        keep: _categoryId,
+      ))
         Choice(c.id, c.name, icon: c.icon),
     ];
     final suggested = habit?.suggestedLimit;
@@ -191,11 +220,13 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
           primary: AppButton(
             label: _isNew ? 'Crear presupuesto' : 'Guardar tope',
             loading: busy,
-            loadingLabel: 'Guardando…',
+            loadingLabel: _isNew ? 'Creando…' : 'Guardando…',
             onPressed: () => _save(editing),
           ),
         ),
         children: [
+          // De ahí sale cuánto se suele gastar.
+          FreshnessNotice(budgetSources),
           if (_isNew) ...[
             OwnershipField(
               value: _ownership,
@@ -265,11 +296,16 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     );
   }
 
-  /// Las categorías que aún no tienen tope: no se repite ninguna.
-  static Iterable<Category> _free(List<Budget> budgets, Ownership o) =>
-      Categories.pickable.where(
-        (c) => !budgets.any((b) => b.categoryId == c.id && b.ownership == o),
-      );
+  /// Las categorías que aún no tienen tope, para no repetir ninguna, y [keep].
+  static Iterable<Category> _free(
+    List<Budget> budgets,
+    Ownership o, {
+    String? keep,
+  }) => Categories.pickable.where(
+    (c) =>
+        c.id == keep ||
+        !budgets.any((b) => b.categoryId == c.id && b.ownership == o),
+  );
 
   static String _help(SpendingHabit h, DateTime now) =>
       (h.typical != null || h.lastMonth > 0) && h.thisMonth > 0
@@ -282,14 +318,13 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     if (habit == null || habit.thisMonth == 0 || amount == 0) return null;
     final left = amount - habit.thisMonth;
     final month = Dates.month(now);
-    return Text(
+    return PlanNote(
       left < 0
           ? 'Con ese tope ya te pasaste ${Cop.format(-left)} en $month.'
           : left == 0
           ? 'Con ese tope no te queda nada para $month.'
           : 'Con ese tope te quedan ${Cop.format(left)} para lo que falta de '
                 '$month.',
-      style: AppTypography.small.copyWith(color: context.colors.inkMuted),
     );
   }
 }

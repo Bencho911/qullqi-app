@@ -12,6 +12,7 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/notifications/data/dismissed_notices.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
@@ -108,6 +109,8 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
           ),
     enabled: ref.watch(noticePrefsProvider),
     hasBusiness: hasBusiness,
+    // Lo que se cerró en los avisos tampoco suena en el teléfono.
+    dismissed: ref.watch(dismissedNoticesProvider),
   );
   return applyQuietHours(plan, prefs.quiet);
 });

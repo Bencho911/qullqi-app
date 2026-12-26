@@ -2,21 +2,38 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
+import 'package:inti/features/home/presentation/widgets/payment_row.dart';
+import 'package:inti/features/home/presentation/widgets/pending_section.dart';
+import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/investments/domain/investment.dart';
+import 'package:inti/features/notifications/data/notices.dart';
+import 'package:inti/features/notifications/domain/notice.dart';
+import 'package:inti/features/notifications/presentation/notice_row.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
@@ -44,6 +61,21 @@ class _Accounts implements AccountsRepository {
 
 /// Presupuestos que aún no llegan, o que fallan. El Inicio no los necesita,
 /// pero los avisos sí.
+/// Anota el pago cuando se le da paso.
+class _SlowPayments implements CommitmentPayments {
+  final gate = Completer<void>();
+  int paid = 0;
+
+  @override
+  Future<void> pay(Commitment c, {Account? from}) async {
+    paid++;
+    await gate.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Budgets implements PlansRepository {
   _Budgets(this.stream);
 
@@ -57,6 +89,46 @@ class _Budgets implements PlansRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Las cuentas de siempre, con [total] de plata en una sola y las demás en
+/// cero.
+Override _onlyWith(int total) => accountsProvider.overrideWith(
+  (ref) => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          for (final a in all)
+            if (a.isCard)
+              a
+            else
+              a.copyWith(balance: a.id == 'bancolombia' ? total : 0),
+        ],
+      ),
+);
+
+/// Lo que se está dibujando.
+LandscapeScene _scene(WidgetTester tester) => tester
+    .widgetList<CustomPaint>(
+      find.descendant(
+        of: find.byType(HorizonChart),
+        matching: find.byType(CustomPaint),
+      ),
+    )
+    .map((p) => p.painter)
+    .whereType<LandscapePainter>()
+    .single
+    .scene;
+
+/// Dónde cae un día en la gráfica (0 es hoy).
+Offset _dayOnChart(WidgetTester tester, int day) {
+  final r = tester.getRect(find.byType(HorizonChart));
+  return Offset(r.left + 40 + day / 30 * (r.width - 96), r.center.dy);
+}
+
+Future<void> _tapDay(WidgetTester tester, int day) async {
+  await tester.tapAt(_dayOnChart(tester, day));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _refresh(WidgetTester tester) async {
@@ -111,6 +183,61 @@ void main() {
       await closeSheet(tester);
       expect(find.text('Cómo calculamos tu disponible'), findsNothing);
     });
+
+    testWidgets('lo separado incluye las metas con otras personas', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      await tapNamed(tester, 'Cómo lo calculamos');
+      // 5.520.000 en las propias y 1.200.000 en el viaje con Laura.
+      expect(find.text(r'Separaste $6.720.000 para tus metas'), findsOneWidget);
+      expect(
+        find.textContaining(r'$1.200.000 son de metas con otras personas.'),
+        findsOneWidget,
+      );
+      await closeSheet(tester);
+      // Son plata personal: en Negocio no cuentan.
+      unawaited(container.read(scopeProvider.notifier).select(Scope.business));
+      await tester.pumpAndSettle();
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(find.text(r'Separaste $1.200.000 para tus metas'), findsOneWidget);
+      expect(find.textContaining('otras personas'), findsNothing);
+    });
+
+    testWidgets('si las compartidas no cargan, dice que faltan', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        overrides: [
+          sharedGoalsProvider.overrideWith(
+            (ref) => Stream.error(Exception('falla')),
+          ),
+        ],
+      );
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(find.text(r'Separaste $5.520.000 para tus metas'), findsOneWidget);
+      expect(
+        find.textContaining('No cuenta tus metas compartidas'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si no se sabe cuánto se separó, tampoco lo calla', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        overrides: [
+          goalsProvider.overrideWith((ref) => Stream.error(Exception('falla'))),
+        ],
+      );
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(
+        find.text('No pudimos cargar lo que separaste para tus metas'),
+        findsOneWidget,
+      );
+    });
   });
 
   group('El paisaje', () {
@@ -145,10 +272,351 @@ void main() {
       );
       handle.dispose();
     });
+
+    testWidgets('con el lector, cada día se oye una vez: en el deslizador', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpApp(tester);
+      tester.semantics.decrease(
+        find.semantics.byLabel('Cómo baja tu plata con cada pago'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tendrías el 20 de noviembre'), findsOneWidget);
+      final figure = tester.getSemantics(
+        find.descendant(
+          of: find.byType(Figure),
+          matching: find.byType(MoneyText),
+        ),
+      );
+      expect(figure, isNot(isSemantics(isLiveRegion: true)));
+      handle.dispose();
+    });
+
+    testWidgets('la frase se oye en pesos', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester);
+      expect(
+        find.bySemanticsLabel(
+          'Después de pagar 4.591.328 pesos de aquí al 23 de noviembre.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('un toque lleva el sol a ese día y vuelve solo', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await _tapDay(tester, 8);
+      expect(find.text('Tendrías el 1 de noviembre'), findsOneWidget);
+      expect(
+        find.text(r'Después de pagar Arriendo: $1.200.000.'),
+        findsOneWidget,
+      );
+      // Da tiempo de leer.
+      await tester.pump(HorizonChart.linger - const Duration(seconds: 1));
+      expect(find.text('Tendrías el 1 de noviembre'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('sostener muestra ese día hasta soltar', (tester) async {
+      await pumpApp(tester);
+      final gesture = await tester.startGesture(_dayOnChart(tester, 8));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Tendrías el 1 de noviembre'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('Tendrías el 1 de noviembre'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('deslizar la página desde la gráfica no mueve el sol', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      final gesture = await tester.startGesture(_dayOnChart(tester, 8));
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.moveBy(const Offset(0, -60));
+      await tester.pump();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('con el teclado físico, las flechas van de pago en pago', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byType(HorizonChart),
+                matching: find.byType(LayoutBuilder),
+              )
+              .first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Tendrías el 20 de noviembre'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+      // Al salir de la gráfica, la pantalla vuelve a decir el disponible.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('la primera vez dice cómo se usa; al usarla, no vuelve a '
+        'salir', (tester) async {
+      const hint = 'Toca o arrastra la gráfica para ver cada día';
+      final container = await pumpApp(tester);
+      expect(find.text(hint), findsOneWidget);
+      await _tapDay(tester, 8);
+      expect(find.text(hint), findsNothing);
+      await tester.pump(HorizonChart.linger);
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsNothing);
+      expect(
+        container.read(sharedPreferencesProvider).getBool('horizon_used'),
+        isTrue,
+      );
+    });
+
+    testWidgets('quien ya la usó no lo vuelve a ver', (tester) async {
+      await pumpApp(tester, prefs: {'horizon_used': true});
+      expect(find.textContaining('Toca o arrastra'), findsNothing);
+    });
+
+    testWidgets('lo vencido, que es lo urgente, tiene nombre', (tester) async {
+      await pumpApp(tester);
+      expect(find.text('Vencido: Papelería El Norte'), findsOneWidget);
+    });
+
+    for (final (size, scope) in [
+      (phone, 'business'),
+      (const Size(320, 640), 'business'),
+      (const Size(320, 640), 'all'),
+      (const Size(800, 360), 'business'),
+    ]) {
+      testWidgets('ningún nombre queda cortado (${size.width}, $scope)', (
+        tester,
+      ) async {
+        await pumpApp(tester, size: size, prefs: {'scope': scope});
+        final names = find.descendant(
+          of: find.byType(HorizonChart),
+          matching: find.byType(RichText),
+        );
+        expect(names, findsWidgets);
+        for (final e in names.evaluate()) {
+          final text = e.renderObject! as RenderParagraph;
+          expect(
+            text.didExceedMaxLines,
+            isFalse,
+            reason: text.text.toPlainText(),
+          );
+        }
+      });
+    }
+  });
+
+  group('Cuando no alcanza la plata', () {
+    for (final (name, balance, missing) in [
+      ('falta mucho', 120000, r'$4.471.328'),
+      ('falta poco', 4450000, r'$141.328'),
+      ('no queda nada', 4591328, r'$0'),
+    ]) {
+      testWidgets('$name: el sol no se pone sobre la tierra', (tester) async {
+        await pumpApp(tester, overrides: [_onlyWith(balance)]);
+        expect(find.text(missing), findsWidgets);
+        final scene = _scene(tester);
+        final plot =
+            tester.getSize(find.byType(HorizonChart)).height - scene.headroom;
+        final top = scene.sunLevel * plot + scene.sunRadius;
+        expect(top, lessThanOrEqualTo(scene.zeroLevel * plot));
+      });
+    }
+
+    testWidgets('la cifra va en rojo, con ícono y sin signo', (tester) async {
+      await pumpApp(tester, overrides: [_onlyWith(4450000)]);
+      final figure = tester.widget<Figure>(find.byType(Figure));
+      expect(figure.label, 'Te faltan');
+      expect(figure.value, 141328);
+      expect(figure.short, isTrue);
+    });
+
+    testWidgets('si alcanza, no', (tester) async {
+      await pumpApp(tester);
+      expect(tester.widget<Figure>(find.byType(Figure)).short, isFalse);
+    });
+
+    testWidgets('al mover el sol a un día en que ya no alcanza, también se '
+        'dice en rojo', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, overrides: [_onlyWith(1600000)]);
+      await _tapDay(tester, 10);
+      final figure = tester.widget<Figure>(find.byType(Figure));
+      expect(figure.label, 'Te faltarían el 3 de noviembre');
+      expect(figure.short, isTrue);
+      expect(
+        find.semantics
+            .byLabel('Cómo baja tu plata con cada pago')
+            .evaluate()
+            .single
+            .value,
+        startsWith('El 3 de noviembre te faltan'),
+      );
+      // Y hoy, que todavía hay, el sol se ve.
+      await _tapDay(tester, 0);
+      final scene = _scene(tester);
+      expect(scene.sunLevel, greaterThan(scene.zeroLevel));
+      await tester.pump(HorizonChart.linger);
+      await tester.pumpAndSettle();
+      handle.dispose();
+    });
+  });
+
+  group('Por resolver', () {
+    /// Nada que reconectar, revisar ni confirmar; quedan los pagos.
+    final onlyPayments = <Override>[
+      investmentsProvider.overrideWith((ref) => Stream.value(const [])),
+      transactionsProvider.overrideWith((ref) => Stream.value(const [])),
+      accountsProvider.overrideWith(
+        (ref) =>
+            MockAccountsRepository(
+              now: () => testNow,
+              latency: Duration.zero,
+            ).watch().map(
+              (all) => [
+                for (final a in all)
+                  a.copyWith(status: ConnectionStatus.connected),
+              ],
+            ),
+      ),
+    ];
+    const allSorted = 'Todo en orden. No tienes nada por resolver.';
+
+    testWidgets('se llama y cuenta igual que la campana, y dice cuántos son '
+        'pagos', (tester) async {
+      final container = await pumpApp(tester, size: tall);
+      final bell = container.read(pendingNoticesCountProvider);
+      expect(find.text('Por resolver  $bell'), findsOneWidget);
+      expect(find.byTooltip('Avisos, $bell por resolver'), findsOneWidget);
+      expect(find.text('2 pagos, 1 vencido'), findsOneWidget);
+      await tapNamed(tester, '2 pagos, 1 vencido. Ver pagos');
+      expect(
+        container.read(routerProvider).state.uri.toString(),
+        Routes.payments,
+      );
+    });
+
+    testWidgets('si solo quedan pagos, no dice "todo en orden"', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: onlyPayments,
+        prefs: {'scope': 'personal'},
+      );
+      expect(container.read(pendingNoticesCountProvider), greaterThan(0));
+      expect(find.text('1 pago por vencer'), findsOneWidget);
+      expect(find.text(allSorted), findsNothing);
+    });
+
+    testWidgets('con los avisos de pagos apagados tampoco lo dice si hay uno '
+        'vencido', (tester) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: onlyPayments,
+        prefs: {
+          'notices_off': [
+            for (final k in NoticeKind.values)
+              if (k == NoticeKind.payments || k == NoticeKind.invoices) k.name,
+          ],
+        },
+      );
+      expect(container.read(pendingNoticesCountProvider), 0);
+      expect(find.text('Venció hace 3 días'), findsOneWidget);
+      expect(find.text(allSorted), findsNothing);
+      // En la vista donde nada está vencido, sí.
+      await tester.tap(scopeOption('Personal'));
+      await tester.pumpAndSettle();
+      expect(find.text(allSorted), findsOneWidget);
+    });
+
+    for (final (name, broken) in [
+      (
+        'los presupuestos',
+        budgetsProvider.overrideWith(
+          (ref) => Stream<List<Budget>>.error(Exception('falla')),
+        ),
+      ),
+      (
+        'las inversiones',
+        investmentsProvider.overrideWith(
+          (ref) => Stream<List<Investment>>.error(Exception('falla')),
+        ),
+      ),
+    ]) {
+      testWidgets('si fallan $name, lo dice y no afirma que todo está bien', (
+        tester,
+      ) async {
+        await pumpApp(tester, size: tall, overrides: [broken]);
+        expect(find.text('Venció hace 3 días'), findsOneWidget);
+        expect(
+          find.text('No pudimos revisar qué tienes pendiente'),
+          findsOneWidget,
+        );
+        expect(find.text(allSorted), findsNothing);
+      });
+    }
+
+    testWidgets('mientras se vuelve a pedir, el botón lo dice', (tester) async {
+      var asked = 0;
+      final later = Completer<List<Budget>>();
+      await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          budgetsProvider.overrideWith(
+            (ref) => asked++ == 0
+                ? Stream.error(Exception('falla'))
+                : Stream.fromFuture(later.future),
+          ),
+        ],
+      );
+      await tapText(tester, 'Reintentar');
+      expect(
+        find.text('No pudimos revisar qué tienes pendiente'),
+        findsOneWidget,
+      );
+      expect(find.text('Cargando…'), findsOneWidget);
+      later.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Reconecta Davivienda'), findsOneWidget);
+    });
   });
 
   group('Secciones', () {
-    testWidgets('lo que hay por ordenar cambia con la vista', (tester) async {
+    testWidgets('lo que hay por resolver cambia con la vista', (tester) async {
       await pumpApp(tester, size: tall);
       expect(find.text('Reconecta Davivienda'), findsOneWidget);
       await tester.tap(scopeOption('Personal'));
@@ -179,23 +647,6 @@ void main() {
       budgets.add(const []);
       await tester.pumpAndSettle();
       expect(find.text('Reconecta Davivienda'), findsOneWidget);
-    });
-
-    testWidgets('si no pudo revisar los pendientes, lo dice', (tester) async {
-      await pumpApp(
-        tester,
-        size: tall,
-        overrides: [
-          plansRepositoryProvider.overrideWithValue(
-            _Budgets(Stream.error(Exception('falla'))),
-          ),
-        ],
-      );
-      expect(
-        find.text('No pudimos revisar si tienes algo por resolver'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Todo en orden'), findsNothing);
     });
 
     testWidgets('desde Todo se llega al negocio y a sus herramientas', (
@@ -274,6 +725,51 @@ void main() {
       expect(available(), before);
       expect(inBank(), balance);
       expect(find.text('Vence en 8 días'), findsOneWidget);
+    });
+
+    testWidgets('el nombre de un pago se lee completo en un teléfono angosto', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(320, 3000),
+        prefs: {'scope': 'business'},
+      );
+      final row = find.descendant(
+        of: find.byType(PaymentRow),
+        matching: find.text('Diseño Gráfico Andino: Diseño de empaques'),
+      );
+      expect(row, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(row).didExceedMaxLines,
+        isFalse,
+      );
+    });
+
+    testWidgets('mientras se anota un pago fijo, no se puede repetir', (
+      tester,
+    ) async {
+      final payments = _SlowPayments();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [commitmentPaymentsProvider.overrideWithValue(payments)],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapNamed(tester, RegExp('^Arriendo'));
+      await tapText(tester, 'Ya lo pagué');
+      await tester.tap(find.text('Bancolombia'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Anotando…'), findsOneWidget);
+      expect(find.text('Ya lo pagué'), findsNothing);
+      payments.gate.complete();
+      await tester.pumpAndSettle();
+      expect(payments.paid, 1);
+      // La hoja se cerró y la pestaña sigue ahí.
+      expect(find.text('Anotando…'), findsNothing);
+      expect(find.text('Vence de aquí al 23 de noviembre'), findsOneWidget);
     });
 
     testWidgets('registrar el arriendo como gasto también lo cierra', (
@@ -370,6 +866,64 @@ void main() {
   });
 
   group('Estados', () {
+    for (final (name, scope, size) in [
+      ('Todo', 'all', phone),
+      ('Personal', 'personal', phone),
+      ('una tableta', 'all', const Size(834, 1194)),
+      ('un teléfono acostado', 'all', const Size(800, 360)),
+    ]) {
+      testWidgets('al llegar los datos nada salta ($name)', (tester) async {
+        final later = Completer<List<Account>>();
+        await pumpApp(
+          tester,
+          size: size,
+          prefs: {'scope': scope},
+          settle: false,
+          overrides: [
+            accountsRepositoryProvider.overrideWithValue(
+              _Accounts(Stream.fromFuture(later.future)),
+            ),
+          ],
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        final skeleton = find.byType(NoticesSkeleton, skipOffstage: false);
+        final before = tester.getTopLeft(skeleton).dy;
+        // La tierra llega a los dos bordes de la pantalla desde la carga.
+        final earth = tester.widget<ColoredBox>(
+          find
+              .descendant(
+                of: find.byType(SkySkeleton),
+                matching: find.byWidgetPredicate(
+                  (w) => w is Positioned && w.child is ColoredBox,
+                ),
+              )
+              .evaluate()
+              .map((e) => (e.widget as Positioned).child)
+              .cast<ColoredBox>()
+              .map(find.byWidget)
+              .single,
+        );
+        final rect = tester.getRect(find.byWidget(earth));
+        final page = tester.getRect(find.byType(TabPage));
+        expect(rect.left, lessThanOrEqualTo(page.left));
+        expect(rect.right, greaterThanOrEqualTo(page.right));
+
+        await tester.runAsync(() async {
+          later.complete(
+            await MockAccountsRepository(
+              now: () => testNow,
+              latency: Duration.zero,
+            ).watch().first,
+          );
+        });
+        await tester.pumpAndSettle();
+        final after = tester
+            .getTopLeft(find.byType(PendingSection, skipOffstage: false))
+            .dy;
+        expect(after, closeTo(before, 4));
+      });
+    }
+
     testWidgets('mientras carga muestra la forma del Inicio', (tester) async {
       await pumpApp(
         tester,

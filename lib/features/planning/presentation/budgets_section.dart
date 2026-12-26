@@ -12,6 +12,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -32,7 +33,8 @@ class BudgetsHeader extends ConsumerWidget {
     return switch (ref.watch(budgetsViewProvider)) {
       AsyncValue(:final value?) when value.items.isNotEmpty => _Left(value),
       AsyncValue(hasValue: true) || AsyncError() => const SizedBox.shrink(),
-      _ => const SkySkeleton(),
+      // Con el aire de la barra.
+      _ => const SkySkeleton(chart: 62),
     };
   }
 }
@@ -58,6 +60,7 @@ class _Left extends StatelessWidget {
                 ? 'Te pasaste en $month'
                 : 'Te queda hasta el $last de $month',
             value: v.left.abs(),
+            short: over,
             caption: v.items.length == 1
                 ? 'De ${Cop.format(v.limit)} en tu presupuesto.'
                 : 'De ${Cop.format(v.limit)} entre tus ${v.items.length} '
@@ -86,12 +89,14 @@ class BudgetsSliver extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(budgetsViewProvider);
     return SliverToBoxAdapter(
-      child: switch (ref.watch(budgetsViewProvider)) {
+      child: switch (view) {
         AsyncValue(:final value?) when value.items.isEmpty => _Empty(value),
         AsyncValue(:final value?) => _BudgetsList(value),
         AsyncError() => LoadError(
           what: 'tus presupuestos',
+          retrying: view.isLoading,
           onRetry: () => retryAll(ref, budgetSources),
         ),
         _ => const LoadingRows(what: 'tus presupuestos', count: 5),
@@ -117,10 +122,12 @@ class _BudgetsList extends StatelessWidget {
       children: [
         FreshnessNotice(budgetSources),
         const SizedBox(height: AppSpace.md),
+        // Cada fila lleva dos rayas: la del tope es la larga.
         TodayLegend(
-          'Hoy va el ${Cop.percent(v.items.first.elapsed * 100)} de '
-          '${Dates.month(v.now)}. Si la barra pasa el sol, vas más rápido que '
-          'el mes.',
+          'La raya corta es hoy: va el '
+          '${Cop.percent(v.items.first.elapsed * 100)} de '
+          '${Dates.month(v.now)}. Si la barra la pasa, vas más rápido que el '
+          'mes.',
         ),
         Section(
           title: 'Por categoría',
@@ -224,8 +231,11 @@ class _Empty extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final v = view;
     final business = v.scope == Scope.business;
-    // Hay presupuestos, pero en la otra parte de la plata.
-    final elsewhere = (ref.watch(budgetsProvider).value ?? const []).length;
+    // Hay presupuestos, pero en la otra parte de la plata. Sin negocio no hay
+    // otra: el botón no haría nada.
+    final elsewhere =
+        ref.watch(currentUserProvider).hasBusiness &&
+        (ref.watch(budgetsProvider).value ?? const []).isNotEmpty;
     final other = business ? Scope.personal : Scope.business;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -234,14 +244,14 @@ class _Empty extends ConsumerWidget {
           title: business
               ? 'Ponle un tope a los gastos del negocio'
               : 'Ponle un tope a lo que más gastas',
-          message: elsewhere > 0
+          message: elsewhere
               ? 'Aún no tienes presupuestos aquí. Elige una categoría y cuánto '
                     'quieres gastar al mes, máximo.'
               : 'Elige una categoría y cuánto quieres gastar al mes, máximo. '
                     'Aquí ves cuánto te queda por día.',
           actionLabel: 'Crear presupuesto',
           onAction: () => unawaited(context.push(Routes.budgetEditor)),
-          secondaryLabel: elsewhere > 0 ? 'Ver los de ${other.label}' : null,
+          secondaryLabel: elsewhere ? 'Ver los de ${other.label}' : null,
           onSecondary: () =>
               unawaited(ref.read(scopeProvider.notifier).select(other)),
         ),

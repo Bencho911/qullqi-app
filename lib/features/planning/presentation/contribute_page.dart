@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -12,6 +14,7 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/goal_detail_page.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 
 /// Separar plata para una meta. No mueve nada: solo lo anota.
 class ContributePage extends ConsumerStatefulWidget {
@@ -27,6 +30,13 @@ class _ContributePageState extends ConsumerState<ContributePage>
     with BusyAction<ContributePage> {
   String _digits = '';
   bool _tried = false;
+
+  final _request = RequestKey();
+
+  /// El primer intento de separar este monto y la meta como estaba antes. Si se
+  /// anotó y se perdió la respuesta, la meta ya viene con el aporte: al
+  /// reintentar no se cuenta dos veces ni se celebra lo que no es.
+  ({String id, Goal before})? _attempt;
 
   /// La meta antes y después, si esto la completó.
   (Goal, Goal)? _completed;
@@ -45,16 +55,23 @@ class _ContributePageState extends ConsumerState<ContributePage>
       return;
     }
     final now = ref.read(clockProvider)();
-    _sent = g;
+    final id = _request.of((g.id, amount));
+    if (_attempt?.id != id) _attempt = (id: id, before: g);
+    final before = _attempt!.before;
+    _sent = before;
     final ok = await runBusy(
-      () => ref.read(plansRepositoryProvider).contribute(g.id, amount),
+      () => ref
+          .read(plansRepositoryProvider)
+          .contribute(g.id, amount, requestId: id),
       failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
     );
     if (!ok) _sent = null;
     if (!ok || !mounted) return;
-    final after = g.withContribution(Contribution(amount: amount, date: now));
-    if (after.done && !g.done) {
-      setState(() => _completed = (g, after));
+    final after = before.withContribution(
+      Contribution(amount: amount, date: now),
+    );
+    if (after.done && !before.done) {
+      setState(() => _completed = (before, after));
       return;
     }
     showToast(context, 'Separaste ${Cop.format(amount)} para ${g.name}');
@@ -75,24 +92,13 @@ class _ContributePageState extends ConsumerState<ContributePage>
     final goal =
         _sent ?? goals.value?.where((g) => g.id == widget.goalId).firstOrNull;
     if (goal == null) {
-      return AppPage(
+      return PlanStatePage(
         title: 'Separar plata',
         modal: true,
-        showTitle: false,
-        children: [
-          switch (goals) {
-            AsyncValue(hasValue: true) => const GoalGone(),
-            AsyncError() => LoadError(
-              what: 'esta meta',
-              onRetry: () => ref.invalidate(goalsProvider),
-            ),
-            _ => Semantics(
-              label: 'Cargando la meta',
-              liveRegion: true,
-              child: const SkeletonRows(count: 2),
-            ),
-          },
-        ],
+        value: goals,
+        what: 'esta meta',
+        onRetry: () => ref.invalidate(goalsProvider),
+        gone: const GoalGone(),
       );
     }
 
@@ -112,7 +118,10 @@ class _ContributePageState extends ConsumerState<ContributePage>
       dirty: _amount > 0,
       busy: busy,
       title: '¿Salir sin separar?',
-      message: 'No anotamos nada para ${goal.name}.',
+      // Después de un intento sin respuesta no se sabe.
+      message: _attempt == null
+          ? 'No anotamos nada para ${goal.name}.'
+          : 'Si alcanzó a quedar anotado, lo ves en ${goal.name}.',
       confirmLabel: 'Salir sin separar',
       child: KeypadPage(
         title: 'Separar plata',
@@ -126,11 +135,14 @@ class _ContributePageState extends ConsumerState<ContributePage>
               ? 'Es más de lo que tienes disponible para gastar: '
                     '${Cop.format(available)}.'
               : null,
-          note: _amount > 0 && _amount >= goal.missing
+          note: goal.done
+              ? 'Ya la completaste.'
+              : _amount > 0 && _amount >= goal.missing
               ? 'Con esto completas tu meta.'
               : 'Te faltan ${Cop.format(goal.missing)} para completarla.',
         ),
         fields: [
+          FreshnessNotice([goalsProvider, ...homeSources]),
           if (!goal.done)
             _Shortcuts(
               children: [

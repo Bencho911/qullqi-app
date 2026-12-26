@@ -10,10 +10,12 @@ import 'package:inti/app/shortcuts.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
@@ -157,7 +159,7 @@ void main() {
       final visa = all.firstWhere((r) => r.route == '/cuenta/visa');
       expect(visa.title, 'Paga tu tarjeta Visa ••\u00A04521');
       expect(visa.subtitle, 'Vence hoy');
-      expect(visa.body, r'$1.320.000 · mínimo $180.000');
+      expect(visa.body, r'$1.320.000, mínimo $180.000');
       expect(visa.when, DateTime(2026, 10, 27, dueDayHour));
       expect(visa.kind, NoticeKind.payments);
     });
@@ -208,6 +210,80 @@ void main() {
         routeFor(payment('arriendo', PaymentKind.bill)),
         '/planes?seccion=pagos',
       );
+    });
+
+    test('con el mínimo cubierto recuerda los intereses, no "mínimo 0"', () {
+      final covered = buildReminders(
+        now: now,
+        payments: [
+          UpcomingPayment(
+            id: 'card-visa',
+            title: 'Tarjeta Visa ••\u00A04521',
+            amount: 1140000,
+            due: DateTime(2026, 11, 2),
+            ownership: Ownership.personal,
+            kind: PaymentKind.card,
+            accountId: 'visa',
+            minimum: 0,
+          ),
+        ],
+        invoices: const [],
+        investments: const [],
+        recurring: const [],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+      ).first;
+      expect(
+        covered.title,
+        'Evita los intereses de tu tarjeta Visa ••\u00A04521',
+      );
+      expect(
+        covered.body,
+        r'Ya cubriste el mínimo. Faltan $1.140.000 del pago total.',
+      );
+    });
+
+    test('ningún recordatorio lleva punto medio ni dos puntos seguidos', () {
+      for (final r in all) {
+        final text = '${r.title} ${r.subtitle} ${r.body}';
+        expect(text, isNot(contains('·')));
+        expect(text, isNot(contains('..')));
+      }
+    });
+
+    test('lo que se dio por visto en los avisos no suena en el teléfono', () {
+      final cdt = Investment(
+        id: 'cdt',
+        name: 'CDT Confiar',
+        kind: InvestmentKind.cdt,
+        ownership: Ownership.personal,
+        invested: 1000000,
+        value: 1000000,
+        openedOn: DateTime(2026, 5, 20),
+        status: ConnectionStatus.manual,
+        lastSync: now,
+        maturity: DateTime(2026, 11, 20),
+      );
+      final pila = Obligation(
+        kind: ObligationKind.pila,
+        title: 'Seguridad social (PILA)',
+        detail: 'Aportes de octubre',
+        due: DateTime(2026, 11, 9),
+      );
+      List<Reminder> plan(Set<String> dismissed) => buildReminders(
+        now: now,
+        payments: const [],
+        invoices: const [],
+        investments: [cdt],
+        recurring: const [],
+        obligations: [pila],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+        dismissed: dismissed,
+      );
+      expect(plan(const {}), hasLength(2));
+      expect(plan({maturityNoticeId(cdt), taxNoticeId(pila)}), isEmpty);
     });
 
     test('apagar un tipo de aviso quita sus recordatorios', () {

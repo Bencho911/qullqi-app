@@ -1,11 +1,122 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
+import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/planning/presentation/budget_editor_page.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/taxes/data/tax_document_provider.dart';
+import 'package:inti/features/taxes/domain/tax_calendar.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 
+import '../pump.dart' show testNow;
 import 'app_screen.dart';
+
+/// Las cuentas de siempre con [total] de plata en una sola: los pagos no
+/// cambian, así se ve el Inicio cuando no alcanza.
+Override _withOnly(int total) => accountsAre(
+  () => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          for (final a in all)
+            if (a.isCard)
+              a
+            else
+              a.copyWith(balance: a.id == 'bancolombia' ? total : 0),
+        ],
+      ),
+);
+
+/// Las cuentas de siempre, con el pago mínimo de las tarjetas ya hecho.
+Override _minimumPaid() => accountsAre(
+  () => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          for (final a in all)
+            if (a.isCard) a.copyWith(minimumPayment: 0) else a,
+        ],
+      ),
+);
+
+Override _budgetsAre(List<Budget> budgets) =>
+    budgetsProvider.overrideWith((ref) => Stream.value(budgets));
+
+Override _goalsAre(List<Goal> goals) =>
+    goalsProvider.overrideWith((ref) => Stream.value(goals));
+
+Goal _trip(List<Contribution> contributions) => Goal(
+  id: 'g-viaje',
+  name: 'Viaje a San Andrés con mis papás',
+  target: 2500000,
+  ownership: Ownership.personal,
+  contributions: contributions,
+  deadline: DateTime(testNow.year + 1, 6),
+);
+
+/// Deja que termine de abrirse una pantalla que se queda cargando: su
+/// animación no termina y no se puede esperar a que todo se quede quieto.
+Future<void> _arrive(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 600));
+}
+
+/// Baja hasta ver [f]: en una lista larga la fila se arma al llegar.
+Future<void> _scrollTo(WidgetTester t, Finder f) async {
+  await t.scrollUntilVisible(
+    f,
+    200,
+    scrollable: find
+        .byWidgetPredicate(
+          (w) =>
+              w is Scrollable &&
+              axisDirectionToAxis(w.axisDirection) == Axis.vertical,
+        )
+        .first,
+  );
+  await Scrollable.ensureVisible(t.element(f.first), alignment: 0.5);
+  await t.pumpAndSettle();
+}
+
+Future<void> _tapBelow(WidgetTester t, Finder f) async {
+  await _scrollTo(t, f);
+  await tapOn(t, f);
+}
+
+/// Alguien que ya escribió su cédula para ver sus fechas de impuestos.
+class _KnownDocument extends TaxDocumentNotifier {
+  @override
+  TaxDocument? build() =>
+      const TaxDocument(type: TaxDocumentType.cedula, number: '1032454242');
+}
 
 /// Inicio, Planes y Avisos.
 final List<AppScreen> homeScreens = [
   const AppScreen('10-inicio-todo', Routes.home),
+  AppScreen(
+    '10b-inicio-falta-mucho',
+    Routes.home,
+    overrides: [_withOnly(120000)],
+  ),
+  AppScreen(
+    '10c-inicio-falta-poco',
+    Routes.home,
+    overrides: [_withOnly(4450000)],
+  ),
+  AppScreen(
+    '10d-inicio-otro-dia',
+    Routes.home,
+    // Un toque a mitad de la gráfica: el sol se queda ahí un momento.
+    act: (t) async {
+      await t.tap(find.byType(HorizonChart));
+      await t.pumpAndSettle();
+    },
+  ),
   const AppScreen('11-inicio-personal', Routes.home, scope: 'personal'),
   const AppScreen('12-inicio-negocio', Routes.home, scope: 'business'),
   AppScreen(
@@ -29,6 +140,75 @@ final List<AppScreen> homeScreens = [
   const AppScreen('17c-planes-presupuestos', Routes.budgets),
   const AppScreen('17d-planes-metas', Routes.goals),
   AppScreen(
+    '17e-pagos-no-alcanza',
+    Routes.payments,
+    overrides: [_withOnly(2000000)],
+  ),
+  AppScreen(
+    '17f-pagos-minimo-cubierto',
+    Routes.payments,
+    overrides: [_minimumPaid()],
+  ),
+  AppScreen(
+    '17g-pago-fijo',
+    Routes.payments,
+    act: (t) => _tapBelow(t, find.text('Arriendo')),
+  ),
+  AppScreen(
+    '17h-pago-fijo-con-que',
+    Routes.payments,
+    act: (t) async {
+      await _tapBelow(t, find.text('Arriendo'));
+      await tapOn(t, find.text('Ya lo pagué'));
+    },
+  ),
+  AppScreen(
+    '17i-presupuestos-pasados',
+    Routes.budgets,
+    overrides: [
+      _budgetsAre(const [
+        Budget(
+          id: 'b-mercado',
+          categoryId: 'mercado',
+          limit: 50000,
+          ownership: Ownership.personal,
+        ),
+        Budget(
+          id: 'b-suscripciones',
+          categoryId: 'suscripciones',
+          limit: 30000,
+          ownership: Ownership.personal,
+        ),
+      ]),
+    ],
+  ),
+  AppScreen(
+    '17j-presupuestos-vacio',
+    Routes.budgets,
+    overrides: [_budgetsAre(const [])],
+  ),
+  AppScreen(
+    '17k-metas-vacio',
+    Routes.goals,
+    overrides: [
+      _goalsAre(const []),
+      sharedGoalsProvider.overrideWith((ref) => Stream.value(const [])),
+    ],
+  ),
+  AppScreen(
+    '17l-metas-solo-compartidas',
+    Routes.goals,
+    overrides: [_goalsAre(const [])],
+  ),
+  // Lo personal no alcanza para lo separado.
+  const AppScreen('17m-metas-ya-no-esta', Routes.goals, scope: 'personal'),
+  AppScreen(
+    '17n-pagos-impuestos',
+    Routes.payments,
+    overrides: [taxDocumentProvider.overrideWith(_KnownDocument.new)],
+    act: (t) => _scrollTo(t, find.text('Todo lo de impuestos')),
+  ),
+  AppScreen(
     '20-hoja-agregar',
     Routes.home,
     act: (t) => tapOn(t, find.byTooltip('Registrar o mover plata')),
@@ -39,11 +219,96 @@ final List<AppScreen> homeScreens = [
     act: (t) => tapOn(t, find.byTooltip('Cómo lo calculamos')),
   ),
   AppScreen('40-presupuesto', Routes.budget('b-mercado')),
+  AppScreen('40b-presupuesto-pasado', Routes.budget('b-suscripciones')),
+  AppScreen('40c-presupuesto-ya-no-existe', Routes.budget('nada')),
+  AppScreen(
+    '40d-presupuesto-error',
+    Routes.budget('b-mercado'),
+    overrides: [
+      transactionsProvider.overrideWith(
+        (ref) => Stream.error(Exception('sin conexión')),
+      ),
+    ],
+  ),
+  AppScreen(
+    '40e-presupuesto-carga',
+    Routes.budget('b-mercado'),
+    settle: false,
+    overrides: [
+      transactionsProvider.overrideWith((ref) => const Stream.empty()),
+    ],
+    act: _arrive,
+  ),
   const AppScreen('41-presupuesto-editor', Routes.budgetEditor),
+  AppScreen('41b-presupuesto-tope', Routes.editBudget('b-mercado')),
+  AppScreen(
+    '41c-presupuesto-sugerido',
+    newBudgetFor('salud', Ownership.personal),
+  ),
   AppScreen('42-meta', Routes.goal('g-emergencia')),
+  AppScreen(
+    '42b-meta-eliminar',
+    Routes.goal('g-emergencia'),
+    act: (t) => tapOn(t, find.byTooltip('Eliminar meta')),
+  ),
+  AppScreen(
+    '42c-meta-cumplida',
+    Routes.goal('g-viaje'),
+    overrides: [
+      _goalsAre([
+        _trip([
+          Contribution(amount: 1500000, date: DateTime(2026, 10, 12)),
+          Contribution(amount: 1000000, date: DateTime(2025, 12, 28)),
+        ]),
+      ]),
+    ],
+  ),
+  AppScreen(
+    '42d-meta-sin-nada',
+    Routes.goal('g-viaje'),
+    overrides: [
+      _goalsAre([_trip(const [])]),
+    ],
+  ),
+  AppScreen('42e-meta-ya-no-existe', Routes.goal('nada')),
+  AppScreen(
+    '42f-meta-carga',
+    Routes.goal('g-emergencia'),
+    settle: false,
+    overrides: [goalsProvider.overrideWith((ref) => const Stream.empty())],
+    act: _arrive,
+  ),
   const AppScreen('43-meta-nueva', Routes.newGoal),
+  AppScreen(
+    '43b-meta-nueva-lista',
+    Routes.newGoal,
+    act: (t) async {
+      await t.enterText(find.byType(EditableText).first, 'Viaje a San Andrés');
+      await t.enterText(find.byType(EditableText).last, '2500000');
+      await t.pumpAndSettle();
+    },
+  ),
   AppScreen('44-meta-aportar', Routes.contribute('g-emergencia')),
+  AppScreen(
+    '44b-meta-aportar-de-mas',
+    Routes.contribute('g-emergencia'),
+    act: (t) => _tapBelow(t, find.text('Todo lo que falta')),
+  ),
+  AppScreen(
+    '44c-meta-completada',
+    Routes.contribute('g-emergencia'),
+    act: (t) async {
+      await _tapBelow(t, find.text('Todo lo que falta'));
+      await tapOn(t, find.text(r'Separar $2.280.000'));
+    },
+  ),
+  AppScreen('44d-meta-aportar-ya-no-existe', Routes.contribute('nada')),
   const AppScreen('45-recurrentes', Routes.recurring),
+  AppScreen(
+    '45b-recurrente-historial',
+    Routes.recurring,
+    act: (t) => _tapBelow(t, find.text('Netflix')),
+  ),
   const AppScreen('96-avisos-ajustes', Routes.notificationSettings),
   const AppScreen('97-notificaciones', Routes.notifications),
 ];

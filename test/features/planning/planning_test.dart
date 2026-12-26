@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
-    show ProviderContainer, ProviderScope;
+    show ProviderContainer, ProviderScope, Ref;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -24,6 +25,8 @@ import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
+import 'package:inti/features/planning/presentation/widgets/payment_step_row.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -73,6 +76,10 @@ Finder rowOf(String title) => find.ancestor(
   matching: find.byWidgetPredicate((w) => w is BudgetRow || w is GoalRow),
 );
 
+/// Si la cifra de la pantalla se ve como plata que falta.
+bool shortFigure(WidgetTester tester) =>
+    tester.widget<Figure>(find.byType(Figure)).short;
+
 /// Repositorio de planes con datos fijos, para ver cada estado.
 class FakePlans implements PlansRepository {
   FakePlans({this.budgets = const [], this.goals = const [], this.onSave});
@@ -96,6 +103,7 @@ class FakePlans implements PlansRepository {
     required int target,
     required Ownership ownership,
     DateTime? deadline,
+    String? requestId,
   }) async {
     saves++;
     await onSave?.call();
@@ -110,7 +118,11 @@ class FakePlans implements PlansRepository {
   }
 
   @override
-  Future<void> contribute(String goalId, int amount) async {
+  Future<void> contribute(
+    String goalId,
+    int amount, {
+    String? requestId,
+  }) async {
     saves++;
     await onSave?.call();
   }
@@ -121,6 +133,7 @@ class FakePlans implements PlansRepository {
     required int limit,
     required Ownership ownership,
     String? id,
+    String? requestId,
   }) async {
     saves++;
     await onSave?.call();
@@ -139,6 +152,65 @@ class FakePlans implements PlansRepository {
   Future<void> deleteGoal(String id) async => await onSave?.call();
 }
 
+/// Guarda siempre, pero la primera respuesta se pierde en el camino: la persona
+/// no sabe si quedó y vuelve a tocar el botón.
+class _LostAnswer extends MockPlansRepository {
+  _LostAnswer() : super(now: () => testNow, latency: Duration.zero);
+
+  bool _lost = false;
+
+  Future<T> _answer<T>(Future<T> saved) async {
+    final result = await saved;
+    if (_lost) return result;
+    _lost = true;
+    throw TimeoutException('sin respuesta');
+  }
+
+  @override
+  Future<Budget> saveBudget({
+    required String categoryId,
+    required int limit,
+    required Ownership ownership,
+    String? id,
+    String? requestId,
+  }) => _answer(
+    super.saveBudget(
+      categoryId: categoryId,
+      limit: limit,
+      ownership: ownership,
+      id: id,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<Goal> createGoal({
+    required String name,
+    required int target,
+    required Ownership ownership,
+    DateTime? deadline,
+    String? requestId,
+  }) => _answer(
+    super.createGoal(
+      name: name,
+      target: target,
+      ownership: ownership,
+      deadline: deadline,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<void> contribute(String goalId, int amount, {String? requestId}) =>
+      _answer(super.contribute(goalId, amount, requestId: requestId));
+}
+
+Override _lostAnswer() => plansRepositoryProvider.overrideWith((ref) {
+  final repo = _LostAnswer();
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
 /// Fuente que falla la primera vez y responde al reintentar.
 class _FlakyBills implements BillsRepository {
   bool working = false;
@@ -149,6 +221,26 @@ class _FlakyBills implements BillsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Falla y, cuando se le vuelve a pedir, todavía no responde.
+Stream<T> Function(Ref) failsThenWaits<T>() {
+  var asked = false;
+  return (ref) {
+    if (asked) return const Stream.empty();
+    asked = true;
+    return Stream.error(Exception('falla'));
+  };
+}
+
+/// Trae los datos una vez y, desde la siguiente, falla.
+Stream<T> Function(Ref) worksOnce<T>(Stream<T> Function() data) {
+  var asked = false;
+  return (ref) {
+    if (asked) return Stream.error(Exception('falla'));
+    asked = true;
+    return data();
+  };
 }
 
 class _FailingTransactions implements TransactionsRepository {
@@ -510,6 +602,66 @@ void main() {
       );
       expect(find.text(r'Te quedan $411.000'), findsOneWidget);
       expect(find.text(r'Te faltan $789.000'), findsOneWidget);
+      expect(find.text('Lo que falta'), findsOneWidget);
+    });
+
+    testWidgets('antes de la primera barra dice qué es cada color', (
+      tester,
+    ) async {
+      await open(tester, Routes.payments);
+      double top(Finder f) => tester.getTopLeft(f).dy;
+      expect(
+        top(find.text('Lo que pagas')),
+        lessThan(top(find.byType(MoneyStrip).first)),
+      );
+      expect(find.text('Lo que te queda'), findsOneWidget);
+      // Alcanza para todo: no hay nada en ese color.
+      expect(find.text('Lo que falta'), findsNothing);
+    });
+
+    testWidgets('con el mínimo cubierto lo dice y deja de apremiar', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final seed = MockAccountsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      await open(
+        tester,
+        Routes.payments,
+        overrides: [
+          accountsProvider.overrideWith(
+            (ref) => seed.watch().map(
+              (all) => [
+                for (final a in all)
+                  if (a.id == 'visa') a.copyWith(minimumPayment: 0) else a,
+              ],
+            ),
+          ),
+        ],
+      );
+      final visa = find.ancestor(
+        of: find.text('Tarjeta Visa ••\u00A04521'),
+        matching: find.byType(PaymentStepRow),
+      );
+      Finder inVisa(Finder f) => find.descendant(of: visa, matching: f);
+      expect(
+        inVisa(find.widgetWithText(Tag, 'Mínimo cubierto')),
+        findsOneWidget,
+      );
+      expect(inVisa(find.textContaining(r'$0')), findsNothing);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Tarjeta Visa terminada en 4521\. .*Mínimo cubierto\.'),
+        ),
+        findsOneWidget,
+      );
+      final due = tester.widget<Text>(inVisa(find.text('Vence en 3 días')));
+      expect(due.style!.color, tester.element(visa).colors.inkMuted);
+      // La otra tarjeta sigue pidiendo su mínimo.
+      expect(find.widgetWithText(Tag, r'Mínimo $45.000'), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('sin cuentas invita a conectar una', (tester) async {
@@ -563,6 +715,33 @@ void main() {
       );
       expect(find.text('Seguridad social (PILA)'), findsOneWidget);
       expect(find.text('9 de noviembre, en 16 días'), findsOneWidget);
+      expect(find.text('Impuestos'), findsOneWidget);
+      expect(
+        find.text('Tus fechas, el 4x1000 y lo de la renta'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sin negocio, a los impuestos se llega por su nombre', (
+      tester,
+    ) async {
+      final container = await open(
+        tester,
+        Routes.payments,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+      );
+      expect(find.text('Impuestos'), findsOneWidget);
+      expect(
+        find.text('Con tu cédula o NIT te decimos qué fechas te tocan'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Tus fechas, el 4x1000 y lo de la renta');
+      expect(container.read(routerProvider).state.uri.toString(), Routes.taxes);
+      expect(find.text('4x1000 de octubre'), findsOneWidget);
     });
   });
 
@@ -572,10 +751,66 @@ void main() {
       expect(semanticsLabel('90.200 pesos'), findsOneWidget);
       expect(find.text(r'Te pasaste $8.900'), findsOneWidget);
       expect(find.text(r'Te quedan $14.600, $1.825 por día'), findsOneWidget);
-      expect(find.byType(TodayLegend), findsOneWidget);
+      expect(
+        find.text(
+          'La raya corta es hoy: va el 77 % de octubre. Si la barra la pasa, '
+          'vas más rápido que el mes.',
+        ),
+        findsOneWidget,
+      );
+      expect(shortFigure(tester), isFalse);
       double top(String name) => tester.getTopLeft(find.text(name)).dy;
       expect(top('Suscripciones'), lessThan(top('Mercado')));
       expect(top('Mercado'), lessThan(top('Transporte')));
+    });
+
+    testWidgets('si se pasó en total, la cifra lo muestra', (tester) async {
+      await open(
+        tester,
+        Routes.budgets,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              budgets: const [
+                Budget(
+                  id: 'b',
+                  categoryId: 'suscripciones',
+                  limit: 30000,
+                  ownership: Ownership.personal,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Te pasaste en octubre'), findsOneWidget);
+      expect(headline('8.900 pesos'), findsOneWidget);
+      expect(shortFigure(tester), isTrue);
+    });
+
+    testWidgets('en el detalle, la cifra cambia si se pasó y el sol es hoy', (
+      tester,
+    ) async {
+      await open(tester, Routes.budget('b-suscripciones'));
+      expect(find.text('Te pasaste en Suscripciones'), findsOneWidget);
+      expect(shortFigure(tester), isTrue);
+      expect(
+        find.text('El sol marca hoy: va el 77 % de octubre.'),
+        findsOneWidget,
+      );
+      await goBack(tester);
+
+      await open(tester, Routes.budget('b-mercado'));
+      expect(shortFigure(tester), isFalse);
+      expect(
+        find.text(
+          'El sol marca hoy: va el 77 % de octubre. Tú vas en el 85 % del '
+          'tope, más rápido que el mes.',
+        ),
+        findsOneWidget,
+      );
+      // La raya que se ve en la barra es la del tope, no la de hoy.
+      expect(find.byType(TodayLegend), findsNothing);
     });
 
     testWidgets('crear un presupuesto nuevo', (tester) async {
@@ -595,8 +830,20 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Lo que pasa con ese tope, dicho y escrito.
+      final handle = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(
+          'Con ese tope te quedan 136.800 pesos para lo que falta de octubre.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
       await tapText(tester, 'Crear presupuesto');
-      expect(find.text(r'Salud: tope de $200.000 al mes'), findsOneWidget);
+      expect(
+        find.text(r'Creamos el presupuesto de Salud: $200.000 al mes'),
+        findsOneWidget,
+      );
       expect(rowOf('Salud'), findsOneWidget);
     });
 
@@ -606,7 +853,10 @@ void main() {
       expect(find.text('Presupuesto nuevo'), findsWidgets);
       expect(find.text('1.200.000'), findsOneWidget);
       await tapText(tester, 'Crear presupuesto');
-      expect(find.text(r'Hogar: tope de $1.200.000 al mes'), findsOneWidget);
+      expect(
+        find.text(r'Creamos el presupuesto de Hogar: $1.200.000 al mes'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('un enlace a una categoría que ya tiene tope no la repite', (
@@ -629,12 +879,54 @@ void main() {
       await tapText(tester, 'Cambiar el tope');
       await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '50000');
       await tapText(tester, 'Guardar tope');
+      expect(
+        find.text(r'El tope de Suscripciones ahora es $50.000 al mes'),
+        findsOneWidget,
+      );
       expect(find.text('Te queda en Suscripciones'), findsOneWidget);
       expect(semanticsLabel('11.100 pesos'), findsOneWidget);
       await tapNamed(tester, 'Eliminar presupuesto');
       expect(rowOf('Suscripciones'), findsNothing);
       await tapText(tester, 'Deshacer');
       expect(rowOf('Suscripciones'), findsOneWidget);
+      expect(
+        find.text('Devolvimos el presupuesto de Suscripciones'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si se va mientras se elimina, igual puede deshacer', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      await open(
+        tester,
+        Routes.budgets,
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              budgets: const [
+                Budget(
+                  id: 'b',
+                  categoryId: 'mercado',
+                  limit: 100000,
+                  ownership: Ownership.personal,
+                ),
+              ],
+              onSave: () => gate.future,
+            ),
+          ),
+        ],
+      );
+      await tapText(tester, 'Mercado');
+      await tapNamed(tester, 'Eliminar presupuesto');
+      await goBack(tester);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Eliminamos el presupuesto de Mercado'), findsOneWidget);
+      expect(find.text('Deshacer'), findsOneWidget);
+      // Y no se llevó por delante la pestaña a la que volvió.
+      expect(rowOf('Mercado'), findsOneWidget);
     });
 
     testWidgets('cerrar con cambios pregunta; sin cambios, no', (tester) async {
@@ -663,7 +955,7 @@ void main() {
       await tester.tap(button);
       await tester.tap(button, warnIfMissed: false);
       await tester.pump();
-      expect(find.text('Guardando…'), findsOneWidget);
+      expect(find.text('Creando…'), findsOneWidget);
       gate.complete();
       await tester.pumpAndSettle();
       expect(plans.saves, 1);
@@ -685,10 +977,20 @@ void main() {
       await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '90000');
       await tapText(tester, 'Crear presupuesto');
       expect(
-        find.textContaining('No pudimos guardar el tope de Mercado'),
+        find.textContaining('No pudimos crear el presupuesto de Mercado'),
         findsOneWidget,
       );
       expect(find.text('90.000'), findsOneWidget);
+    });
+
+    testWidgets('lo que se suele gastar se oye en pesos', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, Routes.budget('b-mercado'));
+      expect(
+        find.bySemanticsLabel('Sueles gastar unos 35.000 pesos al mes.'),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('sin presupuestos sugiere por dónde empezar', (tester) async {
@@ -743,12 +1045,65 @@ void main() {
         find.text('Vas a tiempo: llegas en abril de 2027'),
         findsOneWidget,
       );
+      // Lo suyo más su parte en las compartidas: lo mismo que dice el Inicio.
+      expect(headline('6.720.000 pesos'), findsOneWidget);
       expect(
         find.text(
-          'Sigue en tus cuentas y dentro de tu disponible para gastar.',
+          'Sigue en tus cuentas y dentro de tu disponible para gastar. '
+          r'$1.200.000 son de metas con otras personas.',
         ),
         findsOneWidget,
       );
+      expect(find.text('tu parte'), findsOneWidget);
+    });
+
+    testWidgets('en Negocio no cuentan las que tiene con otras personas', (
+      tester,
+    ) async {
+      await open(tester, Routes.goals, prefs: {'scope': 'business'});
+      expect(headline('1.200.000 pesos'), findsOneWidget);
+      expect(find.textContaining('son de metas con otras'), findsNothing);
+      expect(find.text('tu parte'), findsNothing);
+    });
+
+    testWidgets('si las compartidas no cargan, no dice que no hay', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Routes.goals,
+        overrides: [
+          sharedGoalsProvider.overrideWith(
+            (ref) => Stream.error(Exception('falla')),
+          ),
+        ],
+      );
+      expect(headline('5.520.000 pesos'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'No cuenta tus metas compartidas: no pudimos cargarlas.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No pudimos cargarlas. Toca para ver'), findsOneWidget);
+      expect(find.text('Ahorra con tu pareja o tus amigos'), findsNothing);
+    });
+
+    testWidgets('con solo metas compartidas también dice cuánto separó', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Routes.goals,
+        overrides: [plansRepositoryProvider.overrideWithValue(FakePlans())],
+      );
+      expect(headline('1.200.000 pesos'), findsOneWidget);
+      expect(
+        find.textContaining('Las que tienes son con otras personas'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Crear');
+      expect(find.text('Meta nueva'), findsWidgets);
     });
 
     testWidgets('avisa si se separó más de lo que hay', (tester) async {
@@ -817,6 +1172,58 @@ void main() {
       );
       expect(find.text(r'Separar $5.000'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('lo que hay que separar para llegar se oye en pesos', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.goal('g'),
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(goals: [_goal(deadline: DateTime(2027, 2))]),
+          ),
+        ],
+      );
+      expect(
+        find.text(
+          r'Aún no has separado nada. Con $250.000 al mes llegas en febrero '
+          'de 2027.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Aún no has separado nada. Con 250.000 pesos al mes llegas en '
+          'febrero de 2027.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a una que ya se completó no le falta nada', (tester) async {
+      await open(
+        tester,
+        Routes.contribute('g'),
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              goals: [
+                _goal(
+                  contributions: [
+                    Contribution(amount: 1000000, date: DateTime(2026, 9, 5)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Ya la completaste.'), findsOneWidget);
+      expect(find.textContaining('Te faltan'), findsNothing);
     });
 
     testWidgets('completarla se celebra una sola vez', (tester) async {
@@ -888,6 +1295,14 @@ void main() {
         find.text(r'Separa $100.000 al mes para llegar en octubre de 2027.'),
         findsOneWidget,
       );
+      final handle = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(
+          'Separa 100.000 pesos al mes para llegar en octubre de 2027.',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
       await tapText(tester, 'Crear meta');
       expect(find.text('Creamos tu meta Moto'), findsOneWidget);
       expect(find.text('Llevas para Moto'), findsOneWidget);
@@ -948,6 +1363,315 @@ void main() {
       await tapText(tester, 'Ver tus metas');
       expect(find.byType(GoalRow), findsWidgets);
     });
+  });
+
+  group('Reintentar no guarda dos veces', () {
+    testWidgets('separar plata para una meta', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(
+        tester,
+        Routes.goal('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      Goal goal() => container
+          .read(goalsProvider)
+          .requireValue
+          .firstWhere((g) => g.id == 'g-cartagena');
+      await tapText(tester, 'Separar plata');
+      await typeAmount(tester, '1000000');
+      await tapText(tester, r'Separar $1.000.000');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      expect(goal().saved, 1600000, reason: 'sí quedó anotado');
+
+      await tapText(tester, r'Separar $1.000.000');
+      expect(
+        find.text(r'Separaste $1.000.000 para Viaje a Cartagena'),
+        findsOneWidget,
+      );
+      expect(goal().saved, 1600000, reason: 'y una sola vez');
+      expect(goal().contributions, hasLength(3));
+      // Con el aporte contado dos veces, la meta parecería completa.
+      expect(find.byType(GoalCelebration), findsNothing);
+      expect(headline('1.600.000 pesos'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('si ya había quedado completa, la celebra', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await tapText(tester, 'Todo lo que falta');
+      await tapText(tester, r'Separar $1.900.000');
+      expect(find.byType(GoalCelebration), findsNothing);
+      await tapText(tester, r'Separar $1.900.000');
+      expect(find.byType(GoalCelebration), findsOneWidget);
+      expect(find.textContaining(r'Separaste $2.500.000'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('otro monto es otro aporte', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await typeAmount(tester, '5000');
+      await tapText(tester, r'Separar $5.000');
+      await typeAmount(tester, '1');
+      await tapText(tester, r'Separar $50.001');
+      expect(
+        container
+            .read(goalsProvider)
+            .requireValue
+            .firstWhere((g) => g.id == 'g-cartagena')
+            .saved,
+        600000 + 5000 + 50001,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('salir después de un intento sin respuesta no afirma que no '
+        'quedó', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await typeAmount(tester, '5000');
+      await closeTask(tester);
+      expect(
+        find.text('No anotamos nada para Viaje a Cartagena.'),
+        findsOneWidget,
+      );
+      await closeSheet(tester);
+      await tapText(tester, r'Separar $5.000');
+      await closeTask(tester);
+      expect(
+        find.text('Si alcanzó a quedar anotado, lo ves en Viaje a Cartagena.'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('crear una meta', (tester) async {
+      final container = await open(
+        tester,
+        Routes.newGoal,
+        overrides: [_lostAnswer()],
+      );
+      await writeIn(tester, '¿Para qué ahorras?', 'Moto');
+      await writeIn(tester, '¿Cuánto necesitas?', '1200000');
+      await tapText(tester, 'Crear meta');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      await tapText(tester, 'Crear meta');
+      expect(find.text('Creamos tu meta Moto'), findsOneWidget);
+      expect(find.text('Llevas para Moto'), findsOneWidget);
+      expect(
+        container
+            .read(goalsProvider)
+            .requireValue
+            .where((g) => g.name == 'Moto'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('crear un presupuesto', (tester) async {
+      final container = await open(
+        tester,
+        Routes.budgetEditor,
+        overrides: [_lostAnswer()],
+      );
+      await tapText(tester, 'Salud');
+      await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '60000');
+      await tapText(tester, 'Crear presupuesto');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      // Ya tiene tope, pero sigue siendo la que se eligió aquí.
+      expect(find.text('Salud'), findsOneWidget);
+      await tapText(tester, 'Crear presupuesto');
+      expect(
+        find.text(r'Creamos el presupuesto de Salud: $60.000 al mes'),
+        findsOneWidget,
+      );
+      expect(
+        container
+            .read(budgetsProvider)
+            .requireValue
+            .where((b) => b.categoryId == 'salud'),
+        hasLength(1),
+      );
+    });
+  });
+
+  group('Lo que no carga o ya no existe', () {
+    final pages = <String, (String, Override Function())>{
+      'Pagos': (
+        Routes.payments,
+        () => billsProvider.overrideWith(failsThenWaits()),
+      ),
+      'Presupuestos': (
+        Routes.budgets,
+        () => transactionsProvider.overrideWith(failsThenWaits()),
+      ),
+      'Metas': (
+        Routes.goals,
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+      'un presupuesto': (
+        Routes.budget('b-mercado'),
+        () => transactionsProvider.overrideWith(failsThenWaits()),
+      ),
+      'cambiar un tope': (
+        Routes.editBudget('b-mercado'),
+        () => budgetsProvider.overrideWith(failsThenWaits()),
+      ),
+      'una meta': (
+        Routes.goal('g-emergencia'),
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+      'separar plata': (
+        Routes.contribute('g-emergencia'),
+        () => goalsProvider.overrideWith(failsThenWaits()),
+      ),
+    };
+    for (final MapEntry(key: name, value: (route, broken)) in pages.entries) {
+      testWidgets('$name: el cielo llega arriba y Reintentar responde', (
+        tester,
+      ) async {
+        await open(tester, route, overrides: [broken()]);
+        expect(find.textContaining('No pudimos cargar'), findsOneWidget);
+        expect(tester.widget<AppPage>(find.byType(AppPage)).sky, isTrue);
+        await tester.ensureVisible(find.text('Reintentar'));
+        await tester.tap(find.text('Reintentar'));
+        await tester.pump();
+        // Las demás fuentes sí responden; esta sigue en camino.
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(find.text('Cargando…'), findsOneWidget);
+        expect(find.textContaining('No pudimos cargar'), findsOneWidget);
+      });
+    }
+
+    for (final (route, title) in [
+      (Routes.budget('nada'), 'Este presupuesto ya no existe'),
+      (Routes.editBudget('nada'), 'Este presupuesto ya no existe'),
+      (Routes.goal('nada'), 'Esta meta ya no existe'),
+      (Routes.contribute('nada'), 'Esta meta ya no existe'),
+    ]) {
+      testWidgets('$route: «$title», con el cielo hasta arriba', (
+        tester,
+      ) async {
+        await open(tester, route);
+        expect(find.text(title), findsOneWidget);
+        expect(tester.widget<AppPage>(find.byType(AppPage)).sky, isTrue);
+      });
+    }
+
+    testWidgets('un presupuesto que no se actualizó lo dice', (tester) async {
+      final seed = MockTransactionsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      for (final (route, text) in [
+        (Routes.budget('b-mercado'), 'Te queda en Mercado'),
+        (Routes.editBudget('b-mercado'), 'Tope de Mercado'),
+      ]) {
+        final container = await open(
+          tester,
+          route,
+          overrides: [transactionsProvider.overrideWith(worksOnce(seed.watch))],
+        );
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        container.invalidate(transactionsProvider);
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsWidgets);
+        expect(
+          find.text('No pudimos actualizar tus movimientos'),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('una meta que no se actualizó lo dice', (tester) async {
+      final seed = MockPlansRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      for (final (route, text) in [
+        (Routes.goals, 'Fondo de emergencia'),
+        (Routes.goal('g-emergencia'), 'Llevas para Fondo de emergencia'),
+        (
+          Routes.contribute('g-emergencia'),
+          '¿Cuánto separas para Fondo de emergencia?',
+        ),
+      ]) {
+        final container = await open(
+          tester,
+          route,
+          overrides: [goalsProvider.overrideWith(worksOnce(seed.watchGoals))],
+        );
+        expect(find.textContaining('No pudimos actualizar'), findsNothing);
+        container.invalidate(goalsProvider);
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsOneWidget);
+        expect(find.text('No pudimos actualizar tus metas'), findsOneWidget);
+      }
+    });
+  });
+
+  group('Vacío en una sola parte de la plata', () {
+    final noBusiness = {
+      'session_user': jsonEncode(
+        testUser.copyWith(hasBusiness: false).toJson(),
+      ),
+    };
+    FakePlans onlyBusiness() => FakePlans(
+      budgets: const [
+        Budget(
+          id: 'b',
+          categoryId: 'software',
+          limit: 150000,
+          ownership: Ownership.business,
+        ),
+      ],
+      goals: const [
+        Goal(
+          id: 'g',
+          name: 'Computador',
+          target: 5000000,
+          ownership: Ownership.business,
+          contributions: [],
+        ),
+      ],
+    );
+    for (final (route, link) in [
+      (Routes.budgets, 'Ver los de Negocio'),
+      (Routes.goals, 'Ver las de Negocio'),
+    ]) {
+      testWidgets('$link lleva a la otra, y sin negocio no sale', (
+        tester,
+      ) async {
+        final overrides = [
+          plansRepositoryProvider.overrideWithValue(onlyBusiness()),
+          sharedGoalsProvider.overrideWith((ref) => Stream.value(const [])),
+        ];
+        await open(
+          tester,
+          route,
+          prefs: {'scope': 'personal'},
+          overrides: overrides,
+        );
+        await tapText(tester, link);
+        expect(find.byType(Figure), findsOneWidget);
+
+        await open(tester, route, prefs: noBusiness, overrides: overrides);
+        expect(find.byType(StateView), findsOneWidget);
+        expect(find.text(link), findsNothing);
+      });
+    }
   });
 
   group('Capturas y accesibilidad', () {

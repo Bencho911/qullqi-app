@@ -12,11 +12,11 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 
-/// Días para que un pago se marque como urgente.
-const int urgentDays = 3;
+export 'package:inti/features/home/domain/money_summary.dart' show urgentDays;
 
 /// Un pago que viene: el día, qué es, cuándo vence y cuánto. Siempre se puede
 /// tocar: lleva a donde se resuelve.
@@ -39,7 +39,7 @@ class PaymentRow extends StatelessWidget {
     final c = context.colors;
     final p = payment;
     final overdue = p.overdueOn(now);
-    final urgent = !overdue && daysBetween(now, p.due) <= urgentDays;
+    final urgent = p.urgentOn(now);
     final due = p.dueLabel(now);
     return RowTile(
       onTap: onTap ?? () => openPayment(context, p),
@@ -59,6 +59,9 @@ class PaymentRow extends StatelessWidget {
             : null,
       ),
       title: p.title,
+      // A quién y qué se le paga se lee completo: "Diseño Gráfico Andino:
+      // Diseño de empaques" no cabe en dos líneas en un teléfono angosto.
+      titleMaxLines: 4,
       subtitle: due,
       subtitleColor: overdue
           ? c.danger
@@ -107,14 +110,37 @@ void openPayment(BuildContext context, UpcomingPayment p) {
 }
 
 /// Un pago fijo: cuándo vence, cuánto es y "Ya lo pagué".
-class _FixedPayment extends ConsumerWidget {
+class _FixedPayment extends ConsumerStatefulWidget {
   const _FixedPayment(this.payment);
 
   final UpcomingPayment payment;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = payment;
+  ConsumerState<_FixedPayment> createState() => _FixedPaymentState();
+}
+
+class _FixedPaymentState extends ConsumerState<_FixedPayment> {
+  /// Ya dijo con qué lo pagó y se está anotando.
+  bool _saving = false;
+
+  void _setSaving(bool saving) {
+    if (mounted) setState(() => _saving = saving);
+  }
+
+  Future<void> _pay(Commitment c) async {
+    final paid = await settlePayment(
+      context,
+      ref,
+      c,
+      onChosen: () => _setSaving(true),
+    );
+    _setSaving(false);
+    if (paid && mounted) context.finish();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.payment;
     final now = ref.watch(nowProvider);
     final next = p.commitment?.inMonths(1).due;
     const horizon = MoneySummary.horizonDaysDefault;
@@ -142,10 +168,9 @@ class _FixedPayment extends ConsumerWidget {
             padding: AppSpace.side.copyWith(top: AppSpace.md),
             child: AppButton(
               label: 'Ya lo pagué',
-              onPressed: () async {
-                final paid = await settlePayment(context, ref, c);
-                if (paid && context.mounted) Navigator.of(context).pop();
-              },
+              loading: _saving,
+              loadingLabel: 'Anotando…',
+              onPressed: () => unawaited(_pay(c)),
             ),
           ),
       ],

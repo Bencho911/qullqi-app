@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -22,6 +23,7 @@ import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/planning_controller.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
+import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';
@@ -45,34 +47,33 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
   bool _leaving = false;
 
   Future<void> _delete(Budget b) async {
+    if (busy) return;
     final repo = ref.read(plansRepositoryProvider);
-    // El aviso con "Deshacer" sobrevive a esta pantalla: usa el navegador.
-    final root = Navigator.of(context, rootNavigator: true);
+    final what = 'el presupuesto de ${b.category.name}';
+    // El aviso con "Deshacer" sale aunque la persona ya se haya ido de aquí.
+    final root = lastingContext(context);
     _leaving = true;
     final ok = await runBusy(
       () => repo.deleteBudget(b.id),
-      failed: 'No pudimos eliminar el presupuesto. Sigue como estaba.',
+      failed: 'No pudimos eliminar $what. Sigue como estaba.',
     );
     _leaving = ok;
-    if (!ok || !mounted) return;
-    showToast(
-      context,
-      'Eliminamos el presupuesto de ${b.category.name}',
-      actionLabel: 'Deshacer',
-      onAction: () => unawaited(
-        runOrExplain(
-          root.context,
-          () => repo.saveBudget(
-            id: b.id,
-            categoryId: b.categoryId,
-            limit: b.limit,
-            ownership: b.ownership,
-          ),
-          failed: 'No pudimos recuperar el presupuesto. Créalo de nuevo.',
+    if (!ok) return;
+    if (root.mounted) {
+      showUndo(
+        root,
+        'Eliminamos $what',
+        undo: () => repo.saveBudget(
+          id: b.id,
+          categoryId: b.categoryId,
+          limit: b.limit,
+          ownership: b.ownership,
         ),
-      ),
-    );
-    context.leave();
+        undone: 'Devolvimos $what',
+        failed: 'No pudimos devolver $what. Créalo de nuevo.',
+      );
+    }
+    if (mounted) context.finish();
   }
 
   @override
@@ -83,42 +84,27 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
     final found = budgets.value?.where((b) => b.id == widget.id).firstOrNull;
     if (found != null) _last = found;
     final budget = found ?? (_leaving ? _last : null);
-    final state = combineAsync([budgets, txs], () => budget);
-
-    return switch (state) {
-      AsyncValue(:final value?) => _Detail(
-        progress: progressOf(value, txs.requireValue, now),
-        movements: countedIn(value, txs.requireValue, now),
-        habit: SpendingHabit.of(
-          value.categoryId,
-          value.ownership,
-          txs.requireValue,
-          now,
-        ),
-        now: now,
-        onDelete: () => _delete(value),
-      ),
-      AsyncValue(hasValue: true) => const AppPage(
+    // Sin los movimientos diría que no se ha gastado nada.
+    final spent = combineAsync([budgets, txs], () => txs.requireValue);
+    final list = spent.value;
+    if (budget == null || list == null) {
+      return PlanStatePage(
         title: 'Presupuesto',
-        showTitle: false,
-        children: [BudgetGone()],
-      ),
-      AsyncError() => AppPage(
-        title: 'Presupuesto',
-        showTitle: false,
-        children: [
-          LoadError(
-            what: 'este presupuesto',
-            onRetry: () => retryAll(ref, budgetSources),
-          ),
-        ],
-      ),
-      _ => const AppPage.sky(
-        title: 'Presupuesto',
-        header: SkySkeleton(),
-        children: [LoadingRows(what: 'este presupuesto', count: 5)],
-      ),
-    };
+        value: spent,
+        what: 'este presupuesto',
+        onRetry: () => retryAll(ref, budgetSources),
+        // Con el aire de la barra y sus dos letreros.
+        skeleton: const SkySkeleton(chart: 88),
+        gone: const BudgetGone(),
+      );
+    }
+    return _Detail(
+      progress: progressOf(budget, list, now),
+      movements: countedIn(budget, list, now),
+      habit: SpendingHabit.of(budget.categoryId, budget.ownership, list, now),
+      now: now,
+      onDelete: () => _delete(budget),
+    );
   }
 }
 
@@ -156,12 +142,7 @@ class _Detail extends ConsumerWidget {
       footer: ActionBar(
         note: habit.typical == null
             ? null
-            : Text(
-                '${habitNote(habit, now)}.',
-                style: AppTypography.small.copyWith(
-                  color: context.colors.inkMuted,
-                ),
-              ),
+            : PlanNote('${habitNote(habit, now)}.'),
         primary: AppButton(
           label: 'Cambiar el tope',
           onPressed: () =>
@@ -173,8 +154,9 @@ class _Detail extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: AppSpace.md),
-              TodayLegend(_pace(p, month)),
+              FreshnessNotice(budgetSources),
+              const SizedBox(height: AppSpace.xs),
+              SectionNote(_pace(p, month)),
               Section(
                 title: 'Lo que cuenta en $month',
                 count: movements.isEmpty ? null : movements.length,
@@ -202,15 +184,16 @@ class _Detail extends ConsumerWidget {
     );
   }
 
-  /// Qué dice el sol de este presupuesto.
+  /// Qué dice el sol de la barra. Aquí hoy no es una raya: la única que hay es
+  /// la del tope.
   static String _pace(BudgetProgress p, String month) {
-    final today = 'Hoy va el ${Cop.percent(p.elapsed * 100)} de $month';
-    if (p.ratio > 1) return '$today.';
+    final today =
+        'El sol marca hoy: va el ${Cop.percent(p.elapsed * 100)} de $month.';
+    if (p.ratio > 1) return today;
+    final mine = 'Tú vas en el ${Cop.percent(p.ratio * 100)} del tope';
     return p.ratio > p.elapsed
-        ? '$today y tú vas en el ${Cop.percent(p.ratio * 100)} del tope: más '
-              'rápido que el mes.'
-        : '$today y tú vas en el ${Cop.percent(p.ratio * 100)} del tope: vas '
-              'bien.';
+        ? '$today $mine, más rápido que el mes.'
+        : '$today $mine: vas bien.';
   }
 }
 
@@ -248,6 +231,7 @@ class _Header extends StatelessWidget {
           Figure(
             label: p.left < 0 ? 'Te pasaste en $name' : 'Te queda en $name',
             value: p.left.abs(),
+            short: p.left < 0,
             caption: p.left <= 0
                 ? '$days de $month.'
                 : p.daysLeft == 1

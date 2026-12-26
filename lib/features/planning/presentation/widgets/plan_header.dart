@@ -18,6 +18,21 @@ class PlanHeader extends StatelessWidget {
   );
 }
 
+/// Qué significa lo que se está por hacer, encima del botón. Los montos se oyen
+/// en pesos.
+class PlanNote extends StatelessWidget {
+  const PlanNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    semanticsLabel: Cop.spokenIn(text),
+    style: AppTypography.small.copyWith(color: context.colors.inkMuted),
+  );
+}
+
 /// Un monto con su plazo debajo: "$55.800" y "al mes".
 class AmountPer extends StatelessWidget {
   const AmountPer(this.amount, this.per, {super.key});

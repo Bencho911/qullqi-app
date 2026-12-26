@@ -10,6 +10,9 @@ import 'package:inti/features/investments/domain/investment.dart';
 
 enum PaymentKind { card, bill, tax }
 
+/// Días para que un pago se marque como urgente.
+const int urgentDays = 3;
+
 /// Un pago que viene: el pago de una tarjeta o un compromiso.
 @immutable
 class UpcomingPayment {
@@ -48,15 +51,22 @@ class UpcomingPayment {
   bool get minimumCovered => kind == PaymentKind.card && minimum == 0;
 
   /// Pasó su fecha sin pagarse. La del IVA es de referencia (depende del NIT):
-  /// pasada, no se puede asegurar que esté vencido.
+  /// pasada, no se puede asegurar que esté vencido. Una tarjeta con el mínimo
+  /// cubierto tampoco lo está: el resto sigue en la deuda.
   bool overdueOn(DateTime now) =>
-      kind != PaymentKind.tax && daysBetween(now, due) < 0;
+      kind != PaymentKind.tax && !minimumCovered && daysBetween(now, due) < 0;
+
+  /// Vence en [urgentDays] días o menos y todavía hay prisa.
+  bool urgentOn(DateTime now) =>
+      !overdueOn(now) && !minimumCovered && daysBetween(now, due) <= urgentDays;
 
   /// "Vence en 3 días", "Era hacia el 12 de noviembre".
-  String dueLabel(DateTime now) =>
-      kind == PaymentKind.tax && daysBetween(now, due) < 0
-      ? 'Era hacia el ${Dates.dayMonth(due)}'
-      : Dates.dueLabel(due, now);
+  String dueLabel(DateTime now) {
+    if (daysBetween(now, due) >= 0) return Dates.dueLabel(due, now);
+    if (kind == PaymentKind.tax) return 'Era hacia el ${Dates.dayMonth(due)}';
+    if (minimumCovered) return 'Era hasta el ${Dates.dayMonth(due)}';
+    return Dates.dueLabel(due, now);
+  }
 
   /// Dónde se resuelve: la tarjeta, los pagos a proveedores o el IVA. `null` si
   /// es un pago fijo: Inti solo lo tiene anotado.

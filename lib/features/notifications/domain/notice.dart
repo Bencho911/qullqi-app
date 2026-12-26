@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show IconData;
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -95,6 +96,35 @@ const int recurringRaiseNoticeDays = 30;
 
 enum NoticeTone { info, warning, danger }
 
+/// Cómo se cierra un aviso que no se va solo, porque nada cambia en los datos
+/// cuando la persona ya lo atendió. Todos se pueden deshacer.
+enum NoticeDismissal {
+  twoPurchases(
+    'Fueron dos compras',
+    done: 'Listo, fueron dos compras',
+    undone: 'Te lo preguntamos otra vez',
+  ),
+  known(
+    'Ya lo sé',
+    done: 'Listo, no te lo recordamos más',
+    undone: 'Te lo volvemos a recordar',
+  ),
+  finished(
+    'Ya lo hice',
+    done: 'Listo, quedó como hecho',
+    undone: 'Queda pendiente otra vez',
+  );
+
+  NoticeDismissal(this.label, {required this.done, required this.undone});
+
+  /// El botón.
+  final String label;
+
+  /// Cómo quedó, y cómo queda si se deshace.
+  final String done;
+  final String undone;
+}
+
 /// Un aviso del centro de notificaciones. Se calcula a partir de los datos:
 /// cuando la causa desaparece (pagaste, reconectaste), el aviso también.
 @immutable
@@ -109,9 +139,11 @@ class Notice {
     required this.route,
     this.ownership,
     this.actionLabel,
+    this.dismissal,
   });
 
-  /// Estable mientras la causa sea la misma, para recordar si ya se vio.
+  /// Estable mientras la causa sea la misma, para recordar si ya se vio o si
+  /// se cerró.
   final String id;
 
   /// `null`: aviso de seguridad o de conexión, que no se puede apagar.
@@ -130,6 +162,9 @@ class Notice {
   /// Qué hay que hacer ("Reconectar"). `null` si solo informa.
   final String? actionLabel;
 
+  /// Cómo darlo por visto. `null` si se va solo al resolver su causa.
+  final NoticeDismissal? dismissal;
+
   /// Pide resolver algo: cuenta en la campana y sale en el Inicio.
   bool get actionable => actionLabel != null;
 
@@ -141,6 +176,21 @@ String lowerFirst(String s) =>
     s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1)}';
 
 String _ymd(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+/// Los ids de lo que se puede cerrar. Los miran también el movimiento y los
+/// recordatorios del teléfono: lo que la persona ya respondió no se le vuelve a
+/// preguntar en ninguna parte.
+String anomalyNoticeId(Anomaly a) => 'anomaly:${a.id}';
+String maturityNoticeId(Investment i) =>
+    'maturity:${i.id}:${_ymd(i.maturity!)}';
+String taxNoticeId(Obligation o) => 'tax:${o.id}';
+
+/// Frases sueltas en una sola, con su punto final. Un nombre que termina en
+/// punto ("Estudio Alameda S.A.S.") no agrega otro.
+String fullSentences(List<String> parts) {
+  final text = sentences(parts);
+  return text.endsWith('.') ? text : '$text.';
+}
 
 /// Arma los avisos vigentes, del más urgente al menos urgente.
 List<Notice> buildNotices({
@@ -182,7 +232,9 @@ List<Notice> buildNotices({
           id: 'reconnect-investment:${i.id}',
           kind: null,
           title: 'Reconecta ${i.place}',
-          body: 'Venció el permiso y no vemos el valor de hoy de ${i.name}.',
+          body: fullSentences([
+            'Venció el permiso y no vemos el valor de hoy de ${i.name}',
+          ]),
           icon: AppIcons.disconnect,
           tone: NoticeTone.danger,
           route: Routes.investment(i.id),
@@ -196,17 +248,19 @@ List<Notice> buildNotices({
             i.daysToMaturity(now)! >= 0 &&
             i.daysToMaturity(now)! <= maturityNoticeDays)
           Notice(
-            id: 'maturity:${i.id}:${_ymd(i.maturity!)}',
+            id: maturityNoticeId(i),
             kind: NoticeKind.investments,
             title: 'Se acerca el vencimiento de ${i.name}',
-            body:
-                '${Dates.dueLabel(i.maturity!, now)}. Decide si lo renuevas '
-                'o lo retiras en ${i.place}.',
+            body: fullSentences([
+              Dates.dueLabel(i.maturity!, now),
+              'Decide si lo renuevas o lo retiras en ${i.place}',
+            ]),
             icon: AppIcons.pending,
             tone: NoticeTone.warning,
             route: Routes.investment(i.id),
             ownership: i.ownership,
             actionLabel: 'Decidir',
+            dismissal: NoticeDismissal.known,
           ),
     if (enabled.contains(NoticeKind.recurring))
       for (final r in recurring)
@@ -220,7 +274,7 @@ List<Notice> buildNotices({
               body:
                   'Pasó de ${Cop.format(r.previousAmount!)} a '
                   '${Cop.format(r.amount)} al mes.',
-              icon: AppIcons.investments,
+              icon: AppIcons.recurring,
               tone: NoticeTone.info,
               route: Routes.recurring,
               ownership: r.ownership,
@@ -248,7 +302,7 @@ List<Notice> buildNotices({
       for (final a in anomalies)
         if (visible(a.transaction.ownership))
           Notice(
-            id: 'anomaly:${a.id}',
+            id: anomalyNoticeId(a),
             kind: NoticeKind.anomalies,
             title: switch (a.kind) {
               AnomalyKind.duplicate =>
@@ -279,20 +333,27 @@ List<Notice> buildNotices({
             route: Routes.transaction(a.transaction.id),
             ownership: a.transaction.ownership,
             actionLabel: a.kind == AnomalyKind.duplicate ? 'Revisar' : null,
+            dismissal: a.kind == AnomalyKind.duplicate
+                ? NoticeDismissal.twoPurchases
+                : null,
           ),
     if (enabled.contains(NoticeKind.obligations))
       for (final o in obligations)
         if (daysBetween(now, o.due) >= 0 &&
             daysBetween(now, o.due) <= obligationNoticeDays)
           Notice(
-            id: 'tax:${o.id}',
+            id: taxNoticeId(o),
             kind: NoticeKind.obligations,
             title: '${o.title}: ${Dates.dueLabel(o.due, now).toLowerCase()}',
-            body: '${o.detail}. Fecha de referencia: confírmala en la DIAN.',
+            body: fullSentences([
+              o.detail,
+              'Fecha de referencia: confírmala en la DIAN',
+            ]),
             icon: AppIcons.taxes,
             tone: NoticeTone.warning,
             route: Routes.taxes,
             actionLabel: 'Ver fechas',
+            dismissal: NoticeDismissal.finished,
           ),
     if (enabled.contains(NoticeKind.reconcile) && hasBusiness)
       for (final s in reconcile)
@@ -333,24 +394,38 @@ List<Notice> buildNotices({
         commitments: commitments,
         scope: Scope.all,
       ))
-        // Con el mínimo cubierto ya no hay prisa: no se insiste.
         if (visible(p.ownership) &&
-            !p.minimumCovered &&
             daysBetween(now, p.due) <= paymentNoticeDays)
-          Notice(
-            id: 'payment:${p.id}:${_ymd(p.due)}',
-            kind: NoticeKind.payments,
-            title: switch (p.kind) {
-              PaymentKind.card => 'Paga tu ${lowerFirst(p.title)}',
-              PaymentKind.bill || PaymentKind.tax => p.title,
-            },
-            body: '${p.dueLabel(now)}: ${Cop.format(p.amount)}.',
-            icon: AppIcons.calendar,
-            tone: p.overdueOn(now) ? NoticeTone.danger : NoticeTone.warning,
-            route: p.route ?? Routes.payments,
-            ownership: p.ownership,
-            actionLabel: p.kind == PaymentKind.card ? 'Pagar' : 'Ver pago',
-          ),
+          if (!p.minimumCovered)
+            Notice(
+              id: 'payment:${p.id}:${_ymd(p.due)}',
+              kind: NoticeKind.payments,
+              title: switch (p.kind) {
+                PaymentKind.card => 'Paga tu ${lowerFirst(p.title)}',
+                PaymentKind.bill || PaymentKind.tax => p.title,
+              },
+              body: '${p.dueLabel(now)}: ${Cop.format(p.amount)}.',
+              icon: AppIcons.calendar,
+              tone: p.overdueOn(now) ? NoticeTone.danger : NoticeTone.warning,
+              route: p.route ?? Routes.payments,
+              ownership: p.ownership,
+              actionLabel: p.kind == PaymentKind.card ? 'Pagar' : 'Ver pago',
+            )
+          // Con el mínimo cubierto ya no hay prisa: informa, no insiste. Y
+          // pasada la fecha, pagar el resto ya no evita los intereses.
+          else if (daysBetween(now, p.due) >= 0)
+            Notice(
+              id: 'minimum:${p.id}:${_ymd(p.due)}',
+              kind: NoticeKind.payments,
+              title: 'Ya cubriste el mínimo de tu ${lowerFirst(p.title)}',
+              body:
+                  'Si pagas ${Cop.format(p.amount)} hasta el '
+                  '${Dates.dayMonth(p.due)}, no te cobran intereses.',
+              icon: AppIcons.card,
+              tone: NoticeTone.info,
+              route: p.route ?? Routes.payments,
+              ownership: p.ownership,
+            ),
     if (enabled.contains(NoticeKind.budgets))
       for (final b in budgets)
         if (visible(b.ownership))
@@ -409,7 +484,7 @@ List<Notice> buildNotices({
             title: t.kind == TransactionKind.income
                 ? 'Entraron ${Cop.format(t.amount)}'
                 : 'Salieron ${Cop.format(t.amount)}',
-            body: '${t.title}. ${Dates.relativeDay(t.date, now)}.',
+            body: fullSentences([t.title, Dates.relativeDay(t.date, now)]),
             icon: t.kind == TransactionKind.income
                 ? AppIcons.income
                 : AppIcons.expense,
