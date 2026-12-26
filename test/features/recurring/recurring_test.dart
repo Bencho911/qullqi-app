@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -329,6 +330,36 @@ void main() {
       expect(find.text('Nada se repite en Negocio'), findsOneWidget);
       await tapText(tester, 'Ver Personal');
       expect(find.text('Netflix'), findsOneWidget);
+    });
+
+    testWidgets('quien no tiene negocio no ve un botón que no hace nada', (
+      tester,
+    ) async {
+      final seed = MockTransactionsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      await openRoute(
+        tester,
+        Routes.recurring,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+        overrides: [
+          transactionsProvider.overrideWith(
+            (ref) => seed.watch().map(
+              (all) => [
+                for (final t in all) t.copyWith(ownership: Ownership.business),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Aún no vemos cobros que se repitan'), findsOneWidget);
+      expect(find.text('Ver Negocio'), findsNothing);
+      expect(find.text('Ver tus movimientos'), findsOneWidget);
     });
 
     testWidgets('sin cobros que se repitan se explica qué hacer', (

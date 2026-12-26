@@ -12,6 +12,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -230,8 +231,11 @@ class _Empty extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final v = view;
     final business = v.scope == Scope.business;
-    // Hay presupuestos, pero en la otra parte de la plata.
-    final elsewhere = (ref.watch(budgetsProvider).value ?? const []).length;
+    // Hay presupuestos, pero en la otra parte de la plata. Sin negocio no hay
+    // otra: el botón no haría nada.
+    final elsewhere =
+        ref.watch(currentUserProvider).hasBusiness &&
+        (ref.watch(budgetsProvider).value ?? const []).isNotEmpty;
     final other = business ? Scope.personal : Scope.business;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -240,14 +244,14 @@ class _Empty extends ConsumerWidget {
           title: business
               ? 'Ponle un tope a los gastos del negocio'
               : 'Ponle un tope a lo que más gastas',
-          message: elsewhere > 0
+          message: elsewhere
               ? 'Aún no tienes presupuestos aquí. Elige una categoría y cuánto '
                     'quieres gastar al mes, máximo.'
               : 'Elige una categoría y cuánto quieres gastar al mes, máximo. '
                     'Aquí ves cuánto te queda por día.',
           actionLabel: 'Crear presupuesto',
           onAction: () => unawaited(context.push(Routes.budgetEditor)),
-          secondaryLabel: elsewhere > 0 ? 'Ver los de ${other.label}' : null,
+          secondaryLabel: elsewhere ? 'Ver los de ${other.label}' : null,
           onSecondary: () =>
               unawaited(ref.read(scopeProvider.notifier).select(other)),
         ),

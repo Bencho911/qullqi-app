@@ -59,6 +59,9 @@ class PaymentRow extends StatelessWidget {
             : null,
       ),
       title: p.title,
+      // A quién y qué se le paga se lee completo: "Diseño Gráfico Andino:
+      // Diseño de empaques" no cabe en dos líneas en un teléfono angosto.
+      titleMaxLines: 4,
       subtitle: due,
       subtitleColor: overdue
           ? c.danger

@@ -1622,6 +1622,58 @@ void main() {
     });
   });
 
+  group('Vacío en una sola parte de la plata', () {
+    final noBusiness = {
+      'session_user': jsonEncode(
+        testUser.copyWith(hasBusiness: false).toJson(),
+      ),
+    };
+    FakePlans onlyBusiness() => FakePlans(
+      budgets: const [
+        Budget(
+          id: 'b',
+          categoryId: 'software',
+          limit: 150000,
+          ownership: Ownership.business,
+        ),
+      ],
+      goals: const [
+        Goal(
+          id: 'g',
+          name: 'Computador',
+          target: 5000000,
+          ownership: Ownership.business,
+          contributions: [],
+        ),
+      ],
+    );
+    for (final (route, link) in [
+      (Routes.budgets, 'Ver los de Negocio'),
+      (Routes.goals, 'Ver las de Negocio'),
+    ]) {
+      testWidgets('$link lleva a la otra, y sin negocio no sale', (
+        tester,
+      ) async {
+        final overrides = [
+          plansRepositoryProvider.overrideWithValue(onlyBusiness()),
+          sharedGoalsProvider.overrideWith((ref) => Stream.value(const [])),
+        ];
+        await open(
+          tester,
+          route,
+          prefs: {'scope': 'personal'},
+          overrides: overrides,
+        );
+        await tapText(tester, link);
+        expect(find.byType(Figure), findsOneWidget);
+
+        await open(tester, route, prefs: noBusiness, overrides: overrides);
+        expect(find.byType(StateView), findsOneWidget);
+        expect(find.text(link), findsNothing);
+      });
+    }
+  });
+
   group('Capturas y accesibilidad', () {
     const sections = {
       'pagos': Routes.payments,

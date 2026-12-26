@@ -13,6 +13,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -75,7 +76,12 @@ class RecurringPage extends ConsumerWidget {
         actions: const [ScopeAction()],
         header: const SizedBox.shrink(),
         children: [
-          _Empty(elsewhere: all.isNotEmpty, scope: scope),
+          _Empty(
+            // Sin negocio no hay otra vista: el botón no haría nada.
+            elsewhere:
+                all.isNotEmpty && ref.watch(currentUserProvider).hasBusiness,
+            scope: scope,
+          ),
           FreshnessNotice(recurringSources),
         ],
       );

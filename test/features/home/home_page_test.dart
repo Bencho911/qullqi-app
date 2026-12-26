@@ -22,6 +22,7 @@ import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
+import 'package:inti/features/home/presentation/widgets/payment_row.dart';
 import 'package:inti/features/home/presentation/widgets/pending_section.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
@@ -724,6 +725,25 @@ void main() {
       expect(available(), before);
       expect(inBank(), balance);
       expect(find.text('Vence en 8 días'), findsOneWidget);
+    });
+
+    testWidgets('el nombre de un pago se lee completo en un teléfono angosto', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(320, 3000),
+        prefs: {'scope': 'business'},
+      );
+      final row = find.descendant(
+        of: find.byType(PaymentRow),
+        matching: find.text('Diseño Gráfico Andino: Diseño de empaques'),
+      );
+      expect(row, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(row).didExceedMaxLines,
+        isFalse,
+      );
     });
 
     testWidgets('mientras se anota un pago fijo, no se puede repetir', (

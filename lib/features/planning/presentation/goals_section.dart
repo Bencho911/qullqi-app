@@ -11,6 +11,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -262,8 +263,11 @@ class _Empty extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Hay metas, pero en la otra parte de la plata.
-    final elsewhere = (ref.watch(goalsProvider).value ?? const []).isNotEmpty;
+    // Hay metas, pero en la otra parte de la plata. Sin negocio no hay otra: el
+    // botón no haría nada.
+    final elsewhere =
+        ref.watch(currentUserProvider).hasBusiness &&
+        (ref.watch(goalsProvider).value ?? const []).isNotEmpty;
     final business = view.scope == Scope.business;
     final other = business ? Scope.personal : Scope.business;
     return Column(
