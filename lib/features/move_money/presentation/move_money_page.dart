@@ -346,8 +346,13 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
           onLeaveGmf: () => _leaveGmf(order),
         ),
       ),
-      _Step.sending => PopScope(
-        canPop: false,
+      // Ni "atrás" ni algo que llegue de afuera (un aviso, el widget) la quita:
+      // la persona tiene que saber cómo quedó.
+      _Step.sending => DiscardGuard(
+        dirty: false,
+        busy: true,
+        title: '',
+        confirmLabel: '',
         child: MoveSending(order: order!),
       ),
       _Step.result => MoveResultView(

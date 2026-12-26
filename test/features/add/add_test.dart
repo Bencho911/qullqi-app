@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -677,6 +678,40 @@ void main() {
       expect(find.text('Registrar a mano'), findsOneWidget);
       await tapText(tester, 'Tomar otra foto');
       expect(find.text(r'$9.000'), findsOneWidget);
+    });
+
+    testWidgets('si se cierra mientras lee, no abre nada', (tester) async {
+      for (final back in [false, true]) {
+        for (final ms in [600, 1000, 1200, 1350]) {
+          final container = await pumpApp(
+            tester,
+            animations: true,
+            latency: const Duration(milliseconds: 700),
+          );
+          final router = container.read(routerProvider);
+          unawaited(router.push<void>(Routes.account('nequi')));
+          await tester.pumpAndSettle();
+          unawaited(router.push<void>(Routes.scanReceipt));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Abrir la cámara'));
+          for (var t = 0; t < ms; t += 25) {
+            await tester.pump(const Duration(milliseconds: 25));
+          }
+          if (back) {
+            await tester.binding.handlePopRoute();
+          } else {
+            await tester.tap(find.byType(CloseButton).last);
+          }
+          for (var t = 0; t < 2500; t += 25) {
+            await tester.pump(const Duration(milliseconds: 25));
+          }
+          final how = '${back ? 'atrás' : 'la X'} a los $ms ms';
+          expect(router.state.uri.path, Routes.account('nequi'), reason: how);
+          expect(find.text('¿Cuánto gastaste?'), findsNothing, reason: how);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 40));
+        }
+      }
     });
 
     testWidgets('sin permiso de cámara hay salida', (tester) async {

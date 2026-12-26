@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/app/shortcuts.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
@@ -467,7 +468,7 @@ void main() {
     ) async {
       final done = Completer<MoveResult>();
       final bank = FakeBank(() => done.future);
-      await openAt(
+      final container = await openAt(
         tester,
         Routes.moveMoney,
         overrides: [moneyMoverProvider.overrideWithValue(bank)],
@@ -482,6 +483,11 @@ void main() {
       expect(find.byType(CloseButton), findsNothing);
       expect(find.byType(BackButton), findsNothing);
       await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(r'Moviendo $300.000 a Nequi'), findsOneWidget);
+      // Tampoco la quita un widget o un aviso del teléfono: hay que saber cómo
+      // quedó.
+      unawaited(openFromOutside(container.read(routerProvider), Routes.home));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text(r'Moviendo $300.000 a Nequi'), findsOneWidget);
       done.complete(answer(MoveStatus.done));

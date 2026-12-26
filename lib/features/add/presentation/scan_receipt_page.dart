@@ -36,7 +36,7 @@ class _ScanReceiptPageState extends ConsumerState<ScanReceiptPage> {
         return;
       }
       Haptics.commit();
-      context.pushReplacement(Routes.addExpense, extra: read);
+      context.finishTo(Routes.addExpense, extra: read);
     } on ReceiptException catch (e) {
       _stop(switch (e.problem) {
         ReceiptProblem.cameraDenied => _Stage.denied,
