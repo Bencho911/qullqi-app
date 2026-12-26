@@ -33,8 +33,24 @@ Transaction _spend(
   needsReview: review,
 );
 
+/// Los vencimientos que siguen por pagar de [c] el día [now].
+List<DateTime> _open(
+  List<Transaction> txs, {
+  DateTime? now,
+  Set<String> settled = const {},
+  Commitment? c,
+}) => [
+  for (final o in openCycles(
+    c ?? _rent,
+    transactions: txs,
+    settled: settled,
+    now: now ?? DateTime(2026, 10, 24),
+  ))
+    o.due,
+];
+
 DateTime _due(List<Transaction> txs, {Set<String> settled = const {}}) =>
-    currentCycle(_rent, transactions: txs, settled: settled).due;
+    _open(txs, settled: settled).first;
 
 void main() {
   group('Un pago fijo', () {
@@ -103,6 +119,112 @@ void main() {
     });
   });
 
+  group('Un gasto paga un solo mes, llegue cuando llegue', () {
+    for (final day in [2, 10, 14, 15, 16, 18, 25, 30]) {
+      final now = DateTime(2026, 11, day, 9);
+
+      test('"Ya lo pagué" el $day de noviembre', () {
+        final paid = _spend(
+          'Arriendo',
+          1200000,
+          now,
+          id: paymentMovementId(_rent),
+        );
+        expect(_open([paid], now: now), [DateTime(2026, 12)]);
+      });
+
+      test('"Ya está en mis movimientos" el $day de noviembre', () {
+        final cycle = paymentCycle('arriendo', _rent.due);
+        expect(
+          _open([_spend('Arriendo', 1200000, now)], now: now, settled: {cycle}),
+          [DateTime(2026, 12)],
+        );
+      });
+    }
+
+    test(
+      'anotado a mano con dos semanas de retraso, no se resta dos veces',
+      () {
+        for (final day in [11, 12, 15, 16]) {
+          final now = DateTime(2026, 11, day, 9);
+          expect(_open([_spend('Arriendo', 1200000, now)], now: now), [
+            DateTime(2026, 12),
+          ], reason: 'el $day de noviembre');
+        }
+      },
+    );
+
+    test('de dos pagos parecidos, cierra solo el que se llama así', () {
+      Commitment phone(String id, String title, int day) => Commitment(
+        id: id,
+        title: title,
+        amount: 60000,
+        due: DateTime(2026, 10, day),
+        ownership: Ownership.personal,
+        kind: CommitmentKind.bill,
+      );
+      List<String> left(List<Transaction> txs) => [
+        for (final c in openCommitments(
+          fixed: [
+            phone('yo', 'Celular Claro', 28),
+            phone('mama', 'Celular Claro de mamá', 30),
+          ],
+          transactions: txs,
+          invoices: const [],
+          bills: const [],
+          settled: const {},
+          now: DateTime(2026, 10, 24),
+        ))
+          if (c.due.month == 10) c.id,
+      ];
+      final day = DateTime(2026, 10, 24);
+      expect(left(const []), ['yo', 'mama']);
+      expect(left([_spend('Celular Claro', 60000, day)]), ['mama']);
+      expect(left([_spend('Celular Claro de mamá', 60000, day)]), ['yo']);
+      // Con un nombre que sirve para los dos, paga uno.
+      expect(left([_spend('Claro', 60000, day)]), hasLength(1));
+      expect(
+        left([
+          _spend('Claro', 60000, day),
+          _spend('Claro', 60000, day, id: 'b'),
+        ]),
+        isEmpty,
+      );
+    });
+  });
+
+  group('Mientras un mes está vencido', () {
+    test('el que vence en los próximos 30 días también cuenta', () {
+      expect(_open(const [], now: DateTime(2026, 10, 31)), [
+        DateTime(2026, 11),
+      ]);
+      for (final day in [1, 2, 20]) {
+        expect(_open(const [], now: DateTime(2026, 11, day)), [
+          DateTime(2026, 11),
+          DateTime(2026, 12),
+        ], reason: 'el $day de noviembre');
+      }
+    });
+
+    test('pagarlo deja el que sigue: el disponible no baja otra vez', () {
+      final now = DateTime(2026, 11, 2);
+      final paid = _spend(
+        'Arriendo',
+        1200000,
+        now,
+        id: paymentMovementId(_rent),
+      );
+      expect(_open([paid], now: now), [DateTime(2026, 12)]);
+    });
+
+    test('a quien nunca los marca no se le junta uno más cada mes', () {
+      expect(_open(const [], now: DateTime(2027, 1, 20)), [
+        DateTime(2026, 11),
+        DateTime(2027, 2),
+      ]);
+    });
+  });
+
   group('IVA', () {
     final invoice = Invoice(
       id: 'f1',
@@ -118,21 +240,27 @@ void main() {
       DateTime now, {
       Set<String> settled = const {},
       List<Transaction> txs = const [],
+      List<Invoice>? invoices,
     }) => openCommitments(
       fixed: const [],
       transactions: txs,
-      invoices: [invoice],
+      invoices: invoices ?? [invoice],
       bills: const [],
       settled: settled,
       now: now,
     );
 
+    // También pasado el mes en que se paga: si desapareciera solo, la plata de
+    // la DIAN volvería a verse disponible.
     for (final day in [
       DateTime(2026, 10, 31),
       DateTime(2026, 11),
       DateTime(2026, 11, 12),
       DateTime(2026, 11, 13),
       DateTime(2026, 11, 30),
+      DateTime(2026, 12),
+      DateTime(2027, 1, 5),
+      DateTime(2027, 6),
     ]) {
       test('el ${day.day}/${day.month} se sigue restando', () {
         final open = on(day);
@@ -142,14 +270,41 @@ void main() {
       });
     }
 
-    test('pasado el mes en que se paga, ya no', () {
-      expect(on(DateTime(2026, 12)), isEmpty);
+    test('una factura vieja que se anota después no trae una deuda', () {
+      Invoice august({DateTime? registeredOn}) => Invoice(
+        id: 'f0',
+        client: 'Tienda Ruda',
+        number: 'F-0',
+        base: 1000000,
+        chargesIva: true,
+        issued: DateTime(2026, 8, 10),
+        due: DateTime(2026, 9, 10),
+        registeredOn: registeredOn,
+      );
+      final now = DateTime(2026, 10, 24);
+      // Su IVA se declaró en septiembre, por fuera de Inti.
+      expect(
+        on(now, invoices: [august(registeredOn: DateTime(2026, 10, 20))]),
+        isEmpty,
+      );
+      // La que ya estaba anotada, sí.
+      expect(
+        on(
+          now,
+          invoices: [august(registeredOn: DateTime(2026, 8, 11))],
+        ).single.id,
+        'iva:2026-7',
+      );
     });
 
     test('"Ya lo pagué" lo cierra, con el gasto anotado o sin él', () {
       final now = DateTime(2026, 11, 5);
       final c = on(now).single;
       expect(on(now, settled: {paymentCycle(c.id, c.due)}), isEmpty);
+      expect(
+        on(DateTime(2027, 1, 5), settled: {paymentCycle(c.id, c.due)}),
+        isEmpty,
+      );
       final paid = _spend(
         c.title,
         c.amount,

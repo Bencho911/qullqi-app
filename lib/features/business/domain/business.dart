@@ -33,6 +33,7 @@ class Invoice {
     this.ownNumber = false,
     this.concept,
     this.paidOn,
+    this.registeredOn,
   });
 
   final String id;
@@ -58,6 +59,9 @@ class Invoice {
   final DateTime issued;
   final DateTime due;
   final DateTime? paidOn;
+
+  /// Cuándo se anotó en Inti; `null` si no se sabe.
+  final DateTime? registeredOn;
 
   int get iva => chargesIva ? ivaOf(base) : 0;
   int get total => base + iva;
@@ -92,6 +96,7 @@ class Invoice {
     issued: issued,
     due: due,
     paidOn: paidOn,
+    registeredOn: registeredOn,
   );
 }
 
@@ -126,6 +131,9 @@ class IvaPeriod {
   /// Fecha de referencia, igual para todos (ver [ivaDueDay]).
   DateTime get due => DateTime(end.year, end.month, ivaDueDay);
 
+  /// Cuando termina el mes en que se paga.
+  DateTime get paidBy => DateTime(end.year, end.month + 1);
+
   IvaPeriod get previous => IvaPeriod._(DateTime(start.year, start.month - 2));
 
   /// "septiembre y octubre".
@@ -156,6 +164,22 @@ List<IvaPeriod> openIvaPeriods(DateTime now) {
   final last = current.previous;
   final paying = last.due.year == now.year && last.due.month == now.month;
   return [if (paying) last, current];
+}
+
+/// Los bimestres que ya se cerraron y pasaron el mes en que se pagan, del más
+/// viejo al más nuevo. Siguen por pagar hasta que la persona diga que los pagó:
+/// si desaparecieran solos, la plata de la DIAN volvería a verse disponible.
+Iterable<IvaPeriod> _behind(List<Invoice> invoices, DateTime now) sync* {
+  final oldest = invoices.fold<DateTime?>(
+    null,
+    (d, i) => d == null || i.issued.isBefore(d) ? i.issued : d,
+  );
+  if (oldest == null) return;
+  var p = IvaPeriod.of(oldest);
+  while (!now.isBefore(p.paidBy)) {
+    yield p;
+    p = IvaPeriod.of(p.end);
+  }
 }
 
 /// Así empieza el id del gasto con que se paga el IVA. No trae IVA para
@@ -236,6 +260,19 @@ List<IvaEstimate> openIva(
   DateTime now, {
   bool Function(IvaPeriod period)? paid,
 }) => [
+  // Una factura vieja que se anota después no trae una deuda: su IVA ya se
+  // declaró por fuera de Inti.
+  for (final p in _behind(invoices, now))
+    if (IvaEstimate.forPeriod(
+          [
+            for (final i in invoices)
+              if (i.registeredOn?.isBefore(p.paidBy) ?? true) i,
+          ],
+          txs,
+          p,
+        )
+        case final e when e.toPay > 0 && !(paid?.call(p) ?? false))
+      e,
   for (final p in openIvaPeriods(now))
     if (IvaEstimate.forPeriod(invoices, txs, p) case final e
         when !p.closedOn(now) || (e.toPay > 0 && !(paid?.call(p) ?? false)))

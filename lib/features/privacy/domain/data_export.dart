@@ -275,6 +275,7 @@ DataExport buildDataExport({
           'iva': i.iva,
           'total': i.total,
           'registrada': _date(i.issued),
+          'anotada_en_inti': _date(i.registeredOn),
           'vence': _date(i.due),
           'pagada': _date(i.paidOn),
         },

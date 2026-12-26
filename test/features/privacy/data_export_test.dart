@@ -190,6 +190,7 @@ final Map<String, dynamic> copy = jsonDecode(
         issued: day(17),
         due: day(18),
         paidOn: day(19),
+        registeredOn: day(29),
       ),
     ],
     invoiceTemplates: [
@@ -473,6 +474,7 @@ saved = {
       'issued': shown(17),
       'due': shown(18),
       'paidOn': shown(19),
+      'registeredOn': shown(29),
     },
   ),
   'InvoiceTemplate': (

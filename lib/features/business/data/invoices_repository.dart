@@ -115,6 +115,7 @@ class MockInvoicesRepository implements InvoicesRepository {
       chargesIva: chargesIva,
       issued: dateOnly(issued ?? now()),
       due: dateOnly(due),
+      registeredOn: now(),
     );
     if (requestId != null) _byRequest[requestId] = invoice.id;
     _store.prepend(invoice);
