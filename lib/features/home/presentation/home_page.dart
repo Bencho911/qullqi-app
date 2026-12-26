@@ -13,23 +13,23 @@ import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/session/session.dart';
-import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/business/presentation/widgets/business_summary.dart';
+import 'package:inti/features/home/data/horizon_hint.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/domain/horizon.dart';
-import 'package:inti/features/home/domain/money_summary.dart';
+import 'package:inti/features/home/presentation/widgets/explain_sheet.dart';
 import 'package:inti/features/home/presentation/widgets/forecast_card.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_header.dart';
 import 'package:inti/features/home/presentation/widgets/payment_row.dart';
 import 'package:inti/features/home/presentation/widgets/pending_section.dart';
-import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/notifications/presentation/notice_row.dart';
+import 'package:inti/features/planning/data/savings.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';
 
 /// Pagos que se muestran en el Inicio (el resto, en Planes).
@@ -42,10 +42,8 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(homeDataProvider);
-    final scope = ref.watch(scopeProvider);
-    final saved = (ref.watch(goalsProvider).value ?? const [])
-        .where((g) => g.ownership.visibleIn(scope))
-        .fold<int>(0, (sum, g) => sum + g.saved);
+    // Se piden desde ya: al abrir la explicación, lo separado para metas está.
+    ref.watch(savingsProvider);
     return TabPage(
       title: 'Inicio',
       onRefresh: data.hasValue
@@ -57,10 +55,10 @@ class HomePage extends ConsumerWidget {
           // anterior.
           key: ValueKey(value.scope),
           horizon: Horizon.of(value.summary, value.now),
-          onExplain: () => _explain(context, value.summary, saved: saved),
+          onExplain: () => unawaited(explainAvailable(context, value.summary)),
         ),
         AsyncData() || AsyncError() => const SizedBox.shrink(),
-        _ => const SkySkeleton(info: true, chart: 74, ground: 84),
+        _ => const _LoadingHeader(),
       },
       children: switch (data) {
         AsyncData(:final value) when !value.hasAnyAccount => [
@@ -79,17 +77,11 @@ class HomePage extends ConsumerWidget {
         AsyncError() => [
           LoadError(
             what: 'tus cuentas',
+            retrying: data.isLoading,
             onRetry: () => retryAll(ref, homeSources),
           ),
         ],
-        _ => [
-          const SizedBox(height: AppSpace.xl),
-          Semantics(
-            label: 'Cargando tu inicio',
-            liveRegion: true,
-            child: const SkeletonRows(count: 5),
-          ),
-        ],
+        _ => const [NoticesSkeleton(what: 'tu inicio', count: 5, live: true)],
       },
     );
   }
@@ -180,64 +172,37 @@ class HomePage extends ConsumerWidget {
       ),
     ];
   }
+}
 
-  /// [saved] es lo separado para metas: sigue en las cuentas y por eso no se
-  /// resta, pero conviene saberlo.
-  Future<void> _explain(
-    BuildContext context,
-    MoneySummary s, {
-    required int saved,
-  }) {
-    return showAppSheet<void>(
-      context,
-      title: 'Cómo calculamos tu disponible',
-      builder: (context) {
-        final c = context.colors;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: AppSpace.side.copyWith(bottom: AppSpace.xs),
-              child: Text(
-                'Lo que tienes en tus cuentas menos lo que vence en los '
-                'próximos 30 días: tarjetas, pagos fijos e impuestos. El cupo '
-                'de tus tarjetas no cuenta: no es tu plata.',
-                style: AppTypography.body.copyWith(color: c.inkMuted),
-              ),
-            ),
-            FactList(
-              children: [
-                FactRow.money('En tus cuentas', s.liquid),
-                FactRow.money('Vence en 30 días', -s.committed),
-                FactRow.money(
-                  'Disponible para gastar',
-                  s.available,
-                  emphasis: true,
-                ),
-              ],
-            ),
-            if (saved > 0)
-              Padding(
-                padding: const EdgeInsets.only(
-                  top: AppSpace.sm,
-                  bottom: AppSpace.md,
-                ),
-                child: InlineNotice(
-                  icon: AppIcons.goal,
-                  title: 'Separaste ${Cop.format(saved)} para tus metas',
-                  message:
-                      'Esa plata sigue en tus cuentas y dentro del '
-                      'disponible. Tenla en cuenta antes de gastar.',
-                  actionLabel: 'Ver metas',
-                  onAction: () {
-                    Navigator.of(context).pop();
-                    context.go(Routes.goals);
-                  },
-                ),
-              ),
-          ],
-        );
-      },
+/// El encabezado mientras carga, con las medidas del que llega (la frase en dos
+/// líneas, el paisaje, el eje y el reparto): al llegar nada salta.
+class _LoadingHeader extends ConsumerWidget {
+  const _LoadingHeader();
+
+  /// Paisaje con pagos, y cuánto de él suele ser tierra.
+  static const double _chart = 180;
+  static const double _earth = 60;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    double line(TextStyle s) =>
+        MediaQuery.textScalerOf(context).scale(s.fontSize!) * s.height!;
+    final all = ref.watch(scopeProvider) == Scope.all;
+    final hint = ref.watch(horizonHintProvider);
+    return SkySkeleton(
+      info: true,
+      chart: line(AppTypography.body) + _chart - _earth,
+      ground:
+          _earth +
+          line(AppTypography.micro) +
+          AppSpace.sm +
+          (hint ? line(AppTypography.small) + AppSpace.xs : 0) +
+          (all
+              ? AppSpace.xxs +
+                    line(AppTypography.small) +
+                    line(AppTypography.heading) +
+                    AppSpace.md
+              : 0),
     );
   }
 }
