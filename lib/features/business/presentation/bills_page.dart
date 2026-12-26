@@ -241,7 +241,7 @@ class _BillRow extends StatelessWidget {
     final when = paying
         ? 'Registrando el pago…'
         : paid
-        ? 'Pagado el ${Dates.dayMonth(b.paidOn!)}'
+        ? 'Pagado el ${Dates.day(b.paidOn!, now)}'
         : Dates.dueLabel(b.due, now);
     return RowTile(
       onTap: paying ? null : onTap,
@@ -287,9 +287,11 @@ class _BillSheet extends StatelessWidget {
           children: [
             FactRow('Qué es', b.concept),
             FactRow.money('Valor', b.amount),
+            if (b.boughtOn case final day?)
+              FactRow('Le compraste el', Dates.day(day, now)),
             FactRow(
               paid ? 'Pagado el' : Dates.dueLabel(b.due, now),
-              Dates.dayMonth(b.paidOn ?? b.due),
+              Dates.day(b.paidOn ?? b.due, now),
               valueColor: b.statusAt(now) == BillStatus.overdue
                   ? c.danger
                   : null,

@@ -20,6 +20,7 @@ class Bill {
     required this.amount,
     required this.due,
     required this.categoryId,
+    this.boughtOn,
     this.paidOn,
   });
 
@@ -31,7 +32,13 @@ class Bill {
   final int amount;
   final DateTime due;
   final String categoryId;
+
+  /// Cuándo se compró, si se sabe.
+  final DateTime? boughtOn;
   final DateTime? paidOn;
+
+  /// La fecha de la compra, para las cuentas del contador.
+  DateTime get date => boughtOn ?? due;
 
   BillStatus statusAt(DateTime now) => paidOn != null
       ? BillStatus.paid
@@ -51,6 +58,7 @@ class Bill {
     amount: amount,
     due: due,
     categoryId: categoryId,
+    boughtOn: boughtOn,
     paidOn: paidOn,
   );
 }

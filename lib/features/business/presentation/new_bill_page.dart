@@ -31,6 +31,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
   final _conceptFocus = FocusNode();
   final _amountFocus = FocusNode();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
+  late DateTime _boughtOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
   int _amount = 0;
   String _categoryId = Categories.other.id;
@@ -50,10 +51,16 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
       _concept.text.isNotEmpty ||
       _amount > 0 ||
       _categoryId != Categories.other.id ||
-      daysBetween(_today, _due) != _usualTerm;
+      _boughtOn != _today ||
+      daysBetween(_boughtOn, _due) != _usualTerm;
 
   bool get _valid =>
       isName(_supplier.text) && isName(_concept.text) && _amount > 0;
+
+  void _boughtOnDay(DateTime day) => setState(() {
+    _due = dueWhenMoved(_due, was: _boughtOn, to: day, usual: _terms);
+    _boughtOn = day;
+  });
 
   Future<void> _pickCategory() async {
     final picked = await pickFromSheet<String>(
@@ -78,6 +85,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             supplier: _supplier.text,
             concept: _concept.text,
             amount: _amount,
+            boughtOn: _boughtOn,
             due: _due,
             categoryId: _categoryId,
           ),
@@ -150,9 +158,18 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             onChanged: (v) => setState(() => _amount = v ?? 0),
           ),
           const SizedBox(height: AppSpace.lg),
+          PastDayField(
+            label: '¿Cuándo le compraste?',
+            verb: 'Le compraste el',
+            value: _boughtOn,
+            today: _today,
+            onChanged: _boughtOnDay,
+          ),
+          const SizedBox(height: AppSpace.md),
           DueField(
             label: '¿Cuándo vence?',
             days: _terms,
+            from: _boughtOn,
             value: _due,
             today: _today,
             onChanged: (d) => setState(() => _due = d),

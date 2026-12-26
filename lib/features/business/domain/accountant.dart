@@ -4,6 +4,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 enum InviteStatus {
@@ -82,9 +83,14 @@ enum ExportPeriod {
 }
 
 /// Columnas del archivo para el contador.
+///
+/// Un pago lleva su propio tipo ("pago recibido", "pago hecho") y dice a qué
+/// factura o compra corresponde: es la misma plata, y sumada con las ventas o
+/// las compras contaría dos veces.
 final String accountantCsvHeader = const [
   'Tipo',
   'Fecha',
+  'Vence',
   'Descripción',
   'Cliente o proveedor',
   'Categoría',
@@ -92,6 +98,7 @@ final String accountantCsvHeader = const [
   'IVA',
   'Total',
   'Estado',
+  'Corresponde a',
 ].join(';');
 
 /// Escapa una celda de CSV: comas, comillas y saltos van entre comillas. El
@@ -132,8 +139,12 @@ class AccountantExport {
   int get rows => invoices + bills + movements;
 }
 
-/// Arma el archivo con lo del negocio en el periodo: facturas, pagos a
-/// proveedores y movimientos. No incluye saldos ni datos de acceso.
+/// Arma el archivo con lo del negocio en el periodo: facturas, compras a
+/// proveedores y movimientos, cada cosa en el mes en que pasó. No incluye
+/// saldos ni datos de acceso.
+///
+/// Las ventas más los ingresos dan lo que facturó el negocio, y los ingresos
+/// más los pagos recibidos, lo que le entró. Con las compras, igual.
 ///
 /// Separa con punto y coma, que es lo que espera Excel en español.
 AccountantExport buildAccountantExport({
@@ -144,7 +155,7 @@ AccountantExport buildAccountantExport({
   required DateTime now,
 }) {
   final sales = invoices.where((i) => period.contains(i.issued, now)).toList();
-  final purchases = bills.where((b) => period.contains(b.due, now)).toList();
+  final purchases = bills.where((b) => period.contains(b.date, now)).toList();
   final movements = transactions
       .where(
         (t) =>
@@ -154,6 +165,41 @@ AccountantExport buildAccountantExport({
             period.contains(t.date, now),
       )
       .toList();
+  // Un pago puede ser de una factura o una compra de otro mes.
+  final purchaseOf = {for (final b in bills) billPaymentId(b.id): b};
+
+  List<String> movement(Transaction t) {
+    final paid = invoicesPaidBy(t, invoices);
+    final purchase = purchaseOf[t.id];
+    final (type, who, matches) = switch ((paid, purchase)) {
+      ([final i, ...], _) => (
+        'pago recibido',
+        i.client,
+        {for (final i in paid) paymentNote(i)}.join(' y '),
+      ),
+      (_, final b?) => (
+        'pago hecho',
+        b.supplier,
+        '${b.supplier}: ${b.concept}',
+      ),
+      _ when t.kind == TransactionKind.income => ('ingreso', '', ''),
+      _ => ('gasto', '', ''),
+    };
+    return [
+      type,
+      _date(t.date),
+      '',
+      _text(t.title),
+      _text(who),
+      t.category.name,
+      '',
+      '',
+      '${t.amount}',
+      'registrado',
+      _text(matches),
+    ];
+  }
+
   final rows = <(DateTime, List<String>)>[
     for (final i in sales)
       (
@@ -161,20 +207,23 @@ AccountantExport buildAccountantExport({
         [
           'venta',
           _date(i.issued),
-          ['Factura ${i.number}', ?i.concept].join(': '),
+          _date(i.due),
+          [paymentNote(i), ?i.concept].join(': '),
           _text(i.client),
           '',
           '${i.base}',
           '${i.iva}',
           '${i.total}',
           if (i.paidOn == null) 'por cobrar' else 'pagada',
+          '',
         ],
       ),
     for (final b in purchases)
       (
-        b.due,
+        b.date,
         [
           'compra',
+          _date(b.date),
           _date(b.due),
           _text(b.concept),
           _text(b.supplier),
@@ -183,23 +232,10 @@ AccountantExport buildAccountantExport({
           '',
           '${b.amount}',
           if (b.paidOn == null) 'por pagar' else 'pagada',
+          '',
         ],
       ),
-    for (final t in movements)
-      (
-        t.date,
-        [
-          if (t.kind == TransactionKind.income) 'ingreso' else 'gasto',
-          _date(t.date),
-          _text(t.title),
-          '',
-          t.category.name,
-          '',
-          '',
-          '${t.amount}',
-          'registrado',
-        ],
-      ),
+    for (final t in movements) (t.date, movement(t)),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   return AccountantExport(
     csv: [

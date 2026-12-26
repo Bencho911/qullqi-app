@@ -146,10 +146,14 @@ class _Contents extends ConsumerWidget {
         children: [
           FactList(
             children: [
-              FactRow('Facturas registradas', '${file.invoices}'),
-              FactRow('Pagos a proveedores', '${file.bills}'),
+              FactRow('Facturas', '${file.invoices}'),
+              FactRow('Compras a proveedores', '${file.bills}'),
               FactRow('Ingresos y gastos', '${file.movements}'),
             ],
+          ),
+          const SectionNote(
+            'Cada pago dice a qué factura o compra corresponde, para que esa '
+            'plata no se cuente dos veces.',
           ),
           StaleNotice(
             sources: [for (final s in sources) ref.watch(s)],

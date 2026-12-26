@@ -20,12 +20,14 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 abstract interface class BillsRepository {
   Stream<List<Bill>> watch();
 
+  /// Registra una compra por pagar, hecha el día [boughtOn] (por defecto, hoy).
   Future<Bill> create({
     required String supplier,
     required String concept,
     required int amount,
     required DateTime due,
     required String categoryId,
+    DateTime? boughtOn,
   });
 
   /// Lo deja pagado. Si ya lo estaba, no cambia nada.
@@ -72,6 +74,7 @@ class MockBillsRepository implements BillsRepository {
     required int amount,
     required DateTime due,
     required String categoryId,
+    DateTime? boughtOn,
   }) async {
     await _store.roundTrip();
     final bill = Bill(
@@ -81,6 +84,7 @@ class MockBillsRepository implements BillsRepository {
       amount: amount,
       due: dateOnly(due),
       categoryId: categoryId,
+      boughtOn: dateOnly(boughtOn ?? now()),
     );
     _store.prepend(bill);
     return bill;
@@ -125,6 +129,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 180000,
         due: d(-3),
         categoryId: Categories.other.id,
+        boughtOn: d(-18),
       ),
       Bill(
         id: 'b-1',
@@ -133,6 +138,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 450000,
         due: d(12),
         categoryId: Categories.other.id,
+        boughtOn: d(-3),
       ),
       Bill(
         id: 'b-0',
@@ -141,6 +147,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 320000,
         due: d(-40),
         categoryId: Categories.software.id,
+        boughtOn: d(-55),
         paidOn: d(-41),
       ),
     ];

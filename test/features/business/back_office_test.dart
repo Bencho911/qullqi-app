@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
@@ -495,6 +496,34 @@ void main() {
       expect(find.text(r'Le debes $250.000 a Taller Andino'), findsOneWidget);
     });
 
+    testWidgets('se puede anotar una compra de antes, ya vencida', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.newBill);
+      await writeIn(tester, '¿A quién le debes?', 'Taller Andino');
+      await writeIn(tester, '¿Qué le compraste?', 'Mantenimiento');
+      await writeIn(tester, '¿Cuánto le debes?', '250000');
+      await tapText(tester, 'Otra fecha', index: 0);
+      await tapText(tester, '2');
+      await tapText(tester, 'Elegir fecha');
+      expect(find.text('Le compraste el 2 de octubre.'), findsOneWidget);
+      expect(find.text('Venció el 17 de octubre.'), findsOneWidget);
+      await tester.tap(find.text('Registrar pago pendiente').last);
+      await tester.pumpAndSettle();
+      final saved = (await read(
+        tester,
+        container.read(billsRepositoryProvider).watch(),
+      )).first;
+      expect(saved.boughtOn, DateTime(2026, 10, 2));
+      expect(saved.due, DateTime(2026, 10, 17));
+
+      await openOn(tester, container, Routes.bills);
+      expect(find.text('Vencidos  2'), findsOneWidget);
+      await tapText(tester, 'Taller Andino: Mantenimiento');
+      expect(find.text('Le compraste el'), findsOneWidget);
+      expect(find.text('2 de octubre'), findsOneWidget);
+    });
+
     testWidgets('los vencidos llegan a los avisos', (tester) async {
       final container = await pumpApp(tester);
       final titles = container
@@ -533,6 +562,22 @@ void main() {
       expect(file.name, 'inti-movimientos-septiembre-2026.csv');
       expect(file.mimeType, 'text/csv');
       expect(file.content, contains('Studio Norte'));
+    });
+
+    testWidgets('dice que un pago no se cuenta dos veces', (tester) async {
+      await openRoute(tester, Routes.accountant);
+      // Las dos compras de octubre, aunque una venza en noviembre.
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'Compras a proveedores'),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('a qué factura o compra corresponde'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no exporta mientras falte algo por cargar', (tester) async {
