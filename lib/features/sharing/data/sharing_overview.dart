@@ -103,6 +103,17 @@ class PaymentEvent extends GroupEvent {
   DateTime get date => payment.date;
 }
 
+/// Lo que te deben y lo que debes, sumando [groups].
+DebtTotals groupTotals(Iterable<GroupAccount> groups) {
+  var owedToMe = 0;
+  var iOwe = 0;
+  for (final g in groups) {
+    if (g.mine > 0) owedToMe += g.mine;
+    if (g.mine < 0) iOwe -= g.mine;
+  }
+  return DebtTotals(owedToMe: owedToMe, iOwe: iOwe);
+}
+
 /// Lo que hace falta para sacar las cuentas de los grupos.
 final List<ProviderBase<Object?>> groupSources = [
   groupsProvider,
@@ -161,12 +172,7 @@ class SharingOverview {
     List<PersonDebt> debts,
   ) {
     final own = DebtTotals.of(debts);
-    var owedToMe = own.owedToMe;
-    var iOwe = own.iOwe;
-    for (final g in groups) {
-      if (g.mine > 0) owedToMe += g.mine;
-      if (g.mine < 0) iOwe -= g.mine;
-    }
+    final shared = groupTotals(groups);
 
     // Varias deudas con la misma persona son una sola cuenta con ella.
     final byPerson = <String, List<PersonDebt>>{};
@@ -190,7 +196,10 @@ class SharingOverview {
     return SharingOverview(
       groups: groups,
       debts: debts,
-      totals: DebtTotals(owedToMe: owedToMe, iOwe: iOwe),
+      totals: DebtTotals(
+        owedToMe: own.owedToMe + shared.owedToMe,
+        iOwe: own.iOwe + shared.iOwe,
+      ),
       open: open,
     );
   }

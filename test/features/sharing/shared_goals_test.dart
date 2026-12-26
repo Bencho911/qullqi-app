@@ -77,12 +77,18 @@ void main() {
     testWidgets('la lista dice cuánto llevan y con quién', (tester) async {
       final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.sharedGoals);
+      // Lo que llevan va arriba, en grande, y con una sola meta no se repite.
+      expect(headline('2.100.000 pesos'), findsOneWidget);
       expect(find.text(r'$2.100.000'), findsOneWidget);
-      expect(find.text(r'de $6.000.000'), findsOneWidget);
+      expect(
+        find.text(r'Les faltan $3.900.000 para completar la meta.'),
+        findsOneWidget,
+      );
+      expect(find.text(r'La meta es de $6.000.000'), findsOneWidget);
       expect(
         find.bySemanticsLabel(
-          'Viaje a San Andrés. Con Laura. Llevan 2.100.000 pesos de 6.000.000 '
-          'pesos. 35 por ciento',
+          'Viaje a San Andrés. Con Laura. La meta es de 6.000.000 pesos. 35 '
+          'por ciento',
         ),
         findsOneWidget,
       );
@@ -103,6 +109,55 @@ void main() {
       expect(find.text(r'Te faltan $1.800.000'), findsOneWidget);
       expect(find.text(r'Le faltan $2.100.000'), findsOneWidget);
       expect(find.text('Laura, 18 de octubre'), findsOneWidget);
+    });
+
+    testWidgets('con varias, arriba va la suma y cada una dice la suya', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.sharedGoals,
+        overrides: [
+          FixedGoals([
+            _before,
+            const SharedGoal(
+              id: 'regalo',
+              name: 'Regalo',
+              target: 500000,
+              members: [
+                Person(id: meId, name: 'Tú'),
+                Person(id: 'a', name: 'Andrés'),
+              ],
+              contributions: [],
+            ),
+          ]).asOverride,
+        ],
+      );
+      expect(find.text('Llevan en 2 metas'), findsOneWidget);
+      expect(headline('4.000.000 pesos'), findsOneWidget);
+      expect(
+        find.text(r'Les faltan $2.500.000 para completarlas.'),
+        findsOneWidget,
+      );
+      expect(find.text(r'de $6.000.000'), findsOneWidget);
+      expect(find.text(r'de $500.000'), findsOneWidget);
+    });
+
+    testWidgets('si ya las completaron no inventa que falta algo', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.sharedGoals,
+        overrides: [
+          FixedGoals([_after]).asOverride,
+        ],
+      );
+      expect(headline('6.000.000 pesos'), findsOneWidget);
+      expect(find.textContaining('faltan'), findsNothing);
+      // Se dice una sola vez, y con quién.
+      expect(find.textContaining('completaron'), findsOneWidget);
+      expect(find.text('La completaron entre Laura y\u00A0tú'), findsOneWidget);
     });
 
     testWidgets('no promete que los demás la ven', (tester) async {

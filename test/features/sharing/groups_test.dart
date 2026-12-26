@@ -35,7 +35,10 @@ void main() {
     testWidgets('dice cuánto te deben o debes en cada uno', (tester) async {
       final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.groups);
-      expect(find.text(r'Entre todos debes $130.000.'), findsOneWidget);
+      // Cómo vas entre todos es lo que se vino a ver: va arriba, en grande.
+      expect(find.text('En tus grupos debes'), findsOneWidget);
+      expect(headline('130.000 pesos'), findsOneWidget);
+      expect(find.text(r'Te deben $30.000 y debes $160.000.'), findsOneWidget);
       expect(
         find.bySemanticsLabel('Casa. Laura y\u00A0tú. Te deben 30.000 pesos'),
         findsOneWidget,
@@ -45,6 +48,36 @@ void main() {
         findsOneWidget,
       );
       handle.dispose();
+    });
+
+    testWidgets('a mano en todos lo dice con el sol arriba, sin un cero', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.groups,
+        overrides: [
+          FixedGroups(
+            groups: [
+              for (final name in ['Casa', 'Oficina'])
+                SharedGroup(
+                  id: name,
+                  name: name,
+                  kind: GroupKind.home,
+                  members: const [
+                    Person(id: meId, name: 'Tú'),
+                    Person(id: 'l', name: 'Laura'),
+                  ],
+                  createdAt: testNow,
+                ),
+            ],
+          ).asOverride,
+        ],
+      );
+      expect(find.text('Estás a mano'), findsOneWidget);
+      expect(find.byType(Landscape), findsOneWidget);
+      expect(find.textContaining(r'$0'), findsNothing);
+      expect(find.text('A mano'), findsNWidgets(2));
     });
 
     testWidgets('sin grupos invita a crear el primero', (tester) async {
