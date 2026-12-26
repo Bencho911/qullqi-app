@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -22,6 +23,7 @@ import 'package:inti/features/sharing/presentation/widgets/group_header.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_log.dart';
 import 'package:inti/features/sharing/presentation/widgets/group_sheets.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Un grupo: cómo vas tú, quién le debe a quién y en qué se ha ido la plata.
 class GroupDetailPage extends ConsumerStatefulWidget {
@@ -267,36 +269,14 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     if (found != null) _last = found;
     final account = found ?? (_leaving ? _last : null);
     if (account != null) return _page(account);
-    return switch (accounts) {
-      AsyncValue(hasValue: true) => AppPage(
-        title: 'Grupo',
-        showTitle: false,
-        children: [
-          StateView(
-            mood: StateMood.nothing,
-            title: 'Este grupo ya no existe',
-            message: 'Puede que lo hayas eliminado.',
-            actionLabel: 'Ver tus grupos',
-            onAction: () => context.pushReplacement(Routes.groups),
-          ),
-        ],
-      ),
-      AsyncError() => AppPage(
-        title: 'Grupo',
-        showTitle: false,
-        children: [
-          LoadError(
-            what: 'este grupo',
-            onRetry: () => retryAll(ref, groupSources),
-          ),
-        ],
-      ),
-      _ => const AppPage.sky(
-        title: 'Grupo',
-        header: SkySkeleton(chart: AppSpace.section, ground: 84),
-        children: [LoadingRows(what: 'este grupo')],
-      ),
-    };
+    return MissingPage(
+      title: 'Grupo',
+      what: 'este grupo',
+      value: accounts,
+      onRetry: () => retryAll(ref, groupSources),
+      skeleton: const SkySkeleton(chart: AppSpace.section, ground: 84),
+      gone: groupGone(context),
+    );
   }
 
   Widget _page(GroupAccount a) {
@@ -328,6 +308,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
         ),
       ],
       children: [
+        FreshnessNotice(groupSources),
         if (a.expenses.isEmpty)
           const Section(
             title: 'Empieza por un gasto',

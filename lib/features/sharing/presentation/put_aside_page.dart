@@ -12,6 +12,7 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/shared_goal_celebration.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Separar plata para una meta compartida, tuya o de otra persona. No mueve
 /// nada: solo lo anota.
@@ -108,11 +109,8 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
               : 'Faltan $left para completarla.',
         ),
         fields: [
-          Padding(
-            padding: AppSpace.side,
-            child: Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: isLargeText(context) ? AppSpace.xs : 0,
+          if (g.missing > 0)
+            _Shortcuts(
               children: [
                 if (part > 0 && part < g.missing)
                   AppChip(
@@ -121,16 +119,13 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
                         : 'Su parte: ${Cop.format(part)}',
                     onTap: () => _use(part),
                   ),
-                if (g.missing > 0)
-                  AppChip(
-                    label: 'Todo lo que falta',
-                    semanticLabel:
-                        'Todo lo que falta: ${Cop.spoken(g.missing)}',
-                    onTap: () => _use(g.missing),
-                  ),
+                AppChip(
+                  label: 'Todo lo que falta',
+                  semanticLabel: 'Todo lo que falta: ${Cop.spoken(g.missing)}',
+                  onTap: () => _use(g.missing),
+                ),
               ],
             ),
-          ),
           const SizedBox(height: AppSpace.sm),
           const FieldLabel('¿De quién es esta plata?'),
           ChoiceChips<String>(
@@ -165,25 +160,44 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     );
   }
 
-  Widget _missing(AsyncValue<List<SharedGoal>> goals) => AppPage(
+  /// Sin la meta no hay para qué separar.
+  Widget _missing(AsyncValue<List<SharedGoal>> goals) => MissingPage(
     title: 'Separar plata',
     modal: true,
-    showTitle: false,
-    children: [
-      switch (goals) {
-        AsyncValue(hasValue: true) => StateView(
-          mood: StateMood.nothing,
-          title: 'Esta meta ya no existe',
-          message: 'No anotamos nada.',
-          actionLabel: 'Volver',
-          onAction: () => Navigator.of(context).pop(),
-        ),
-        AsyncError() => LoadError(
-          what: 'esta meta',
-          onRetry: () => ref.invalidate(sharedGoalsProvider),
-        ),
-        _ => const LoadingRows(what: 'esta meta', count: 2),
-      },
-    ],
+    what: 'esta meta',
+    value: goals,
+    onRetry: () => ref.invalidate(sharedGoalsProvider),
+    rows: 2,
+    gone: StateView(
+      mood: StateMood.nothing,
+      title: 'Esta meta ya no existe',
+      message: 'No anotamos nada.',
+      actionLabel: 'Volver',
+      onAction: context.leave,
+    ),
   );
+}
+
+/// Montos de un toque. Van en una fila que se desliza: en un teléfono bajo,
+/// dos filas dejarían fuera de la vista de quién es la plata.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => isLargeText(context)
+      ? Padding(
+          padding: AppSpace.side,
+          child: Wrap(
+            spacing: AppSpace.xs,
+            runSpacing: AppSpace.xs,
+            children: children,
+          ),
+        )
+      : SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: AppSpace.side,
+          child: Row(spacing: AppSpace.xs, children: children),
+        );
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/motion_scope.dart';
@@ -18,6 +19,7 @@ import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/put_aside_page.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Una meta entre varias personas: cuánto llevan, cuánto ha puesto cada quien
 /// y cuánto le falta a cada quien.
@@ -71,37 +73,21 @@ class _SharedGoalDetailPageState extends ConsumerState<SharedGoalDetailPage>
     if (found != null) _last = found;
     final goal = found ?? (_leaving ? _last : null);
     if (goal != null) return _page(context, goal);
-    return switch (goals) {
-      AsyncValue(hasValue: true) => AppPage(
-        title: 'Meta compartida',
-        showTitle: false,
-        children: [
-          StateView(
-            mood: StateMood.nothing,
-            title: 'Esta meta ya no existe',
-            message:
-                'Lo que habían separado sigue donde cada persona lo tenga.',
-            actionLabel: 'Ver metas compartidas',
-            onAction: () => context.pushReplacement(Routes.sharedGoals),
-          ),
-        ],
+    return MissingPage(
+      title: 'Meta compartida',
+      what: 'esta meta',
+      value: goals,
+      onRetry: () => ref.invalidate(sharedGoalsProvider),
+      skeleton: const SkySkeleton(parts: true),
+      rows: 3,
+      gone: StateView(
+        mood: StateMood.nothing,
+        title: 'Esta meta ya no existe',
+        message: 'Lo que habían separado sigue donde cada persona lo tenga.',
+        actionLabel: 'Ver metas compartidas',
+        onAction: () => context.pushReplacement(Routes.sharedGoals),
       ),
-      AsyncError() => AppPage(
-        title: 'Meta compartida',
-        showTitle: false,
-        children: [
-          LoadError(
-            what: 'esta meta',
-            onRetry: () => ref.invalidate(sharedGoalsProvider),
-          ),
-        ],
-      ),
-      _ => const AppPage.sky(
-        title: 'Meta compartida',
-        header: SkySkeleton(),
-        children: [LoadingRows(what: 'esta meta', count: 3)],
-      ),
-    };
+    );
   }
 
   Widget _page(BuildContext context, SharedGoal g) {
@@ -130,6 +116,7 @@ class _SharedGoalDetailPageState extends ConsumerState<SharedGoalDetailPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              FreshnessNotice([sharedGoalsProvider]),
               if (!g.done) _FairShare(g),
               Section(
                 title: 'Lo que han puesto',
