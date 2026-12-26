@@ -16,32 +16,36 @@ class FocusInView extends StatefulWidget {
 }
 
 class _FocusInViewState extends State<FocusInView> {
-  // Los navegadores toman la regla de quien los contiene: vale en toda la app.
-  final FocusTraversalPolicy _policy = ReadingOrderTraversalPolicy(
-    requestFocusCallback: _focus,
-  );
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_onFocus);
+  }
 
   @override
-  Widget build(BuildContext context) =>
-      FocusTraversalGroup(policy: _policy, child: widget.child);
+  void dispose() {
+    FocusManager.instance.removeListener(_onFocus);
+    super.dispose();
+  }
+
+  void _onFocus() {
+    // Con el dedo la lista no se mueve sola.
+    if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) {
+      return;
+    }
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _show(FocusManager.instance.primaryFocus))
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
-void _focus(
-  FocusNode node, {
-  ScrollPositionAlignmentPolicy? alignmentPolicy,
-  double? alignment,
-  Duration? duration,
-  Curve? curve,
-}) {
-  FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
-    node,
-    alignmentPolicy: alignmentPolicy,
-    alignment: alignment,
-    duration: duration,
-    curve: curve,
-  );
-  final context = node.context;
-  if (context == null || Scrollable.maybeOf(context) == null) return;
+void _show(FocusNode? node) {
+  final context = node?.context;
+  if (context == null || !context.mounted || node is FocusScopeNode) return;
+  if (Scrollable.maybeOf(context) == null) return;
   Scrollable.ensureVisible(
     context,
     alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,

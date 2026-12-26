@@ -169,7 +169,7 @@ abstract final class AppTheme {
           minimumSize: const Size(AppSize.touch, AppSize.touch),
           foregroundColor: c.ink,
           iconSize: AppSize.icon,
-        ),
+        ).copyWith(side: _focusSide(c.ink)),
       ),
       iconTheme: IconThemeData(color: c.ink, size: AppSize.icon),
       inputDecorationTheme: InputDecorationThemeData(

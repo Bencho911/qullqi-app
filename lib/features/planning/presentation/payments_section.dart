@@ -16,6 +16,7 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/ordered_slivers.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/domain/horizon.dart';
@@ -116,7 +117,7 @@ class _PaymentsList extends StatelessWidget {
     final all = data.scope == Scope.all;
     final overdue = plan.overdue.length;
     final soon = overdue + plan.soon.length;
-    return SliverMainAxisGroup(
+    return OrderedSliverGroup(
       slivers: [
         SliverToBoxAdapter(
           child: Column(
@@ -209,7 +210,7 @@ class _StepGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = steps.fold<int>(0, (s, p) => s + p.payment.amount);
-    return SliverMainAxisGroup(
+    return OrderedSliverGroup(
       slivers: [
         SliverToBoxAdapter(
           child: Section(

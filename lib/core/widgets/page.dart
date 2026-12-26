@@ -13,6 +13,7 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/busy.dart';
 import 'package:inti/core/widgets/money_text.dart';
 import 'package:inti/core/widgets/offline_note.dart';
+import 'package:inti/core/widgets/ordered_slivers.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
 import 'package:inti/core/widgets/step_switcher.dart';
 
@@ -300,11 +301,11 @@ class _AppPageState extends ConsumerState<AppPage> {
         ),
         DecoratedSliver(
           decoration: BoxDecoration(color: page),
-          sliver: SliverMainAxisGroup(
+          sliver: OrderedSliverGroup(
             slivers: [
               SliverPadding(
                 padding: gutter,
-                sliver: SliverMainAxisGroup(
+                sliver: OrderedSliverGroup(
                   slivers: [
                     if (w.children.isNotEmpty)
                       SliverToBoxAdapter(
@@ -351,32 +352,37 @@ class _AppPageState extends ConsumerState<AppPage> {
       backgroundColor: page,
       // Los avisos breves salen encima del pie, nunca sobre su botón.
       bottomNavigationBar: bottomBar,
-      body: TapToHideKeyboard(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Al estirar la lista más allá del borde (iOS), arriba sigue
-            // habiendo cielo.
-            if (w.sky)
-              Align(
-                alignment: Alignment.topCenter,
-                child: FractionallySizedBox(
-                  heightFactor: 0.5,
-                  widthFactor: 1,
-                  child: ColoredBox(color: top),
+      // Con el tabulador, el pie va después de todo el contenido: también del
+      // que todavía no se ve.
+      body: FocusTraversalGroup(
+        child: TapToHideKeyboard(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Al estirar la lista más allá del borde (iOS), arriba sigue
+              // habiendo cielo.
+              if (w.sky)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: FractionallySizedBox(
+                    heightFactor: 0.5,
+                    widthFactor: 1,
+                    child: ColoredBox(color: top),
+                  ),
                 ),
-              ),
-            if (w.onRefresh == null)
-              scroll
-            else
-              RefreshIndicator.adaptive(
-                onRefresh: w.onRefresh!,
-                color: c.action,
-                backgroundColor: c.surface,
-                edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
-                child: scroll,
-              ),
-          ],
+              if (w.onRefresh == null)
+                scroll
+              else
+                RefreshIndicator.adaptive(
+                  onRefresh: w.onRefresh!,
+                  color: c.action,
+                  backgroundColor: c.surface,
+                  edgeOffset:
+                      MediaQuery.paddingOf(context).top + kToolbarHeight,
+                  child: scroll,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -501,9 +507,18 @@ class TapToHideKeyboard extends StatelessWidget {
     // Solo cuenta si nada más respondió al toque.
     behavior: HitTestBehavior.translucent,
     excludeFromSemantics: true,
-    onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+    onTap: hideKeyboard,
     child: child,
   );
+}
+
+/// Guarda el teclado del teléfono. Solo suelta un campo de texto: quitarle el
+/// foco a la pantalla entera deja sin efecto el tabulador.
+void hideKeyboard() {
+  final focus = FocusManager.instance.primaryFocus;
+  if (focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
+    focus!.unfocus();
+  }
 }
 
 /// Sube con el teclado del sistema lo que va fijo al pie.

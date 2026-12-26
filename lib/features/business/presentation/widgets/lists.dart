@@ -4,6 +4,7 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/widgets/ordered_slivers.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
 /// Desde cuántas filas vale la pena un buscador.
@@ -41,7 +42,7 @@ class SliverGroup extends StatelessWidget {
   final bool first;
 
   @override
-  Widget build(BuildContext context) => SliverMainAxisGroup(
+  Widget build(BuildContext context) => OrderedSliverGroup(
     slivers: [
       SliverToBoxAdapter(
         child: Section(

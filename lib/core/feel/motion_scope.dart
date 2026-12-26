@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/page.dart' show hideKeyboard;
 
 /// Une las dos formas en que un teléfono pide menos movimiento: la de Android
 /// ("quitar animaciones") y la de iOS ("reducir movimiento"), que Flutter
@@ -279,7 +280,7 @@ class _PullToCloseState extends State<_PullToClose>
   Future<void> _release(double velocity) async {
     final closes = _pull.value > _enough || velocity > _flick;
     if (closes) {
-      FocusManager.instance.primaryFocus?.unfocus();
+      hideKeyboard();
       Navigator.of(context).maybePop();
     }
     // Vuelve a su sitio mientras sale o mientras se pregunta.

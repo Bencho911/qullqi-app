@@ -7,12 +7,82 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/bottom_bar.dart';
+import 'package:inti/core/widgets/widgets.dart';
 
 import '../helpers/pump.dart';
 
 /// Con un teclado físico el foco siempre se ve, aunque antes se haya bajado con
 /// el dedo.
 void main() {
+  group('Tocar un texto no deja sin efecto el teclado', () {
+    Future<FocusNode?> tab(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      return FocusManager.instance.primaryFocus;
+    }
+
+    testWidgets('el tabulador sigue moviéndose', (tester) async {
+      final container = await pumpApp(tester);
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.invoice('f-42')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Concepto'));
+      await tester.pumpAndSettle();
+      final first = await tab(tester);
+      final second = await tab(tester);
+      expect(first, isNot(isA<FocusScopeNode>()));
+      expect(second, isNot(isA<FocusScopeNode>()));
+      expect(second, isNot(first));
+    });
+
+    testWidgets('las cifras siguen entrando al monto', (tester) async {
+      final container = await pumpApp(tester);
+      unawaited(container.read(routerProvider).push<void>(Routes.addExpense));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Categoría'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+      await tester.pumpAndSettle();
+      expect(find.text(r'$57'), findsOneWidget);
+    });
+
+    testWidgets('el teclado del teléfono sí se guarda', (tester) async {
+      final container = await pumpApp(tester);
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.manualAccount),
+      );
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(find.byType(TextField).first);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(find.text('¿Qué tipo de cuenta es?'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  });
+
+  testWidgets('un interruptor es una sola parada', (tester) async {
+    final container = await pumpApp(tester);
+    unawaited(
+      container.read(routerProvider).push<void>(Routes.notificationSettings),
+    );
+    await tester.pumpAndSettle();
+    final stops = <SwitchTile, int>{};
+    for (var i = 0; i < 20; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final tile = FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<SwitchTile>();
+      if (tile == null) continue;
+      if (stops.containsKey(tile) && stops.keys.last != tile) break;
+      stops[tile] = (stops[tile] ?? 0) + 1;
+    }
+    expect(stops, isNotEmpty);
+    expect(stops.values.toSet(), {1});
+  });
+
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final (name, route) in [
       ('Inicio', Routes.home),

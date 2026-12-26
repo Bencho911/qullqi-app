@@ -16,6 +16,7 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/ordered_slivers.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
@@ -169,7 +170,7 @@ class _GoalsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final v = view;
-    return SliverMainAxisGroup(
+    return OrderedSliverGroup(
       slivers: [
         SliverToBoxAdapter(
           child: Column(

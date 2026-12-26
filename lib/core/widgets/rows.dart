@@ -367,24 +367,26 @@ class SwitchTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpace.md),
-                Switch.adaptive(
-                  value: value,
-                  // El mismo color de acción en las dos plataformas.
-                  activeTrackColor: c.action,
-                  activeThumbColor: c.onAction,
-                  // De noche el riel encendido es claro: apagado va oscuro, con
-                  // la perilla clara, y no parece encendido.
-                  inactiveThumbColor: !context.isApple
-                      ? null
-                      : night
-                      ? c.inkMuted
-                      : c.page,
-                  inactiveTrackColor: !context.isApple
-                      ? null
-                      : night
-                      ? c.softPressed
-                      : c.lineStrong,
-                  onChanged: onChanged == null ? null : (_) => _toggle(),
+                ExcludeFocus(
+                  child: Switch.adaptive(
+                    value: value,
+                    // El mismo color de acción en las dos plataformas.
+                    activeTrackColor: c.action,
+                    activeThumbColor: c.onAction,
+                    // De noche el riel encendido es claro: apagado va oscuro,
+                    // con la perilla clara, y no parece encendido.
+                    inactiveThumbColor: !context.isApple
+                        ? null
+                        : night
+                        ? c.inkMuted
+                        : c.page,
+                    inactiveTrackColor: !context.isApple
+                        ? null
+                        : night
+                        ? c.softPressed
+                        : c.lineStrong,
+                    onChanged: onChanged == null ? null : (_) => _toggle(),
+                  ),
                 ),
               ],
             ),

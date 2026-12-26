@@ -198,9 +198,8 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
                 ? TextInputAction.done
                 : TextInputAction.next,
             onChanged: (v) => setState(() => _balance = v),
-            onSubmitted: (_) => _isCash
-                ? FocusScope.of(context).unfocus()
-                : _last4Focus.requestFocus(),
+            onSubmitted: (_) =>
+                _isCash ? hideKeyboard() : _last4Focus.requestFocus(),
           ),
           const SizedBox(height: AppSpace.md),
           const FieldLabel('Moneda'),

@@ -14,6 +14,7 @@ final Map<String, RegExp> _loose = {
   'curva suelta': RegExp(r'\bCurves\.'),
   'duración suelta': RegExp(r'Duration\(milliseconds:'),
   'escala de texto fijada': RegExp('withClampedTextScaling|textScaleFactor'),
+  'lista que se salta filas': RegExp(r'\bSliverMainAxisGroup\('),
 };
 
 /// Piezas del sistema que dibujan lo que las demás usan.

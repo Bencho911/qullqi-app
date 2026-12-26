@@ -205,9 +205,8 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
                 ? TextInputAction.next
                 : TextInputAction.done,
             onChanged: (v) => setState(() => _value = v),
-            onSubmitted: (_) => _isCdt
-                ? _rateFocus.requestFocus()
-                : FocusScope.of(context).unfocus(),
+            onSubmitted: (_) =>
+                _isCdt ? _rateFocus.requestFocus() : hideKeyboard(),
           ),
           if (_isCdt) ...[
             const SizedBox(height: AppSpace.lg),
