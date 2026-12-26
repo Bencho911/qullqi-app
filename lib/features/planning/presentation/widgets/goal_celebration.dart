@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -51,19 +50,16 @@ class GoalCelebration extends ConsumerWidget {
       actions: ActionBar(
         primary: AppButton(
           label: 'Ver mi meta',
-          onPressed: () {
-            final nav = Navigator.of(context);
-            if (nav.canPop()) {
-              nav.pop();
-            } else {
-              context.go(Routes.goals);
-            }
-          },
+          // Se separa desde el detalle de la meta: cerrar vuelve a él. Desde un
+          // enlace no hay nada debajo.
+          onPressed: () => Navigator.of(context).canPop()
+              ? context.finish()
+              : context.finishTo(Routes.goal(after.id)),
         ),
         secondary: AppButton.text(
           label: 'Crear otra meta',
           expand: true,
-          onPressed: () => context.pushReplacement(Routes.newGoal),
+          onPressed: () => context.finishTo(Routes.newGoal),
         ),
       ),
     );

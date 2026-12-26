@@ -9,6 +9,7 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
@@ -60,6 +61,7 @@ class BudgetEditorPage extends ConsumerStatefulWidget {
 
 class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     with BusyAction<BudgetEditorPage> {
+  final _request = RequestKey();
   String? _categoryId;
   Ownership _ownership = Ownership.personal;
   int? _amount;
@@ -124,6 +126,12 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
             categoryId: _categoryId!,
             limit: _amount!,
             ownership: _ownership,
+            requestId: _request.of((
+              editing?.id,
+              _categoryId,
+              _amount,
+              _ownership,
+            )),
           ),
       failed:
           'No pudimos ${_isNew ? 'crear el presupuesto' : 'guardar el tope'} '
@@ -185,8 +193,14 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final habit = _categoryId == null || !txs.hasValue
         ? null
         : SpendingHabit.of(_categoryId!, _ownership, txs.value!, now);
+    // La elegida se queda: si se guardó sin que llegara la respuesta, ya tiene
+    // tope.
     final choices = [
-      for (final c in _free(budgets.value ?? const [], _ownership))
+      for (final c in _free(
+        budgets.value ?? const [],
+        _ownership,
+        keep: _categoryId,
+      ))
         Choice(c.id, c.name, icon: c.icon),
     ];
     final suggested = habit?.suggestedLimit;
@@ -282,11 +296,16 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     );
   }
 
-  /// Las categorías que aún no tienen tope: no se repite ninguna.
-  static Iterable<Category> _free(List<Budget> budgets, Ownership o) =>
-      Categories.pickable.where(
-        (c) => !budgets.any((b) => b.categoryId == c.id && b.ownership == o),
-      );
+  /// Las categorías que aún no tienen tope, para no repetir ninguna, y [keep].
+  static Iterable<Category> _free(
+    List<Budget> budgets,
+    Ownership o, {
+    String? keep,
+  }) => Categories.pickable.where(
+    (c) =>
+        c.id == keep ||
+        !budgets.any((b) => b.categoryId == c.id && b.ownership == o),
+  );
 
   static String _help(SpendingHabit h, DateTime now) =>
       (h.typical != null || h.lastMonth > 0) && h.thisMonth > 0

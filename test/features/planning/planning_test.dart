@@ -101,6 +101,7 @@ class FakePlans implements PlansRepository {
     required int target,
     required Ownership ownership,
     DateTime? deadline,
+    String? requestId,
   }) async {
     saves++;
     await onSave?.call();
@@ -115,7 +116,11 @@ class FakePlans implements PlansRepository {
   }
 
   @override
-  Future<void> contribute(String goalId, int amount) async {
+  Future<void> contribute(
+    String goalId,
+    int amount, {
+    String? requestId,
+  }) async {
     saves++;
     await onSave?.call();
   }
@@ -126,6 +131,7 @@ class FakePlans implements PlansRepository {
     required int limit,
     required Ownership ownership,
     String? id,
+    String? requestId,
   }) async {
     saves++;
     await onSave?.call();
@@ -143,6 +149,65 @@ class FakePlans implements PlansRepository {
   @override
   Future<void> deleteGoal(String id) async => await onSave?.call();
 }
+
+/// Guarda siempre, pero la primera respuesta se pierde en el camino: la persona
+/// no sabe si quedó y vuelve a tocar el botón.
+class _LostAnswer extends MockPlansRepository {
+  _LostAnswer() : super(now: () => testNow, latency: Duration.zero);
+
+  bool _lost = false;
+
+  Future<T> _answer<T>(Future<T> saved) async {
+    final result = await saved;
+    if (_lost) return result;
+    _lost = true;
+    throw TimeoutException('sin respuesta');
+  }
+
+  @override
+  Future<Budget> saveBudget({
+    required String categoryId,
+    required int limit,
+    required Ownership ownership,
+    String? id,
+    String? requestId,
+  }) => _answer(
+    super.saveBudget(
+      categoryId: categoryId,
+      limit: limit,
+      ownership: ownership,
+      id: id,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<Goal> createGoal({
+    required String name,
+    required int target,
+    required Ownership ownership,
+    DateTime? deadline,
+    String? requestId,
+  }) => _answer(
+    super.createGoal(
+      name: name,
+      target: target,
+      ownership: ownership,
+      deadline: deadline,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<void> contribute(String goalId, int amount, {String? requestId}) =>
+      _answer(super.contribute(goalId, amount, requestId: requestId));
+}
+
+Override _lostAnswer() => plansRepositoryProvider.overrideWith((ref) {
+  final repo = _LostAnswer();
+  ref.onDispose(repo.dispose);
+  return repo;
+});
 
 /// Fuente que falla la primera vez y responde al reintentar.
 class _FlakyBills implements BillsRepository {
@@ -1050,6 +1115,28 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a una que ya se completó no le falta nada', (tester) async {
+      await open(
+        tester,
+        Routes.contribute('g'),
+        overrides: [
+          plansRepositoryProvider.overrideWithValue(
+            FakePlans(
+              goals: [
+                _goal(
+                  contributions: [
+                    Contribution(amount: 1000000, date: DateTime(2026, 9, 5)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      expect(find.text('Ya la completaste.'), findsOneWidget);
+      expect(find.textContaining('Te faltan'), findsNothing);
+    });
+
     testWidgets('completarla se celebra una sola vez', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester, Routes.goal('g-cartagena'), size: phone);
@@ -1186,6 +1273,148 @@ void main() {
       expect(find.text('Esta meta ya no existe'), findsOneWidget);
       await tapText(tester, 'Ver tus metas');
       expect(find.byType(GoalRow), findsWidgets);
+    });
+  });
+
+  group('Reintentar no guarda dos veces', () {
+    testWidgets('separar plata para una meta', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(
+        tester,
+        Routes.goal('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      Goal goal() => container
+          .read(goalsProvider)
+          .requireValue
+          .firstWhere((g) => g.id == 'g-cartagena');
+      await tapText(tester, 'Separar plata');
+      await typeAmount(tester, '1000000');
+      await tapText(tester, r'Separar $1.000.000');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      expect(goal().saved, 1600000, reason: 'sí quedó anotado');
+
+      await tapText(tester, r'Separar $1.000.000');
+      expect(
+        find.text(r'Separaste $1.000.000 para Viaje a Cartagena'),
+        findsOneWidget,
+      );
+      expect(goal().saved, 1600000, reason: 'y una sola vez');
+      expect(goal().contributions, hasLength(3));
+      // Con el aporte contado dos veces, la meta parecería completa.
+      expect(find.byType(GoalCelebration), findsNothing);
+      expect(headline('1.600.000 pesos'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('si ya había quedado completa, la celebra', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await tapText(tester, 'Todo lo que falta');
+      await tapText(tester, r'Separar $1.900.000');
+      expect(find.byType(GoalCelebration), findsNothing);
+      await tapText(tester, r'Separar $1.900.000');
+      expect(find.byType(GoalCelebration), findsOneWidget);
+      expect(find.textContaining(r'Separaste $2.500.000'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('otro monto es otro aporte', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await typeAmount(tester, '5000');
+      await tapText(tester, r'Separar $5.000');
+      await typeAmount(tester, '1');
+      await tapText(tester, r'Separar $50.001');
+      expect(
+        container
+            .read(goalsProvider)
+            .requireValue
+            .firstWhere((g) => g.id == 'g-cartagena')
+            .saved,
+        600000 + 5000 + 50001,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('salir después de un intento sin respuesta no afirma que no '
+        'quedó', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(
+        tester,
+        Routes.contribute('g-cartagena'),
+        overrides: [_lostAnswer()],
+      );
+      await typeAmount(tester, '5000');
+      await closeTask(tester);
+      expect(
+        find.text('No anotamos nada para Viaje a Cartagena.'),
+        findsOneWidget,
+      );
+      await closeSheet(tester);
+      await tapText(tester, r'Separar $5.000');
+      await closeTask(tester);
+      expect(
+        find.text('Si alcanzó a quedar anotado, lo ves en Viaje a Cartagena.'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('crear una meta', (tester) async {
+      final container = await open(
+        tester,
+        Routes.newGoal,
+        overrides: [_lostAnswer()],
+      );
+      await writeIn(tester, '¿Para qué ahorras?', 'Moto');
+      await writeIn(tester, '¿Cuánto necesitas?', '1200000');
+      await tapText(tester, 'Crear meta');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      await tapText(tester, 'Crear meta');
+      expect(find.text('Creamos tu meta Moto'), findsOneWidget);
+      expect(find.text('Llevas para Moto'), findsOneWidget);
+      expect(
+        container
+            .read(goalsProvider)
+            .requireValue
+            .where((g) => g.name == 'Moto'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('crear un presupuesto', (tester) async {
+      final container = await open(
+        tester,
+        Routes.budgetEditor,
+        overrides: [_lostAnswer()],
+      );
+      await tapText(tester, 'Salud');
+      await writeIn(tester, '¿Cuánto quieres gastar al mes, máximo?', '60000');
+      await tapText(tester, 'Crear presupuesto');
+      expect(find.textContaining('No sabemos si quedó'), findsOneWidget);
+      // Ya tiene tope, pero sigue siendo la que se eligió aquí.
+      expect(find.text('Salud'), findsOneWidget);
+      await tapText(tester, 'Crear presupuesto');
+      expect(
+        find.text(r'Creamos el presupuesto de Salud: $60.000 al mes'),
+        findsOneWidget,
+      );
+      expect(
+        container
+            .read(budgetsProvider)
+            .requireValue
+            .where((b) => b.categoryId == 'salud'),
+        hasLength(1),
+      );
     });
   });
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/ownership_field.dart';
@@ -11,6 +12,7 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
+import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 
 /// Plazos sugeridos, en meses; `null` es sin fecha.
@@ -36,6 +38,7 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
     with BusyAction<NewGoalPage> {
   final _name = TextEditingController();
   final _targetFocus = FocusNode();
+  final _request = RequestKey();
   int? _amount;
   int? _months = _defaultTerm;
   late final Ownership _startsAs = ref.read(scopeProvider) == Scope.business
@@ -63,21 +66,23 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
       revealErrors(context);
       return;
     }
-    late final String id;
+    final name = _name.text.trim();
+    final deadline = _deadline(ref.read(clockProvider)());
+    Goal? made;
     final ok = await runBusy(() async {
-      final goal = await ref
+      made = await ref
           .read(plansRepositoryProvider)
           .createGoal(
-            name: _name.text,
+            name: name,
             target: _amount!,
             ownership: _ownership,
-            deadline: _deadline(ref.read(clockProvider)()),
+            deadline: deadline,
+            requestId: _request.of((name, _amount, _ownership, deadline)),
           );
-      id = goal.id;
     }, failed: 'No pudimos crear la meta. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;
-    showToast(context, 'Creamos tu meta ${_name.text.trim()}');
-    context.finishTo(Routes.goal(id));
+    showToast(context, 'Creamos tu meta $name');
+    context.finishTo(Routes.goal(made!.id));
   }
 
   @override
