@@ -8,6 +8,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
@@ -22,20 +23,39 @@ const _tall = Size(390, 1700);
 
 /// Movimientos que fallan, no llegan o responden, y guarda los cambios.
 class _FakeTransactions implements TransactionsRepository {
-  _FakeTransactions(this.stream, {this.onUpdate});
+  _FakeTransactions(this.stream, {this.onUpdateAll});
 
   Stream<List<Transaction>> Function() stream;
-  final Future<void> Function(Transaction t)? onUpdate;
+  final Future<void> Function(List<Transaction> changed)? onUpdateAll;
 
   @override
   Stream<List<Transaction>> watch() => stream();
 
   @override
-  Future<void> update(Transaction transaction) async =>
-      await onUpdate?.call(transaction);
+  Future<void> updateAll(List<Transaction> changed) async =>
+      await onUpdateAll?.call(changed);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// El repositorio de prueba, que cuenta cuántas veces se le habla.
+class _CountingTransactions extends MockTransactionsRepository {
+  _CountingTransactions() : super(now: () => testNow, latency: Duration.zero);
+
+  final sent = <int>[];
+
+  @override
+  Future<void> update(Transaction transaction) async {
+    sent.add(1);
+    await super.update(transaction);
+  }
+
+  @override
+  Future<void> updateAll(List<Transaction> changed) async {
+    sent.add(changed.length);
+    await super.updateAll(changed);
+  }
 }
 
 const _rappi = {
@@ -86,14 +106,14 @@ void main() {
 
   group('Reglas', () {
     test('coincide sin importar mayúsculas ni tildes', () {
-      const r = CategoryRule(keyword: 'exito', categoryId: 'mercado');
-      expect(r.matches('Éxito Chapinero'), isTrue);
-      expect(r.matches('ÉXITO'), isTrue);
-      expect(r.matches('Carulla'), isFalse);
-      expect(
-        const CategoryRule(keyword: ' ', categoryId: 'x').matches('a'),
-        isFalse,
-      );
+      final book = RuleBook(const [
+        CategoryRule(keyword: 'exito', categoryId: 'mercado'),
+        // Una sin palabra no puede nombrarlos a todos.
+        CategoryRule(keyword: ' ', categoryId: 'salud'),
+      ]);
+      expect(book.ruleFor('Éxito Chapinero')?.categoryId, 'mercado');
+      expect(book.ruleFor('ÉXITO')?.categoryId, 'mercado');
+      expect(book.ruleFor('Carulla'), isNull);
     });
 
     test('gana la palabra más específica', () {
@@ -101,9 +121,54 @@ void main() {
         CategoryRule(keyword: 'Uber', categoryId: 'transporte'),
         CategoryRule(keyword: 'Uber Eats', categoryId: 'salidas'),
       ];
-      expect(ruleFor('Uber Eats Colombia', rules)?.categoryId, 'salidas');
-      expect(ruleFor('Uber viaje', rules)?.categoryId, 'transporte');
-      expect(ruleFor('Rappi', rules), isNull);
+      for (final order in [rules, rules.reversed.toList()]) {
+        final book = RuleBook(order);
+        expect(book.ruleFor('Uber Eats Colombia')?.categoryId, 'salidas');
+        expect(book.ruleFor('Uber viaje')?.categoryId, 'transporte');
+        expect(book.ruleFor('Rappi'), isNull);
+      }
+    });
+
+    test('si empatan, gana la más nueva', () {
+      const a = CategoryRule(keyword: 'casa', categoryId: 'hogar');
+      const b = CategoryRule(keyword: 'cafe', categoryId: 'salidas');
+      expect(RuleBook(const [a, b]).ruleFor('Casa Café'), same(b));
+      expect(RuleBook(const [b, a]).ruleFor('Casa Café'), same(a));
+    });
+
+    test('una regla general no pisa lo de otra más específica', () {
+      const specific = CategoryRule(
+        keyword: 'Rappi pedido',
+        categoryId: 'salidas',
+      );
+      const general = CategoryRule(keyword: 'rappi', categoryId: 'mercado');
+      final merchants = Merchants([
+        expense('a', 'Rappi pedido', 30000, now, category: 'salidas'),
+        expense('b', 'RAPPI PEDIDO', 30000, now, category: 'salidas'),
+        expense('c', 'Rappi Turbo', 30000, now),
+      ]);
+      final rules = withRule(const [specific], general);
+      final change = changeOf(general, merchants, rules: rules);
+      expect(change.affected.map((t) => t.id), ['c']);
+      expect(change.ruledByOther, ['Rappi pedido']);
+      // Y cada movimiento cuenta en una sola: la que lo clasifica.
+      final reach = reachOf(rules, merchants);
+      expect(reach[specific.id]!.inPlace, 2);
+      expect(
+        (reach[general.id]!.inPlace, reach[general.id]!.elsewhere),
+        (0, 1),
+      );
+      // Al quitar la específica, la general sí los nombra.
+      final alone = changeOf(general, merchants, rules: const [general]);
+      expect(alone.affected.map((t) => t.id), ['a', 'b', 'c']);
+    });
+
+    test('cambiar la palabra de una regla la reemplaza', () {
+      const old = CategoryRule(keyword: 'Rappi', categoryId: 'salidas');
+      const next = CategoryRule(keyword: 'Rappi pedido', categoryId: 'salidas');
+      const other = CategoryRule(keyword: 'Uber', categoryId: 'transporte');
+      expect(withRule(const [old, other], next, instead: old), [other, next]);
+      expect(withRule(const [old, other], next), [old, other, next]);
     });
 
     test('a qué movimientos cambia: no a traslados ni a los ya iguales', () {
@@ -121,8 +186,12 @@ void main() {
           ownership: Ownership.personal,
           date: now,
         ),
+        // Aún no se sabe si es un gasto.
+        expense('d', 'Rappi', 30000, now).copyWith(needsReview: true),
       ];
-      expect(affectedBy(rule, txs).map((t) => t.id), ['a']);
+      final change = changeOf(rule, Merchants(txs), rules: const [rule]);
+      expect(change.affected.map((t) => t.id), ['a']);
+      expect(change.ruledByOther, isEmpty);
     });
 
     test('comercios sin clasificar que se repiten', () {
@@ -133,13 +202,24 @@ void main() {
         expense('d', 'Éxito', 30000, now, category: 'mercado'),
         expense('e', 'Éxito', 30000, now, category: 'mercado'),
       ];
-      expect(unsortedMerchants(txs, const []).map((m) => m.count), [2]);
+      final merchants = Merchants(txs);
+      expect(unsortedMerchants(merchants, const []).map((m) => m.count), [2]);
       expect(
-        unsortedMerchants(txs, const [
+        unsortedMerchants(merchants, const [
           CategoryRule(keyword: 'rappi', categoryId: 'salidas'),
         ]),
         isEmpty,
       );
+    });
+
+    test('una categoría que no conocemos es Otros, no Mercado', () {
+      expect(Categories.byId('xx'), Categories.other);
+      expect(Categories.byId('mercado'), Categories.groceries);
+      expect(Categories.canPick('xx'), isFalse);
+      expect(Categories.canPick(null), isFalse);
+      // Los traslados se marcan aparte.
+      expect(Categories.canPick('traslado'), isFalse);
+      expect(Categories.canPick('mercado'), isTrue);
     });
 
     testWidgets('la misma palabra reemplaza a la regla anterior', (
@@ -185,6 +265,8 @@ void main() {
     testWidgets('sin reglas se explica y ofrece crear una', (tester) async {
       await openRoute(tester, Routes.rules);
       expect(find.text('Enséñale a clasificar'), findsOneWidget);
+      // El cielo empieza arriba, como en las demás pantallas vacías.
+      expect(tester.widget<AppPage>(find.byType(AppPage).last).sky, isTrue);
       await tapText(tester, 'Crear regla');
       expect(find.text('Regla nueva'), findsWidgets);
     });
@@ -261,7 +343,121 @@ void main() {
         find.text('Los movimientos de Rappi van a Cafés y salidas'),
         findsOneWidget,
       );
+      // Se creó sin cambiar los que ya había: no los cubre.
+      expect(
+        find.text('Aplica a 2 que ya tienes, sin cambiarlos'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Los movimientos de Rappi van a Cafés y salidas');
+      await tapText(tester, 'Guardar regla');
+      expect(
+        find.text('Cambiamos la regla y clasificamos 2 movimientos'),
+        findsOneWidget,
+      );
       expect(find.text('Cubre 2 movimientos'), findsOneWidget);
+    });
+
+    testWidgets('una general no cambia lo que ya clasifica otra, y lo dice', (
+      tester,
+    ) async {
+      final container = await openRoute(
+        tester,
+        Routes.rules,
+        prefs: {
+          'category_rules': [
+            '{"keyword":"Rappi pedido","categoryId":"salidas"}',
+          ],
+        },
+      );
+      await tapText(tester, 'Crear regla');
+      await writeIn(tester, 'Los movimientos de', 'rappi');
+      await tapText(tester, 'Mercado');
+      expect(
+        find.text('Rappi pedido tiene su propia regla y sigue igual.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Crear regla');
+      expect(find.text('Creamos la regla de rappi'), findsOneWidget);
+      expect(
+        container
+            .read(transactionsProvider)
+            .requireValue
+            .where((t) => t.title == 'Rappi pedido')
+            .map((t) => t.categoryId),
+        everyElement('otros'),
+      );
+      // Los dos pedidos cuentan en la suya, no en las dos.
+      expect(find.text('Aún no cubre ninguno'), findsOneWidget);
+      expect(
+        find.text('Aplica a 2 que ya tienes, sin cambiarlos'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('aplicar y deshacer son un solo envío, y no pisan lo que se '
+        'cambió después', (tester) async {
+      final repo = _CountingTransactions();
+      final container = await openRoute(
+        tester,
+        Routes.newRuleFor(keyword: 'Rappi', categoryId: 'salidas'),
+        overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
+      );
+      var changes = 0;
+      container.listen(transactionsProvider, (_, _) => changes++);
+      await tapText(tester, 'Crear regla');
+      expect(repo.sent, [2]);
+      expect(changes, 1);
+      // Mientras tanto, uno se mueve a mano y al otro se le pone una nota.
+      final [first, second, ...] = container
+          .read(transactionsProvider)
+          .requireValue
+          .where((t) => t.title == 'Rappi pedido')
+          .toList();
+      unawaited(
+        container.read(transactionsRepositoryProvider).updateAll([
+          first.copyWith(categoryId: 'mercado'),
+          second.copyWith(note: 'Cena'),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Deshacer');
+      expect(repo.sent, [2, 2, 1]);
+      Transaction now(String id) => container
+          .read(transactionsProvider)
+          .requireValue
+          .firstWhere((t) => t.id == id);
+      expect(now(first.id).categoryId, 'mercado');
+      expect(
+        (now(second.id).categoryId, now(second.id).note),
+        ('otros', 'Cena'),
+      );
+      expect(
+        find.text('Tus reglas y tus movimientos quedaron como estaban'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('los conteos no se rehacen si no cambió nada', (tester) async {
+      final container = await openRoute(tester, Routes.rules, prefs: _rappi);
+      final before = container.read(ruleReachProvider).requireValue;
+      await tapText(tester, 'Crear regla');
+      await writeIn(tester, 'Los movimientos de', 'Uber');
+      expect(container.read(ruleReachProvider).requireValue, same(before));
+      await closeTask(tester);
+      await tapText(tester, 'Descartar regla');
+      expect(container.read(ruleReachProvider).requireValue, same(before));
+      expect(find.textContaining('Aplica a 2'), findsOneWidget);
+    });
+
+    testWidgets('un enlace con una categoría que no existe deja elegirla', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.newRuleFor(keyword: 'Rappi', categoryId: 'xx'),
+      );
+      await tapText(tester, 'Crear regla');
+      expect(find.text('Elige una categoría.'), findsOneWidget);
     });
 
     testWidgets('mientras cuenta no dice que cubre cero', (tester) async {
@@ -289,9 +485,15 @@ void main() {
         overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
       );
       expect(find.text('No pudimos contar tus movimientos'), findsOneWidget);
-      repo.stream = () => Stream.value([expense('a', 'Rappi', 1000, testNow)]);
+      repo.stream = () => Stream.value([
+        expense('a', 'Rappi', 1000, testNow, category: 'salidas'),
+        expense('b', 'Rappi', 1000, testNow),
+      ]);
       await tapText(tester, 'Reintentar');
-      expect(find.text('Cubre 1 movimiento'), findsOneWidget);
+      expect(
+        find.text('Cubre 1 movimiento. Otro sigue donde estaba'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('cambiar el comercio no deja la regla vieja', (tester) async {
@@ -315,7 +517,7 @@ void main() {
       expect(container.read(categoryRulesProvider), hasLength(1));
     });
 
-    testWidgets('si falla a mitad de camino, avisa y se puede seguir', (
+    testWidgets('si falla, no queda la regla a medias y se puede reintentar', (
       tester,
     ) async {
       var fail = true;
@@ -325,21 +527,26 @@ void main() {
           expense('a', 'Rappi 1', 1000, testNow),
           expense('b', 'Rappi 2', 1000, testNow),
         ]),
-        onUpdate: (t) async {
-          if (t.id == 'b' && fail) throw Exception('falla');
-          changed.add(t.id);
+        onUpdateAll: (all) async {
+          if (fail) throw Exception('falla');
+          changed.addAll(all.map((t) => t.id));
         },
       );
-      await openRoute(
+      final container = await openRoute(
         tester,
         Routes.newRuleFor(keyword: 'Rappi', categoryId: 'salidas'),
         overrides: [transactionsRepositoryProvider.overrideWithValue(repo)],
       );
       await tapText(tester, 'Crear regla');
-      expect(find.textContaining('No pudimos terminar'), findsOneWidget);
+      expect(
+        find.textContaining('No pudimos guardar la regla'),
+        findsOneWidget,
+      );
+      expect(container.read(categoryRulesProvider), isEmpty);
       fail = false;
       await tapText(tester, 'Crear regla');
-      expect(changed, containsAll(['a', 'b']));
+      expect(changed, ['a', 'b']);
+      expect(container.read(categoryRulesProvider), hasLength(1));
       expect(find.text('Regla nueva'), findsNothing);
     });
   });

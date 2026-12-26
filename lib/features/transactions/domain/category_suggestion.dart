@@ -25,7 +25,7 @@ CategorySuggestion? suggestCategory(
   required List<Transaction> history,
 }) {
   if (title.trim().isEmpty) return null;
-  final rule = ruleFor(title, rules);
+  final rule = RuleBook(rules).ruleFor(title);
   if (rule != null) {
     return CategorySuggestion(
       rule.categoryId,

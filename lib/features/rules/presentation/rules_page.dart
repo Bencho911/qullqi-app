@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -26,12 +27,10 @@ class RulesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(categoryRulesProvider);
-    final txs = ref.watch(transactionsProvider);
+    final reach = ref.watch(ruleReachProvider);
+    final unsorted = ref.watch(unsortedMerchantsProvider);
     void create() => unawaited(context.push(Routes.newRule));
 
-    final unsorted = txs.hasValue
-        ? unsortedMerchants(txs.requireValue, rules)
-        : const <UnsortedMerchant>[];
     final suggestions = [
       if (unsorted.isNotEmpty)
         SliverToBoxAdapter(
@@ -62,9 +61,9 @@ class RulesPage extends ConsumerWidget {
     ];
 
     if (rules.isEmpty) {
-      return AppPage(
+      return AppPage.sky(
         title: 'Reglas de categorías',
-        showTitle: false,
+        header: const SizedBox.shrink(),
         slivers: [
           SliverToBoxAdapter(
             child: StateView(
@@ -87,7 +86,7 @@ class RulesPage extends ConsumerWidget {
         primary: AppButton(label: 'Crear regla', onPressed: create),
       ),
       slivers: [
-        if (txs.hasError && !txs.hasValue)
+        if (reach.failed)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(bottom: AppSpace.sm),
@@ -96,6 +95,7 @@ class RulesPage extends ConsumerWidget {
                 title: 'No pudimos contar tus movimientos',
                 message: 'Las reglas siguen funcionando.',
                 actionLabel: 'Reintentar',
+                busyLabel: reach.isLoading ? 'Contando…' : null,
                 onAction: () => ref.invalidate(transactionsProvider),
               ),
             ),
@@ -104,10 +104,8 @@ class RulesPage extends ConsumerWidget {
           itemCount: rules.length,
           itemBuilder: (context, i) => _RuleRow(
             rule: rules[i],
-            covered: txs.hasValue
-                ? coveredBy(rules[i], txs.requireValue).length
-                : null,
-            counting: txs.isLoading && !txs.hasValue,
+            reach: reach.value?[rules[i].id],
+            counting: !reach.hasValue && !reach.failed,
           ),
           separatorBuilder: (context, i) => const RowDivider(),
         ),
@@ -130,24 +128,35 @@ class RulesPage extends ConsumerWidget {
 class _RuleRow extends StatelessWidget {
   const _RuleRow({
     required this.rule,
-    required this.covered,
+    required this.reach,
     required this.counting,
   });
 
   final CategoryRule rule;
 
-  /// Cuántos movimientos nombra, o `null` si aún no se sabe.
-  final int? covered;
+  /// A cuántos movimientos llega, o `null` si aún no se sabe.
+  final RuleReach? reach;
   final bool counting;
+
+  /// "Cubre" solo los que están donde ella dice: si se creó sin cambiar los que
+  /// ya había, no los cubre, y la fila lo cuenta tal cual.
+  static String _describe(RuleReach r) => switch ((r.inPlace, r.elsewhere)) {
+    (0, 0) => 'Aún no cubre ninguno',
+    (0, 1) => 'Aplica a 1 que ya tienes, sin cambiarlo',
+    (0, final n) => 'Aplica a $n que ya tienes, sin cambiarlos',
+    (final n, 0) => 'Cubre ${movementsLabel(n)}',
+    (final n, 1) => 'Cubre ${movementsLabel(n)}. Otro sigue donde estaba',
+    (final n, final other) =>
+      'Cubre ${movementsLabel(n)}. Otros $other siguen donde estaban',
+  };
 
   @override
   Widget build(BuildContext context) => RowTile(
     leading: CategoryIcon(rule.category),
     title: 'Los movimientos de ${rule.keyword} van a ${rule.category.name}',
     titleMaxLines: 5,
-    subtitle: switch (covered) {
-      final n? when n > 0 => 'Cubre ${movementsLabel(n)}',
-      0 => 'Aún no cubre ninguno',
+    subtitle: switch (reach) {
+      final r? => _describe(r),
       _ => counting ? 'Contando movimientos…' : null,
     },
     onTap: () => unawaited(

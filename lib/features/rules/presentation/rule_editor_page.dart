@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -32,7 +33,12 @@ class RuleEditorPage extends ConsumerStatefulWidget {
 class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     with BusyAction<RuleEditorPage> {
   late final _keyword = TextEditingController(text: widget.keyword ?? '');
-  late String? _categoryId = widget.categoryId;
+
+  /// Un enlace dañado puede traer una categoría que no existe: se elige aquí.
+  late final String? _given = Categories.canPick(widget.categoryId)
+      ? widget.categoryId
+      : null;
+  late String? _categoryId = _given;
 
   /// La regla que se está cambiando, si ya había una.
   late final CategoryRule? _editing = ref
@@ -54,67 +60,96 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
       ? null
       : CategoryRule(keyword: _keyword.text.trim(), categoryId: _categoryId!);
 
-  Future<void> _save(List<Transaction> all) async {
+  /// Qué cambia en lo que ya hay si esta regla se suma a las otras.
+  RuleChange _changes(CategoryRule rule, Merchants merchants) => changeOf(
+    rule,
+    merchants,
+    rules: withRule(ref.read(categoryRulesProvider), rule, instead: _editing),
+  );
+
+  Future<void> _save(Merchants? merchants) async {
     setState(() => _tried = true);
     final rule = _rule;
     if (rule == null) {
       revealErrors(context);
       return;
     }
+    final lasting = lastingContext(context);
     final notifier = ref.read(categoryRulesProvider.notifier);
     final repo = ref.read(transactionsRepositoryProvider);
     final before = ref.read(categoryRulesProvider);
-    final affected = _applyToPast
-        ? affectedBy(rule, all)
+    final affected = _applyToPast && merchants != null
+        ? _changes(rule, merchants).affected
         : const <Transaction>[];
-    final root = Navigator.of(context, rootNavigator: true);
     final ok = await runBusy(() async {
-      final old = _editing;
-      if (old != null && old.id != rule.id) await notifier.remove(old.id);
-      await notifier.add(keyword: rule.keyword, categoryId: rule.categoryId);
-      // Si falla a mitad de camino, reintentar sigue con los que faltan.
-      for (final t in affected) {
-        await repo.update(t.copyWith(categoryId: rule.categoryId));
-      }
-    }, failed: 'No pudimos terminar de aplicar la regla. Intenta de nuevo.');
+      // Primero lo que puede fallar, en un solo envío: si no sale, no queda ni
+      // la regla ni la mitad de los movimientos.
+      await repo.updateAll([
+        for (final t in affected) t.copyWith(categoryId: rule.categoryId),
+      ]);
+      await notifier.add(
+        keyword: rule.keyword,
+        categoryId: rule.categoryId,
+        instead: _editing,
+      );
+    }, failed: 'No pudimos guardar la regla. Intenta de nuevo.');
     if (!ok || !mounted) return;
+    context.finish();
+    if (!lasting.mounted) return;
     final what = _editing == null ? 'Creamos' : 'Cambiamos';
-    showToast(
-      context,
+    final was = {for (final t in affected) t.id: t.categoryId};
+    showUndo(
+      lasting,
       affected.isEmpty
           ? '$what la regla de ${rule.keyword}'
           : '$what la regla y clasificamos ${movementsLabel(affected.length)}',
-      actionLabel: 'Deshacer',
-      onAction: () => unawaited(
-        runOrExplain(root.context, () async {
-          await notifier.restore(before);
-          for (final t in affected) {
-            await repo.update(t);
-          }
-        }, failed: 'No pudimos deshacerlo todo. Revisa tus movimientos.'),
-      ),
+      undo: () async {
+        // Sobre lo que haya ahora: solo vuelve la categoría, y no la de los que
+        // se movieron a mano después.
+        final now = await currentOf(repo.watch());
+        await repo.updateAll([
+          for (final t in now)
+            if (was[t.id] case final id? when t.categoryId == rule.categoryId)
+              t.copyWith(categoryId: id),
+        ]);
+        await notifier.restore(before);
+      },
+      undone: affected.isEmpty
+          ? 'Tus reglas quedaron como estaban'
+          : 'Tus reglas y tus movimientos quedaron como estaban',
+      failed: 'No pudimos deshacerlo. Revisa tus movimientos.',
     );
-    context.finish();
   }
 
   void _delete(CategoryRule rule) {
+    final lasting = lastingContext(context);
     final notifier = ref.read(categoryRulesProvider.notifier);
     final before = ref.read(categoryRulesProvider);
     unawaited(notifier.remove(rule.id));
-    showToast(
-      context,
-      'Eliminamos la regla de ${rule.keyword}',
-      actionLabel: 'Deshacer',
-      onAction: () => unawaited(notifier.restore(before)),
-    );
     // Sin pasar por "¿Descartar?": ya se decidió.
     context.finish();
+    if (!lasting.mounted) return;
+    showUndo(
+      lasting,
+      'Eliminamos la regla de ${rule.keyword}',
+      undo: () => notifier.restore(before),
+      undone: 'La regla de ${rule.keyword} sigue activa',
+    );
   }
 
+  /// "Rappi pedido", "Rappi pedido y Rappi Turbo" o "Rappi pedido, Rappi Turbo
+  /// y 3 más".
+  static String _some(List<String> names) => switch (names) {
+    [final a] => a,
+    [final a, final b] => '$a y $b',
+    [final a, final b, ...final rest] => '$a, $b y ${rest.length} más',
+    _ => '',
+  };
+
   /// Qué va a cambiar entre lo que ya hay.
-  String _past(AsyncValue<List<Transaction>> txs) {
-    if (!txs.hasValue) {
-      return txs.hasError
+  String _past(AsyncValue<Merchants> merchants) {
+    if (!merchants.hasValue) {
+      return merchants.hasError
           ? 'No pudimos revisar tus movimientos. La regla vale para los nuevos.'
           : 'Buscando movimientos…';
     }
@@ -122,22 +157,33 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     if (rule == null) {
       return 'Escribe el comercio y elige la categoría para ver cuántos son.';
     }
-    final affected = affectedBy(rule, txs.requireValue);
-    if (affected.isEmpty) return 'No hay movimientos por cambiar.';
+    final RuleChange(:affected, :ruledByOther) = _changes(
+      rule,
+      merchants.requireValue,
+    );
+    final keep = switch (ruledByOther) {
+      [] => '',
+      [final one] => '$one tiene su propia regla y sigue igual.',
+      _ => '${_some(ruledByOther)} tienen su propia regla y siguen igual.',
+    };
+    if (affected.isEmpty) {
+      return keep.isEmpty ? 'No hay movimientos por cambiar.' : keep;
+    }
     final names = {for (final t in affected) t.title}.toList();
-    final shown = names.take(2).join(' y ');
-    return 'Cambia ${movementsLabel(affected.length)} de $shown'
-        '${names.length > 2 ? ' y ${names.length - 2} más' : ''}.';
+    final changes =
+        'Cambia ${movementsLabel(affected.length)} de ${_some(names)}.';
+    return keep.isEmpty ? changes : '$changes $keep';
   }
 
   @override
   Widget build(BuildContext context) {
-    final txs = ref.watch(transactionsProvider);
+    final merchants = ref.watch(merchantsProvider);
+    ref.watch(categoryRulesProvider);
     final editing = _editing;
     return DiscardGuard(
       dirty:
           _keyword.text.trim() != (widget.keyword ?? '') ||
-          _categoryId != widget.categoryId ||
+          _categoryId != _given ||
           !_applyToPast,
       busy: busy,
       title: editing == null
@@ -160,7 +206,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
             label: editing == null ? 'Crear regla' : 'Guardar regla',
             loading: busy,
             loadingLabel: 'Guardando…',
-            onPressed: () => _save(txs.value ?? const []),
+            onPressed: () => _save(merchants.value),
           ),
         ),
         children: [
@@ -200,9 +246,9 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
           const SizedBox(height: AppSpace.md),
           SwitchTile(
             title: 'Cambiar también los que ya tienes',
-            subtitle: _past(txs),
-            value: _applyToPast && txs.hasValue,
-            onChanged: txs.hasValue
+            subtitle: _past(merchants),
+            value: _applyToPast && merchants.hasValue,
+            onChanged: merchants.hasValue
                 ? (v) => setState(() => _applyToPast = v)
                 : null,
           ),

@@ -177,28 +177,32 @@ class StatementImporter {
     void Function(int done)? onProgress,
   }) async {
     final batch = requestId ?? ledger.newId('');
+    final book = RuleBook(rules);
     final added = [
       for (final (i, l) in lines.indexed)
-        _toTransaction('x-$batch-$i', account, l),
+        _toTransaction('x-$batch-$i', account, l, book),
     ];
     await transactions.addAll(added, onProgress: onProgress);
     return added;
   }
 
-  Transaction _toTransaction(String id, Account account, StatementLine l) =>
-      Transaction(
-        id: id,
-        title: l.description,
-        amount: l.amount.abs(),
-        kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
-        accountId: account.id,
-        categoryId:
-            ruleFor(l.description, rules)?.categoryId ?? guessCategory(l),
-        ownership: account.ownership,
-        date: l.date,
-        needsReview: looksLikeTransfer(l, card: account.isCard),
-        source: TransactionSource.imported,
-      );
+  Transaction _toTransaction(
+    String id,
+    Account account,
+    StatementLine l,
+    RuleBook book,
+  ) => Transaction(
+    id: id,
+    title: l.description,
+    amount: l.amount.abs(),
+    kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
+    accountId: account.id,
+    categoryId: book.ruleFor(l.description)?.categoryId ?? guessCategory(l),
+    ownership: account.ownership,
+    date: l.date,
+    needsReview: looksLikeTransfer(l, card: account.isCard),
+    source: TransactionSource.imported,
+  );
 }
 
 final statementImporterProvider = Provider<StatementImporter>(
