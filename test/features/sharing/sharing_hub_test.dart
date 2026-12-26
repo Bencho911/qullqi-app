@@ -5,6 +5,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
+import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -169,6 +170,31 @@ void main() {
     expect(find.text('Te deben'), findsNothing);
     expect(find.text('Debes'), findsNothing);
     expect(find.text('Nada pendiente'), findsOneWidget);
+  });
+
+  testWidgets('a mano, cada persona sale una sola vez', (tester) async {
+    PersonDebt paid(String person) => PersonDebt(
+      id: person,
+      person: person,
+      amount: 5000,
+      direction: DebtDirection.iOwe,
+      concept: '',
+      date: testNow,
+      settledOn: testNow,
+    );
+    await openRoute(
+      tester,
+      Routes.sharingHub,
+      overrides: [
+        FixedGroups().asOverride,
+        TestDebts(initial: [paid('Andrés'), paid('andres'), paid('Marta')])
+            .asOverride,
+      ],
+    );
+    expect(find.text('Estás a mano'), findsOneWidget);
+    expect(find.byType(PersonAvatar), findsNWidgets(2));
+    expect(find.text('Andrés'), findsOneWidget);
+    expect(find.text('andres'), findsNothing);
   });
 
   testWidgets('desde el botón "+" se divide una cuenta y se vuelve', (

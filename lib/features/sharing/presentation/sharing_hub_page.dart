@@ -89,14 +89,15 @@ class _Header extends StatelessWidget {
   /// Más columnas ya no se leen; la lista de abajo las tiene todas.
   static const int _shown = 4;
 
-  /// Con quién estás a mano: todos a tu misma altura.
+  /// Con quién estás a mano: todos a tu misma altura, y cada quien una vez.
   List<Standing> get _even {
-    final names = {
+    final seen = <String>{};
+    final names = [
       for (final g in overview.groups)
         for (final m in g.group.members)
           if (!m.isMe) m.name,
       for (final d in overview.debts) d.person,
-    };
+    ].where((name) => seen.add(nameKey(name)));
     return [
       for (final name in names.take(_shown))
         Standing(id: name, name: firstName(name), avatar: PersonAvatar(name)),
