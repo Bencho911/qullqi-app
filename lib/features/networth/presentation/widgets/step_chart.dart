@@ -4,11 +4,13 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/focus_ring.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
 /// Radio del sol y ancho del último escalón, donde descansa.
@@ -23,8 +25,9 @@ const double _gap = 2;
 ///
 /// El sol marca el escalón que se está leyendo: en reposo, el último. Al
 /// tocar o arrastrar recorre los demás y [onIndex] avisa cuál; al soltar,
-/// vuelve. Para el lector de pantalla es un deslizador que va de escalón en
-/// escalón.
+/// vuelve. Con un teclado físico lo mueven las flechas, y vuelve al pasar a
+/// otro control. Para el lector de pantalla es un deslizador que va de escalón
+/// en escalón.
 ///
 /// La base la pone [StepChartGround], justo debajo.
 class StepChart extends StatefulWidget {
@@ -77,6 +80,7 @@ class _StepChartState extends State<StepChart> with TickerProviderStateMixin {
   );
   bool _touching = false;
   bool _dragging = false;
+  bool _focused = false;
 
   int get _last => widget.steps.length - 1;
 
@@ -146,6 +150,27 @@ class _StepChartState extends State<StepChart> with TickerProviderStateMixin {
     if (widget.index != _last) widget.onIndex(_last);
   }
 
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final at = widget.index;
+    final to = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => at - 1,
+      LogicalKeyboardKey.arrowRight => at + 1,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => _last,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    // En la punta la flecha no hace nada: no se lleva el foco a otro control.
+    if (to >= 0 && to <= _last && to != at) widget.onIndex(to);
+    return KeyEventResult.handled;
+  }
+
+  void _onFocus(bool focused) {
+    setState(() => _focused = focused);
+    if (!focused && widget.index != _last) widget.onIndex(_last);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -160,59 +185,135 @@ class _StepChartState extends State<StepChart> with TickerProviderStateMixin {
       decreasedValue: at > 0 ? w.describe(at - 1) : null,
       onIncrease: at < _last ? () => w.onIndex(at + 1) : null,
       onDecrease: at > 0 ? () => w.onIndex(at - 1) : null,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final width = box.maxWidth;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            // El lector usa el deslizador; estos gestos son para el dedo.
-            excludeFromSemantics: true,
-            onTapDown: (d) => _touch(d.localPosition.dx, width),
-            onTapUp: (_) => _release(),
-            onTapCancel: () {
-              // Si el toque se volvió arrastre, sigue; si no, se acabó.
-              if (!_dragging) _release();
-            },
-            onHorizontalDragStart: (d) {
-              _dragging = true;
-              _touch(d.localPosition.dx, width);
-            },
-            onHorizontalDragUpdate: (d) => _touch(d.localPosition.dx, width),
-            onHorizontalDragEnd: (_) {
-              _dragging = false;
-              _release();
-            },
-            onHorizontalDragCancel: () {
-              _dragging = false;
-              _release();
-            },
-            child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_reveal, _sun]),
-                builder: (context, _) => CustomPaint(
-                  size: Size(width, w.height + _sunRadius),
-                  painter: _TerrainPainter(
-                    _Terrain(
-                      steps: w.steps,
-                      lower: w.lower,
-                      sunAt: _sun.value.clamp(0, _last).toDouble(),
-                      reveal: AppMotion.enter.transform(_reveal.value),
-                      sun: c.sun,
-                      soft: c.terraces.first,
-                      strong: c.ground,
-                      below: c.deficit,
-                      line: c.ink,
-                      sky: c.sky,
-                      bleed: PageBleed.of(context),
-                    ),
+      child: Focus(
+        onKeyEvent: _onKey,
+        onFocusChange: _onFocus,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(
+            shape: RoundedRectangleBorder(
+              side: _focused ? focusRing(c.ink) : BorderSide.none,
+            ),
+          ),
+          child: _chart(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _chart(BuildContext context) {
+    final c = context.colors;
+    final w = widget;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          // El lector usa el deslizador; estos gestos son para el dedo.
+          excludeFromSemantics: true,
+          onTapDown: (d) => _touch(d.localPosition.dx, width),
+          onTapUp: (_) => _release(),
+          onTapCancel: () {
+            // Si el toque se volvió arrastre, sigue; si no, se acabó.
+            if (!_dragging) _release();
+          },
+          onHorizontalDragStart: (d) {
+            _dragging = true;
+            _touch(d.localPosition.dx, width);
+          },
+          onHorizontalDragUpdate: (d) => _touch(d.localPosition.dx, width),
+          onHorizontalDragEnd: (_) {
+            _dragging = false;
+            _release();
+          },
+          onHorizontalDragCancel: () {
+            _dragging = false;
+            _release();
+          },
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_reveal, _sun]),
+              builder: (context, _) => CustomPaint(
+                size: Size(width, w.height + _sunRadius),
+                painter: _TerrainPainter(
+                  _Terrain(
+                    steps: w.steps,
+                    lower: w.lower,
+                    sunAt: _sun.value.clamp(0, _last).toDouble(),
+                    reveal: AppMotion.enter.transform(_reveal.value),
+                    sun: c.sun,
+                    soft: c.terraces.first,
+                    strong: c.ground,
+                    below: c.deficit,
+                    line: c.ink,
+                    sky: c.sky,
+                    bleed: PageBleed.of(context),
                   ),
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
+  }
+}
+
+/// La cifra de una gráfica que se recorre. Al cambiar de vista se dice sola,
+/// como en cualquier pantalla; mientras [quiet], no: ya está hablando el
+/// deslizador (o el resultado sobre el teclado) y se oiría todo dos veces.
+class ScrubFigure extends StatefulWidget {
+  const ScrubFigure({required this.quiet, required this.figure, super.key});
+
+  final bool quiet;
+  final Figure figure;
+
+  @override
+  State<ScrubFigure> createState() => _ScrubFigureState();
+}
+
+class _ScrubFigureState extends State<ScrubFigure> {
+  final _store = _ScrubStore();
+  int _version = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _store.page = context.getInheritedWidgetOfExactType<FigureMemory>()?.store;
+  }
+
+  @override
+  void didUpdateWidget(ScrubFigure old) {
+    super.didUpdateWidget(old);
+    // La que ya se dijo sola seguiría hablando: se arma otra, callada.
+    if (widget.quiet && !old.quiet && _store.spoke) {
+      _version++;
+      _store.spoke = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _store.quiet = widget.quiet;
+    return FigureMemory(
+      store: _store,
+      child: KeyedSubtree(key: ValueKey(_version), child: widget.figure),
+    );
+  }
+}
+
+class _ScrubStore extends FigureStore {
+  /// La memoria de la página.
+  FigureStore? page;
+  bool quiet = false;
+
+  /// La cifra de ahora se dijo sola.
+  bool spoke = false;
+
+  @override
+  bool changes(String spoken) {
+    if (quiet || !(page?.changes(spoken) ?? false)) return false;
+    return spoke = true;
   }
 }
 

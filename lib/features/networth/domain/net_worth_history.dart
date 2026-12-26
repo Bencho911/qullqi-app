@@ -79,7 +79,8 @@ List<NetWorthPoint> stepsOf(List<NetWorthPoint> points, int count) {
 int changeOf(List<NetWorthPoint> points) =>
     points.length < 2 ? 0 : points.last.value - points.first.value;
 
-/// Cambio como fracción del valor de partida (0.058 = +5,8 %).
+/// Cambio como fracción del valor de partida (0.058 = +5,8 %). 0 si se partió
+/// de cero: ahí un porcentaje no dice nada.
 double changeRatio(List<NetWorthPoint> points) {
   if (points.length < 2 || points.first.value == 0) return 0;
   return changeOf(points) / points.first.value.abs();

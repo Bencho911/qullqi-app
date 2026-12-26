@@ -36,11 +36,17 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
   /// Escalón que se está leyendo; `null` en reposo (hoy).
   int? _at;
 
+  /// Ya se eligió otro período: la cifra es la misma y lo que cambia es la
+  /// frase, así que el lector tiene que decirla.
+  bool _ranged = false;
+
   @override
   void didUpdateWidget(NetWorthHeader old) {
     super.didUpdateWidget(old);
+    if (old.range == widget.range) return;
+    _ranged = true;
     // Con otro período, el escalón elegido ya no es el mismo día.
-    if (old.range != widget.range) _at = null;
+    _at = null;
   }
 
   (String, int, String) _reading() {
@@ -60,13 +66,26 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
     }
     final change = changeOf(points);
     final since = 'hace ${widget.range.label}';
+    if (change == 0) return ('Patrimonio', today, 'Igual que $since.');
+    final amount = Cop.format(change.abs());
+    final way = change > 0 ? 'más' : 'menos';
+    final ratio = changeRatio(points).abs() * 100;
+    // Con una historia estimada, un decimal diría que se sabe con exactitud.
+    final estimated = widget.estimated;
+    // El número y su signo van en el mismo renglón.
+    final share = Cop.percent(
+      ratio,
+      decimals: estimated ? 0 : 1,
+    ).replaceAll(' ', '\u00A0');
+    final changed = '${estimated ? 'Unos ' : ''}$amount $way que $since';
+    // "Cerca del 0 %" no dice nada.
+    if (ratio < (estimated ? 0.5 : 0.05)) {
+      return ('Patrimonio', today, '$changed.');
+    }
     return (
       'Patrimonio',
       today,
-      change == 0
-          ? 'Igual que $since.'
-          : '${widget.estimated ? 'Unos ' : ''}${Cop.format(change.abs())} '
-                '${change > 0 ? 'más' : 'menos'} que $since.',
+      '$changed, ${estimated ? 'cerca del' : 'el'} $share.',
     );
   }
 
@@ -92,11 +111,14 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Figure(
-          label: label,
-          value: value,
-          // Al recorrer la gráfica, la cifra sigue al dedo sin contar.
-          animate: _at == null,
+        ScrubFigure(
+          quiet: _at != null,
+          figure: Figure(
+            label: label,
+            value: value,
+            // Al recorrer la gráfica, la cifra sigue al dedo sin contar.
+            animate: _at == null,
+          ),
         ),
         // Alto fijo: el terreno no se mueve bajo el dedo cuando la frase pasa
         // de una línea a dos.
@@ -104,10 +126,14 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
           padding: AppSpace.side.copyWith(top: AppSpace.xxs),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: twoLines),
-            child: Text(
-              caption,
-              semanticsLabel: Cop.spokenIn(caption),
-              style: style.copyWith(color: context.colors.onSkyMuted),
+            child: Semantics(
+              // Al recorrer la gráfica ya habla el deslizador.
+              liveRegion: _ranged && _at == null ? true : null,
+              child: Text(
+                caption,
+                semanticsLabel: Cop.spokenIn(caption),
+                style: style.copyWith(color: context.colors.onSkyMuted),
+              ),
             ),
           ),
         ),

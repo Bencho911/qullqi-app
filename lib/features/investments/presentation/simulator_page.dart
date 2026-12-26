@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
@@ -87,11 +89,16 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
   Widget build(BuildContext context) {
     final now = ref.watch(nowProvider);
     final goals = widget.goalId == null ? null : ref.watch(goalsProvider);
-    if (goals != null && !goals.hasValue && !goals.hasError) {
-      return const AppPage.sky(
+    if (goals != null && !goals.hasValue && !goals.failed) {
+      return AppPage.sky(
         title: 'Simular una inversión',
-        header: SkySkeleton(chart: AppSpace.xxl, ground: 160),
-        children: [LoadingRows(what: 'tu meta')],
+        header: const SkySkeleton(chart: AppSpace.xxl, ground: 160),
+        children: [
+          LoadingRows(
+            what: 'tu meta',
+            onRetry: () => ref.invalidate(goalsProvider),
+          ),
+        ],
       );
     }
     final goal = goals?.value?.where((g) => g.id == widget.goalId).firstOrNull;
@@ -116,6 +123,7 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
       header: GrowthHeader(growth: growth, live: !typing),
       footer: typing ? _LiveResult(when: when, value: result) : null,
       children: [
+        if (goals != null) FreshnessNotice([goalsProvider]),
         const SizedBox(height: AppSpace.lg),
         MoneyField(
           // Los datos de la meta llegan después de abrir.
@@ -156,12 +164,13 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
         if (goals != null && goal == null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.lg),
-            child: goals.hasError && !goals.hasValue
+            child: goals.failed
                 ? InlineNotice(
                     icon: AppIcons.offline,
                     title: 'No pudimos cargar tu meta',
                     message: 'Puedes simular sin compararla.',
                     actionLabel: 'Reintentar',
+                    busyLabel: goals.isLoading ? 'Cargando…' : null,
                     onAction: () => ref.invalidate(goalsProvider),
                   )
                 : const InlineNotice(

@@ -84,11 +84,10 @@ class _GrowthHeaderState extends State<GrowthHeader> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // El resultado cambia lejos de donde se escribe: el lector lo dice.
-        Semantics(
-          container: true,
-          liveRegion: widget.live,
-          child: Figure(
+        // El resultado cambia lejos de donde se ajusta: el lector lo dice.
+        ScrubFigure(
+          quiet: _at != null || !widget.live,
+          figure: Figure(
             label: steps[at] == 0
                 ? 'Hoy tienes'
                 : '${_when(steps[at])} tendrías',
