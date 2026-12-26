@@ -53,10 +53,14 @@ class _PasswordFieldState extends State<PasswordField> {
           autofillHints: [
             if (w.isNew) AutofillHints.newPassword else AutofillHints.password,
           ],
-          suffix: CircleButton(
-            icon: _visible ? AppIcons.hide : AppIcons.show,
-            tooltip: _visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
-            onTap: () => setState(() => _visible = !_visible),
+          // Un solo nodo para el lector: el globo del botón mete otro en la
+          // mitad, y al desplazar el formulario quedaba uno vacío.
+          suffix: MergeSemantics(
+            child: CircleButton(
+              icon: _visible ? AppIcons.hide : AppIcons.show,
+              tooltip: _visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
+              onTap: () => setState(() => _visible = !_visible),
+            ),
           ),
           onChanged: w.onChanged,
           onSubmitted: w.onSubmitted,

@@ -241,8 +241,9 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, signedIn: false);
+      // Lo que solo hace Inti va de primero: no hay que deslizar para verlo.
       expect(
-        find.semantics.byLabel('Idea 1 de 3. Toda tu plata, junta'),
+        find.semantics.byLabel('Idea 1 de 3. Lo que sí puedes gastar'),
         findsOneWidget,
       );
       await tester.fling(
@@ -268,14 +269,42 @@ void main() {
         (Size(844, 390), 1.0),
         (Size(390, 844), 2.0),
         (Size(834, 1194), 1.0),
+        // Pantalla dividida, y un teléfono bajito acostado con letra grande.
+        (Size(360, 400), 1.0),
+        (Size(390, 420), 1.0),
+        (Size(412, 450), 1.3),
+        (Size(568, 320), 1.3),
       ]) {
         await pumpApp(tester, signedIn: false, size: size, textScale: scale);
         for (final label in ['Crear cuenta', 'Ya tengo cuenta']) {
-          expect(find.text(label).hitTestable(), findsOneWidget);
+          expect(
+            find.text(label).hitTestable(),
+            findsOneWidget,
+            reason: '$size',
+          );
         }
+        // También se puede avanzar sin deslizar.
+        expect(find.byTooltip('Siguiente idea').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
+        // El titular se ve entero.
+        final title = tester.getRect(find.textContaining('Lo que sí'));
+        expect(
+          tester.getRect(find.byType(StoryLandscape)).top,
+          greaterThanOrEqualTo(title.bottom),
+          reason: '$size',
+        );
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('dice cómo se llama la pantalla', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, signedIn: false);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Bienvenida a Inti')),
+        isSemantics(namesRoute: true),
+      );
+      handle.dispose();
     });
 
     testWidgets('el paisaje sigue al dedo; con movimiento reducido no', (

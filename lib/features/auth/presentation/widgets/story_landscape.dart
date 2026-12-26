@@ -8,11 +8,12 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
-/// El paisaje de la bienvenida: un solo cerro que se recorre deslizando.
+/// El paisaje de la bienvenida, que se recorre deslizando.
 ///
-/// Se sube por lo que tienes (efectivo, billetera, banco), se baja por lo que
-/// ya tiene destino (tarjeta, arriendo, internet) y lo que queda es la tierra,
-/// que es tuya. Al final la tierra se parte en dos: tu casa y tu negocio.
+/// Empieza por lo que solo hace Inti: lo que ya tiene destino (tarjeta,
+/// arriendo, internet) son bloques, y lo que queda es la tierra, que es tuya.
+/// Después se sube por lo que tienes (efectivo, billetera, banco) y al final
+/// la tierra se parte en dos: tu casa y tu negocio.
 ///
 /// [at] dice por dónde va la persona, en pantallas: de 0 a 2. El sol no se va
 /// con el paisaje: sube mientras se avanza.
@@ -41,17 +42,23 @@ class StoryLandscape extends StatelessWidget {
   static const double _soil = 44;
 
   /// Dónde queda el sol, como fracción del ancho.
-  static const double _sunX = 0.79;
+  static const double _sunX = 0.82;
 
-  /// Altura del sol en cada idea: asoma, sale y brilla arriba.
-  static const List<double> _sunLevels = [0.62, 0.78, 1];
+  /// Altura del sol en cada idea: sale sobre lo tuyo, sube y brilla arriba.
+  static const List<double> _sunLevels = [0.4, 0.62, 1];
 
-  /// Las tres capas del cerro: dónde empieza y termina cada una (en pantallas)
-  /// y entre qué alturas va.
-  static const List<(double, double, double, double)> _layers = [
-    (0.06, 1.72, 0, 0.2),
-    (0.28, 1.5, 0.2, 0.4),
-    (0.5, 1.28, 0.4, 0.62),
+  /// Las tres capas de cada cerro: dónde empieza y termina cada una (en
+  /// pantallas) y entre qué alturas va. Primero lo que ya tiene destino, que
+  /// viene bajando desde antes; después lo que tienes, que va subiendo.
+  static const List<(double, double, double, double)> _due = [
+    (-1, 0.72, 0, 0.2),
+    (-1, 0.5, 0.2, 0.4),
+    (-1, 0.28, 0.4, 0.62),
+  ];
+  static const List<(double, double, double, double)> _have = [
+    (1.06, 2, 0, 0.2),
+    (1.28, 2, 0.2, 0.4),
+    (1.5, 2, 0.4, 0.62),
   ];
 
   static double _sunLevel(double at) {
@@ -122,8 +129,9 @@ class StoryLandscape extends StatelessWidget {
       groundLevel: soil,
       reveal: AppMotion.enter.transform(reveal.value),
       terraces: [
-        for (final (i, (from, to, bottom, top)) in _layers.indexed)
-          block(from, to, bottom, top, c.terraces[i]),
+        for (final hill in const [_due, _have])
+          for (final (i, (from, to, bottom, top)) in hill.indexed)
+            block(from, to, bottom, top, c.terraces[i]),
         // Tu casa y tu negocio: cada lote con sus propias terrazas.
         block(2.06, 2.46, 0, 0.28, c.ground),
         block(2.06, 2.28, 0.28, 0.4, c.terraces[1]),
@@ -152,6 +160,10 @@ class _Signs extends StatelessWidget {
     double up(double u) => soil + u * h;
     final name = AppTypography.label.copyWith(color: c.onSkyMuted);
     final claim = AppTypography.heading.copyWith(color: c.ink);
+    // En una pantalla baja los bloques son más delgados que las letras: sin
+    // nombres se entiende mejor que con ellos encimados.
+    final named = 0.2 * h >= 18;
+    final titled = 0.28 * h >= 26;
 
     /// Encima de un escalón.
     Widget over(String text, double x, double level, TextStyle style) =>
@@ -190,20 +202,24 @@ class _Signs extends StatelessWidget {
       maxWidth: w * 3,
       child: Stack(
         children: [
-          over('Efectivo', 0.06, 0.2, name),
-          over('Billetera', 0.28, 0.4, name),
-          over('Banco', 0.5, 0.62, name),
           Positioned(
-            left: w + margin,
+            left: margin,
             bottom: up(0.62) + AppSpace.xxs,
             child: Text('Ya tiene destino', style: claim),
           ),
-          beside('Tarjeta', 1.28, 0.4, 0.62),
-          beside('Arriendo', 1.5, 0.2, 0.4),
-          beside('Internet', 1.72, 0, 0.2),
-          inside('Es tuyo', w + margin, 0, soil),
-          inside('Personal', 2.06 * w + AppSpace.sm, up(0), up(0.28)),
-          inside('Negocio', 2.54 * w + AppSpace.sm, up(0), up(0.42)),
+          if (named) ...[
+            beside('Tarjeta', 0.28, 0.4, 0.62),
+            beside('Arriendo', 0.5, 0.2, 0.4),
+            beside('Internet', 0.72, 0, 0.2),
+          ],
+          inside('Es tuyo', margin, 0, soil),
+          over('Efectivo', 1.06, 0.2, name),
+          over('Billetera', 1.28, 0.4, name),
+          over('Banco', 1.5, 0.62, name),
+          if (titled) ...[
+            inside('Personal', 2.06 * w + AppSpace.sm, up(0), up(0.28)),
+            inside('Negocio', 2.54 * w + AppSpace.sm, up(0), up(0.42)),
+          ],
         ],
       ),
     );
