@@ -8,20 +8,41 @@ en Codemagic puede pedir 1–3 ajustes mirando el log.
 
 | Pieza | Dónde | Estado de la verificación |
 | --- | --- | --- |
-| Foto de datos para widgets (`WidgetSnapshot`) | `lib/features/widgets/` | Pruebas Dart ✔ |
+| Foto de datos para widgets y la respuesta de Siri (`WidgetSnapshot`) | `lib/features/widgets/` | Pruebas Dart ✔ |
 | Recordatorios locales con diseño y acciones | `lib/features/reminders/` | Pruebas Dart ✔ |
 | Atajos del ícono (mantener pulsado) | `lib/app/quick_actions_service.dart` | Pruebas Dart ✔ |
 | Enlaces `inti:///atajo/<id>` | `lib/app/shortcuts.dart` | Pruebas Dart ✔ |
-| Widgets SwiftUI (3) | `ios/IntiWidget/` | **Sin compilar** |
-| Atajos de Siri / app Atajos (App Intents) | `ios/Runner/IntiShortcuts.swift` | **Sin compilar** |
+| Widgets SwiftUI (3) | `ios/IntiWidget/` | **Sin compilar**; una prueba Dart revisa que lea los campos que la app escribe |
+| Atajos de Siri / app Atajos (App Intents) | `ios/Runner/IntiShortcuts.swift` | **Sin compilar**; una prueba Dart revisa que sus atajos existan |
 | Script que añade la extensión al proyecto | `ios/scripts/add_widget_extension.rb` | **Sin ejecutar** |
 
 ## Widgets
 
 - **Disponible para gastar**: pequeño y mediano (inicio) + rectangular,
   circular y en línea (pantalla de bloqueo).
-- **Próximos pagos**: mediano y grande.
+- **Próximos pagos**: mediano (3) y grande (5).
 - **Atajos**: mediano, con Gasto / Mover / Escanear / Avisos.
+
+Qué dicen, y por qué:
+
+- **Los días los cuenta el widget.** La app le manda la fecha de cada pago
+  (`"due": "2026-10-27"`), no cuántos días faltan. El widget prepara de una vez
+  los próximos 7 días, uno por medianoche: "Vence en 3 días" pasa a "Vence en 2
+  días" aunque nadie abra Inti.
+- **Una cifra de otro día lleva su fecha.** Si nadie ha abierto Inti hoy, dice
+  "Todo, al 24 de octubre". Siri también lo dice.
+- **Si no alcanza, dice "Te faltan"** y cuánto, sin signo menos.
+- **"$401 mil por día hasta el 31"** reparte lo disponible, la cifra que va al
+  lado, entre los días que quedan del mes. Si no queda nada que repartir, no
+  sale.
+- **Lo que no se puede asegurar no se da por vencido**: pasada su fecha, el IVA
+  dice "Era hacia el 12 de noviembre", y una tarjeta con el mínimo cubierto,
+  "Era hasta el 12 de noviembre".
+- **El número de avisos es el de la campana.**
+
+Si cambia lo que la app escribe, sube `WidgetSnapshot.version` y
+`QSnapshot.format`. Mientras no coincidan (la app se actualizó y nadie la ha
+abierto), el widget dice "Abre Inti" en vez de leer mal.
 
 Privacidad: si ocultas los montos en la app (Perfil → "Mostrar montos en los
 widgets"), los widgets muestran "Abre Inti". Los montos usan
@@ -34,8 +55,11 @@ Frases (di "Oye Siri, …"): "Cuánto puedo gastar en Inti", "Registrar un gasto
 en Inti", "Mover plata en Inti", "Escanear una factura en Inti", "Mis
 próximos pagos en Inti". También aparecen en la app Atajos y en Spotlight.
 
-"¿Cuánto puedo gastar?" responde en voz alta sin abrir la app, leyendo la
-última foto que la app dejó. Los demás abren la app en la pantalla pedida.
+"¿Cuánto puedo gastar?" responde en voz alta sin abrir la app: dice la frase que
+la app dejó lista en la última foto (`spoken`), con cuánto hay, para cuánto
+alcanza al día y hasta cuándo; o cuánto falta. Si en Inti se está viendo solo lo
+personal o solo el negocio, lo aclara. Los demás abren la app en la pantalla
+pedida.
 
 ## Instalar (con widgets)
 
@@ -57,7 +81,7 @@ firmar)"**: es la app completa, sin widgets ni atajos de Siri (los atajos del
   Apple Developer de pago. Las **locales programadas** (vencimientos, avisos
   diarios) no la necesitan y ya funcionan.
 - Los widgets no se actualizan en tiempo real: la app los refresca cuando
-  cambian los datos y iOS los relee cada ~30 minutos como máximo.
+  cambian los datos. Entre tanto, solo cambian los días que faltan.
 - Los atajos de Siri necesitan iOS 16 o superior.
 - Las notificaciones con imágenes o botones personalizados remotos necesitan
   una *Notification Service Extension* y APNs: pendiente hasta tener backend.
@@ -66,5 +90,7 @@ firmar)"**: es la app completa, sin widgets ni atajos de Siri (los atajos del
 
 - *"No such module 'WidgetKit'"*, o error de firma en la extensión → pega el
   log de Codemagic y lo ajusto.
-- El widget sale en blanco → abre la app una vez (deja la primera foto).
-- Siri dice "abre Inti una vez" → igual: abre la app y vuelve a intentarlo.
+- El widget dice "Abre Inti" y no has ocultado los montos → abre la app una vez
+  (deja la primera foto).
+- Siri dice "Abre Inti y te digo cuánto puedes gastar" → igual: abre la app y
+  vuelve a intentarlo.

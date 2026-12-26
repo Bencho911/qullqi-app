@@ -28,7 +28,7 @@ abstract final class AppShortcuts {
     (id: addExpense, title: 'Registrar gasto'),
     (id: moveMoney, title: 'Mover plata'),
     (id: scanReceipt, title: 'Escanear factura'),
-    (id: available, title: 'Ver mi disponible'),
+    (id: available, title: 'Ver lo disponible para gastar'),
   ];
 
   /// La pantalla a la que lleva cada atajo; `null` si no existe.
