@@ -20,7 +20,7 @@ Todo funciona con datos de demostración detrás de las mismas interfaces (`*Rep
 | `lib/core/widgets` | Componentes del sistema de diseño |
 | `lib/core/feel` | Vibración y movimiento reducido |
 | `lib/features/<área>` | `domain` (reglas), `data` (repositorios) y `presentation` (pantallas) |
-| `test/pantallas` | Todas las pantallas en siete teléfonos: controles, textos y contraste |
+| `test/pantallas` | Todas las pantallas en doce teléfonos: controles, textos, lector de pantalla y contraste |
 
 ## Documentos
 
