@@ -368,7 +368,7 @@ Size _measure(BuildContext context, String text) {
     textScaler: MediaQuery.textScalerOf(context),
     maxLines: 1,
   )..layout();
-  final size = Size(painter.width.ceilToDouble(), painter.height);
+  final size = painter.size;
   painter.dispose();
   return size;
 }
