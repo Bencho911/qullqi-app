@@ -6,8 +6,8 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
-import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/statements/domain/statement.dart';
+import 'package:inti/features/transactions/presentation/widgets/account_choice.dart';
 
 /// La cuenta y el archivo, con lo que hace falta saber para no fallar. Si el
 /// PDF tiene clave, se escribe aquí mismo.
@@ -109,7 +109,7 @@ class ChooseStep extends ConsumerWidget {
           section: true,
           onRetry: () => ref.invalidate(accountsProvider),
           loading: const SkeletonRows(count: 1),
-          builder: (_) => AccountField(
+          builder: (_) => AccountChoice(
             label: '¿De qué cuenta es?',
             account: account,
             error: missing ? 'Elige a qué cuenta pertenece el extracto.' : null,
