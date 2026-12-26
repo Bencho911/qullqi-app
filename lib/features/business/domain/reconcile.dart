@@ -7,16 +7,46 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show normalizeForSearch;
 
-/// La nota con la que un movimiento dice qué factura pagó. Con ella se llega
-/// de la factura a su pago y el mismo depósito no se usa dos veces.
-String paymentNote(Invoice i) => 'Factura ${i.number}';
+const _collected = 'pago-factura-';
 
-final _paymentNote = RegExp(r'Factura (F-\d+)');
+/// Id del ingreso que se anota al decir "ya me pagaron". Sale de la factura:
+/// repetirlo no lo duplica, y con él se llega de una al otro.
+String invoicePaymentId(String invoiceId) => '$_collected$invoiceId';
 
-/// Números de las facturas que pagó [t], según su nota.
-Set<String> invoicesPaidBy(Transaction t) => {
-  for (final m in _paymentNote.allMatches(t.note ?? '')) m.group(1)!,
-};
+const _noted = 'Factura ';
+
+/// La nota con la que un depósito dice qué factura pagó. Con ella se llega de
+/// la factura a su pago y el mismo depósito no se usa dos veces.
+String paymentNote(Invoice i) => '$_noted${i.number}';
+
+/// Lo que sigue es parte del mismo número: "Factura FE-12" no está en
+/// "Factura FE-123" ni en "Factura FE-12-3".
+final _goesOn = RegExp(r'^[-/.]?[\p{L}\d]', unicode: true);
+
+bool _mentions(String note, String mark) {
+  for (var at = note.indexOf(mark); at >= 0; at = note.indexOf(mark, at + 1)) {
+    if (!_goesOn.hasMatch(note.substring(at + mark.length))) return true;
+  }
+  return false;
+}
+
+/// Las facturas de [invoices] que pagó [t].
+///
+/// Solo cuenta la plata que entró: la nota de un gasto puede nombrar la factura
+/// de un proveedor, con un número igual.
+List<Invoice> invoicesPaidBy(Transaction t, Iterable<Invoice> invoices) {
+  if (t.kind != TransactionKind.income) return const [];
+  final note = t.note ?? '';
+  // Lo barato primero: casi ningún movimiento nombra una factura.
+  final noted = note.contains(_noted);
+  if (!noted && !t.id.startsWith(_collected)) return const [];
+  return [
+    for (final i in invoices)
+      if (t.id == invoicePaymentId(i.id) ||
+          noted && _mentions(note, paymentNote(i)))
+        i,
+  ];
+}
 
 /// Qué tan segura es la coincidencia.
 enum MatchConfidence {
@@ -69,59 +99,81 @@ bool _names(Transaction deposit, String client) {
   return key.isNotEmpty && normalizeForSearch(deposit.title).contains(key);
 }
 
-/// Cruza facturas sin pagar con depósitos del negocio que llegaron después de
-/// registrarlas. Un depósito se usa una sola vez y gana el de mismo valor.
+/// Qué tan bien calza un depósito con una factura: 0 si trae el mismo valor y
+/// nombra al cliente, 1 si trae el mismo valor y 2 si se parece. `null` si no
+/// calza.
+int? _fit(Transaction deposit, Invoice i) {
+  final gap = (deposit.amount - i.total).abs();
+  if (gap == 0) return _names(deposit, i.client) ? 0 : 1;
+  final similar = gap <= i.total * _likelyTolerance;
+  return similar && _names(deposit, i.client) ? 2 : null;
+}
+
+/// Un depósito que calza con una factura: qué tan bien, y el puesto de ella
+/// entre las que se deben, de la más vieja a la más nueva.
+typedef _Candidate = ({int fit, int order, ReconcileSuggestion match});
+
+/// De lo más seguro a lo menos (ver [suggestMatches]).
+int _bestFirst(_Candidate a, _Candidate b) {
+  final byFit = a.fit.compareTo(b.fit);
+  if (byFit != 0) return byFit;
+  final byGap = a.match.difference.abs().compareTo(b.match.difference.abs());
+  if (byGap != 0) return byGap;
+  final byInvoice = a.order.compareTo(b.order);
+  if (byInvoice != 0) return byInvoice;
+  return a.match.deposit.date.compareTo(b.match.deposit.date);
+}
+
+/// Cruza facturas sin pagar con depósitos del negocio que llegaron desde el día
+/// en que se hicieron. Cada depósito se propone para una sola factura.
+///
+/// Se reparten de lo más seguro a lo menos: primero lo que cuadra exacto y
+/// después lo que se parece, de la menor diferencia a la mayor. Así una factura
+/// vieja no se queda con el pago justo de otra. Si dos cuadran igual, el primer
+/// depósito es de la primera factura.
 List<ReconcileSuggestion> suggestMatches({
   required List<Invoice> invoices,
   required List<Transaction> transactions,
   required DateTime now,
   Set<String> dismissed = const {},
 }) {
-  final paid = {
-    for (final i in invoices)
-      if (i.paidOn != null) i.number,
-  };
+  final paid = invoices.where((i) => i.paidOn != null).toList();
   final deposits = transactions
       .where(
         (t) =>
-            t.kind == TransactionKind.income &&
+            t.isIncome &&
             t.ownership == Ownership.business &&
-            !t.needsReview &&
             // Ya pagó otra: con dos facturas iguales, no vale para ambas.
-            !invoicesPaidBy(t).any(paid.contains),
+            invoicesPaidBy(t, paid).isEmpty,
       )
       .toList();
   final open = invoices.where((i) => i.paidOn == null).toList()
     ..sort((a, b) => a.issued.compareTo(b.issued));
+  final candidates = <_Candidate>[
+    for (final (order, i) in open.indexed)
+      for (final d in deposits)
+        if (_fit(d, i) case final fit?
+            when !dismissed.contains('${i.id}:${d.id}') &&
+                !dateOnly(d.date).isBefore(dateOnly(i.issued)) &&
+                daysBetween(d.date, now) >= 0)
+          (
+            fit: fit,
+            order: order,
+            match: ReconcileSuggestion(
+              invoice: i,
+              deposit: d,
+              confidence: fit < 2
+                  ? MatchConfidence.exact
+                  : MatchConfidence.likely,
+            ),
+          ),
+  ]..sort(_bestFirst);
+
+  final found = <int, ReconcileSuggestion>{};
   final used = <String>{};
-  final out = <ReconcileSuggestion>[];
-  for (final i in open) {
-    Transaction? exact;
-    Transaction? likely;
-    for (final d in deposits) {
-      if (used.contains(d.id)) continue;
-      if (dismissed.contains('${i.id}:${d.id}')) continue;
-      if (dateOnly(d.date).isBefore(dateOnly(i.issued))) continue;
-      if (daysBetween(d.date, now) < 0) continue;
-      if (d.amount == i.total) {
-        exact ??= d;
-      } else if ((d.amount - i.total).abs() <= i.total * _likelyTolerance &&
-          _names(d, i.client)) {
-        likely ??= d;
-      }
-    }
-    final pick = exact ?? likely;
-    if (pick == null) continue;
-    used.add(pick.id);
-    out.add(
-      ReconcileSuggestion(
-        invoice: i,
-        deposit: pick,
-        confidence: exact != null
-            ? MatchConfidence.exact
-            : MatchConfidence.likely,
-      ),
-    );
+  for (final c in candidates) {
+    if (found.containsKey(c.order) || !used.add(c.match.deposit.id)) continue;
+    found[c.order] = c.match;
   }
-  return out;
+  return [for (final order in found.keys.toList()..sort()) found[order]!];
 }

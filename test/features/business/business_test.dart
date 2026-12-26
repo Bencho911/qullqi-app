@@ -316,9 +316,9 @@ void main() {
       await tapText(tester, 'Recordarle');
       expect(
         shared.texts.single,
-        'Hola. Te recuerdo la factura F-0042 de Asesoría de marca de octubre '
-        r'por $1.785.000, que vence el 28 de octubre. Si ya la pagaste, no '
-        'tengas en cuenta este mensaje. ¡Gracias!',
+        'Hola. Te recuerdo la factura de Asesoría de marca de octubre por '
+        r'$1.785.000, que vence el 28 de octubre. Si ya la pagaste, no tengas '
+        'en cuenta este mensaje. ¡Gracias!',
       );
     });
 
@@ -330,6 +330,37 @@ void main() {
       expect(find.text('Estudio Alameda S.A.S.'), findsNothing);
       await tapText(tester, 'Deshacer');
       expect(find.text('Estudio Alameda S.A.S.'), findsOneWidget);
+    });
+
+    testWidgets('una pagada dice cuándo se hizo y cuándo vencía', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.invoice('f-40'));
+      Finder fact(String label, String value) => find.descendant(
+        of: find.widgetWithText(FactRow, label),
+        matching: find.text(value),
+      );
+      expect(fact('La hiciste el', '20 de septiembre'), findsOneWidget);
+      expect(fact('Vencía el', '5 de octubre'), findsOneWidget);
+    });
+
+    testWidgets('una de otro año dice el año', (tester) async {
+      final old = invoice(
+        '9',
+        'Tienda Ruda',
+        100000,
+        DateTime(2025, 11, 3),
+        due: DateTime(2025, 12, 3),
+      );
+      await openRoute(
+        tester,
+        Routes.invoice('9'),
+        overrides: [
+          FixedInvoices(() => Stream.value([old])).asOverride,
+        ],
+      );
+      expect(find.text('3 de noviembre de 2025'), findsOneWidget);
+      expect(find.text('3 de diciembre de 2025'), findsOneWidget);
     });
 
     testWidgets('una que ya no existe ofrece volver a la lista', (
@@ -386,7 +417,8 @@ void main() {
       tester,
     ) async {
       await openRoute(tester, Routes.newInvoice);
-      await tapText(tester, 'Hoy');
+      // El de "¿Cuándo vence?": "¿Cuándo la hiciste?" ya dice hoy.
+      await tapText(tester, 'Hoy', index: 1);
       await closeTask(tester);
       expect(find.text('¿Descartar esta factura?'), findsOneWidget);
     });
@@ -395,7 +427,7 @@ void main() {
       tester,
     ) async {
       await openRoute(tester, Routes.newInvoice);
-      await tapText(tester, 'Otra fecha');
+      await tapText(tester, 'Otra fecha', index: 1);
       await tapText(tester, '27');
       await tapText(tester, 'Elegir fecha');
       expect(find.text('Vence el 27 de noviembre.'), findsOneWidget);
@@ -416,6 +448,19 @@ void main() {
         find.text(
           'Para pagar hacia el 12 de noviembre. Ya lo restamos de tu '
           'disponible.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('al oír sus facturas se sabe cuál cifra es el IVA', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.iva);
+      expect(
+        semanticsLabel(
+          'Estudio Alameda S.A.S. Factura F-0042 por 1.785.000 pesos. IVA: '
+          '285.000 pesos',
         ),
         findsOneWidget,
       );
@@ -500,16 +545,17 @@ void main() {
       });
     }
 
-    for (final (name, route) in [
-      ('invoices', Routes.invoices),
-      ('invoice_detail', Routes.invoice('f-42')),
-      ('invoice_overdue', Routes.invoice('f-41')),
-      ('new_invoice', Routes.newInvoice),
-      ('iva', Routes.iva),
+    for (final (name, route, size) in [
+      ('invoices', Routes.invoices, phone),
+      ('invoice_detail', Routes.invoice('f-42'), phone),
+      ('invoice_overdue', Routes.invoice('f-41'), phone),
+      // Entero: con número, fecha y plazo no cabe en una pantalla.
+      ('new_invoice', Routes.newInvoice, const Size(390, 1200)),
+      ('iva', Routes.iva, phone),
     ]) {
       testWidgets(name, (tester) async {
         final handle = tester.ensureSemantics();
-        await openRoute(tester, route, size: phone);
+        await openRoute(tester, route, size: size);
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/$name.png'),

@@ -6,6 +6,7 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/accountant.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
@@ -226,7 +227,7 @@ void main() {
         final paid = await w.invoice('f-41');
         expect(paid.paidOn, s.deposit.date);
         final deposit = (await w.movementsOf(1071000)).single;
-        expect(invoicesPaidBy(deposit), {'F-0041'});
+        expect(invoicesPaidBy(deposit, [paid]), [paid]);
         expect(await w.balance(_account), before);
       },
     );
@@ -276,6 +277,146 @@ void main() {
       expect((await w.bill(_bill)).paidOn, isNull);
       expect(await w.movementsOf(_billAmount), isEmpty);
       expect(await w.balance(_account), before);
+    });
+  });
+
+  group('El archivo del contador', () {
+    Future<AccountantExport> october(_World w) async => buildAccountantExport(
+      invoices: await currentOf(w.invoices.watch()),
+      bills: await currentOf(w.bills.watch()),
+      transactions: await currentOf(w.transactions.watch()),
+      period: ExportPeriod.thisMonth,
+      now: _now(),
+    );
+
+    String row(List<String> cells) => cells.join(';');
+
+    /// Lo que da sumar la columna Total de esos tipos, como en Excel.
+    int total(AccountantExport file, Set<String> types) {
+      final rows = [for (final l in file.csv.split('\n')) l.split(';')];
+      final column = rows.first.indexOf('Total');
+      return rows
+          .skip(1)
+          .where((r) => types.contains(r.first))
+          .fold(0, (s, r) => s + int.parse(r[column]));
+    }
+
+    test('ventas e ingresos sin factura suman lo que entró', () async {
+      final w = _World();
+      // Lo de octubre quedó pagado: una factura a mano y otra con su depósito.
+      await w.ledger.collect(_invoice, accountId: _account);
+      final deposit = suggestMatches(
+        invoices: await currentOf(w.invoices.watch()),
+        transactions: await currentOf(w.transactions.watch()),
+        now: _now(),
+      ).single;
+      await w.ledger.confirm(deposit);
+      await w.ledger.pay('b-2', accountId: _account);
+      await w.ledger.pay('b-1', accountId: _account);
+
+      final file = await october(w);
+      final month = BusinessMonth.of(
+        await currentOf(w.invoices.watch()),
+        await currentOf(w.transactions.watch()),
+        _now(),
+      );
+      expect(month.income, 7206000);
+      expect(total(file, {'venta', 'ingreso'}), month.income);
+      expect(total(file, {'pago recibido', 'ingreso'}), month.income);
+      expect(month.expense, 772000);
+      expect(total(file, {'compra', 'gasto'}), month.expense);
+      expect(total(file, {'pago hecho', 'gasto'}), month.expense);
+    });
+
+    test('cada pago dice a qué factura o compra corresponde', () async {
+      final w = _World();
+      await w.ledger.collect(_invoice, accountId: _account);
+      await w.ledger.pay(_bill, accountId: _account);
+      final lines = (await october(w)).csv.split('\n');
+      expect(
+        lines,
+        contains(
+          row([
+            'pago recibido',
+            '2026-10-24',
+            '',
+            'Pago Estudio Alameda S.A.S.',
+            'Estudio Alameda S.A.S.',
+            'Honorarios',
+            '',
+            '',
+            '1785000',
+            'registrado',
+            'Factura F-0042',
+          ]),
+        ),
+      );
+      expect(
+        lines,
+        contains(
+          row([
+            'pago hecho',
+            '2026-10-24',
+            '',
+            'Papelería El Norte',
+            'Papelería El Norte',
+            'Otros',
+            '',
+            '',
+            '180000',
+            'registrado',
+            'Papelería El Norte: Insumos de oficina',
+          ]),
+        ),
+      );
+      // La compra va el día en que se hizo, con su vencimiento aparte.
+      expect(
+        lines,
+        contains(
+          row([
+            'compra',
+            '2026-10-21',
+            '2026-11-05',
+            'Diseño de empaques',
+            'Diseño Gráfico Andino',
+            'Otros',
+            '',
+            '',
+            '450000',
+            'por pagar',
+            '',
+          ]),
+        ),
+      );
+    });
+
+    test('sin la factura, su pago vuelve a ser un ingreso', () async {
+      final w = _World();
+      await w.ledger.collect(_invoice, accountId: _account);
+      await w.invoices.delete(_invoice);
+      final file = await october(w);
+      expect(file.csv, isNot(contains('pago recibido')));
+      expect(total(file, {'ingreso'}), 5421000 + _invoiceTotal);
+    });
+
+    test('el pago de una factura de otro mes también lo dice', () async {
+      final w = _World();
+      final old = await w.invoices.create(
+        client: 'Tienda Ruda',
+        concept: 'Logo',
+        number: 'FE-77',
+        base: 300000,
+        chargesIva: false,
+        issued: DateTime(2026, 8, 3),
+        due: DateTime(2026, 9, 2),
+      );
+      await w.ledger.collect(old.id, accountId: _account);
+      final lines = (await october(w)).csv.split('\n');
+      expect(lines.where((l) => l.startsWith('venta;2026-08')), isEmpty);
+      expect(
+        lines.singleWhere((l) => l.endsWith(';Factura FE-77')),
+        startsWith('pago recibido;2026-10-24;'),
+      );
     });
   });
 

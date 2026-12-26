@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
@@ -16,6 +18,7 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
+import '../../helpers/audit.dart';
 import '../../helpers/pump.dart';
 import 'support.dart';
 
@@ -122,6 +125,70 @@ void main() {
       expect(s.single.invoice.id, '1');
     });
 
+    test('el pago justo va a la que cuadra, no a la más vieja', () {
+      final old = invoice('1', 'Café Origen', 1000000, DateTime(2026, 10, 4));
+      final same = invoice('2', 'Café Origen', 1030000, DateTime(2026, 10, 14));
+      final s = suggestMatches(
+        invoices: [old, same],
+        transactions: [
+          deposit('d', 'Pago Café Origen', same.total, DateTime(2026, 10, 22)),
+        ],
+        now: now,
+      );
+      expect(s.single.invoice.id, '2');
+      expect(s.single.confidence, MatchConfidence.exact);
+    });
+
+    test('con el mismo valor, gana la del cliente que nombra el banco', () {
+      final other = invoice('1', 'Tienda Ruda', 900000, DateTime(2026, 10));
+      final s = suggestMatches(
+        invoices: [other, f],
+        transactions: [
+          deposit('d', 'Pago Cafe Origen', f.total, DateTime(2026, 10, 22)),
+          deposit('e', 'Transferencia', f.total, DateTime(2026, 10, 23)),
+        ],
+        now: now,
+      );
+      expect(
+        {for (final m in s) m.invoice.client: m.deposit.id},
+        {'Tienda Ruda': 'e', 'Café Origen S.A.S.': 'd'},
+      );
+    });
+
+    test('si se parece a dos, va a la de menor diferencia', () {
+      final far = invoice('1', 'Café Origen', 1000000, DateTime(2026, 10, 4));
+      final near = invoice('2', 'Café Origen', 1030000, DateTime(2026, 10, 5));
+      final s = suggestMatches(
+        invoices: [far, near],
+        transactions: [
+          deposit(
+            'd',
+            'Pago Café Origen',
+            near.total - 5000,
+            DateTime(2026, 10, 22),
+          ),
+        ],
+        now: now,
+      );
+      expect(s.single.invoice.id, '2');
+      expect(s.single.confidence, MatchConfidence.likely);
+    });
+
+    test('el cliente de cada mes: el primer pago es de la primera', () {
+      final september = invoice('1', 'Studio Norte', 800000, DateTime(2026, 9));
+      final october = invoice('2', 'Studio Norte', 800000, DateTime(2026, 10));
+      final s = suggestMatches(
+        invoices: [october, september],
+        // Como llegan de los movimientos: el más reciente primero.
+        transactions: [
+          deposit('d2', 'Studio Norte', october.total, DateTime(2026, 10, 20)),
+          deposit('d1', 'Studio Norte', october.total, DateTime(2026, 9, 20)),
+        ],
+        now: now,
+      );
+      expect([for (final m in s) m.id], ['1:d1', '2:d2']);
+    });
+
     test('el depósito que ya pagó una factura no sirve para otra igual', () {
       final g = invoice('2', 'Café Origen S.A.S.', 900000, f.issued);
       final paid = f.paid(DateTime(2026, 10, 22));
@@ -132,7 +199,7 @@ void main() {
         DateTime(2026, 10, 22),
         note: 'Llegó tarde. ${paymentNote(f)}',
       );
-      expect(invoicesPaidBy(d), {f.number});
+      expect(invoicesPaidBy(d, [f]), [f]);
       expect(
         suggestMatches(invoices: [paid, g], transactions: [d], now: now),
         isEmpty,
@@ -304,6 +371,32 @@ void main() {
       expect(find.text('Nombra a tu cliente'), findsOneWidget);
       // Si es una sola no hace falta contar.
       expect(find.text('1 de 1'), findsNothing);
+      // Que algo coincida no es plata que entra: el visto no va en verde.
+      final mark = tester.widget<LeadingIcon>(
+        find.descendant(
+          of: find.widgetWithText(RowTile, 'Es el mismo valor'),
+          matching: find.byType(LeadingIcon),
+        ),
+      );
+      expect(mark.tint, isNull);
+    });
+
+    testWidgets('el monto de la pregunta no se parte ni se deletrea', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(
+        tester,
+        Routes.reconcile,
+        size: const Size(320, 640),
+        textScale: 2,
+      );
+      expect(await auditScreen(tester), isEmpty);
+      expect(
+        find.bySemanticsLabel(RegExp('^¿Este depósito de 1.071.000 pesos es')),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('decir que sí deja la factura pagada y cierra corto', (
@@ -492,7 +585,56 @@ void main() {
       await tapText(tester, 'Hogar');
       await tester.tap(find.text('Registrar pago pendiente').last);
       await tester.pumpAndSettle();
-      expect(find.text(r'Le debes $250.000 a Taller Andino'), findsOneWidget);
+      expect(
+        find.text(r'Registramos que le debes $250.000 a Taller Andino'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('con el negocio oculto solo ofrece las cuentas que se ven', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.bills,
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            testUser.copyWith(hasBusiness: false),
+          ),
+        ],
+      );
+      await tapText(tester, paper);
+      await tapText(tester, 'Ya le pagué');
+      expect(find.text('Nequi'), findsOneWidget);
+      expect(find.text('Davivienda'), findsNothing);
+    });
+
+    testWidgets('se puede anotar una compra de antes, ya vencida', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.newBill);
+      await writeIn(tester, '¿A quién le debes?', 'Taller Andino');
+      await writeIn(tester, '¿Qué le compraste?', 'Mantenimiento');
+      await writeIn(tester, '¿Cuánto le debes?', '250000');
+      await tapText(tester, 'Otra fecha', index: 0);
+      await tapText(tester, '2');
+      await tapText(tester, 'Elegir fecha');
+      expect(find.text('Le compraste el 2 de octubre.'), findsOneWidget);
+      expect(find.text('Venció el 17 de octubre.'), findsOneWidget);
+      await tester.tap(find.text('Registrar pago pendiente').last);
+      await tester.pumpAndSettle();
+      final saved = (await read(
+        tester,
+        container.read(billsRepositoryProvider).watch(),
+      )).first;
+      expect(saved.boughtOn, DateTime(2026, 10, 2));
+      expect(saved.due, DateTime(2026, 10, 17));
+
+      await openOn(tester, container, Routes.bills);
+      expect(find.text('Vencidos  2'), findsOneWidget);
+      await tapText(tester, 'Taller Andino: Mantenimiento');
+      expect(find.text('Le compraste el'), findsOneWidget);
+      expect(find.text('2 de octubre'), findsOneWidget);
     });
 
     testWidgets('los vencidos llegan a los avisos', (tester) async {
@@ -533,6 +675,22 @@ void main() {
       expect(file.name, 'inti-movimientos-septiembre-2026.csv');
       expect(file.mimeType, 'text/csv');
       expect(file.content, contains('Studio Norte'));
+    });
+
+    testWidgets('dice que un pago no se cuenta dos veces', (tester) async {
+      await openRoute(tester, Routes.accountant);
+      // Las dos compras de octubre, aunque una venza en noviembre.
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'Compras a proveedores'),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('a qué factura o compra corresponde'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no exporta mientras falte algo por cargar', (tester) async {
@@ -577,6 +735,8 @@ void main() {
         find.text('No pudimos cargar todo lo del negocio'),
         findsOneWidget,
       );
+      // Un aviso como los demás, no uno rojo: no se perdió nada.
+      expect(find.byType(SectionError), findsOneWidget);
       await tester.tap(find.text('Exportar a Excel'));
       await tester.pumpAndSettle();
       expect(shared.files, isEmpty);
@@ -612,6 +772,45 @@ void main() {
       );
     });
 
+    testWidgets(
+      'con un correo escrito, cerrar la hoja pregunta',
+      (tester) async {
+        await openRoute(tester, Routes.accountant, size: phone);
+        await tapText(tester, 'Invitar a tu contador');
+        await writeIn(tester, 'Correo de tu contador', 'nuevo@contador.co');
+        // Arrastrarla no la cierra: es un gesto que no pregunta.
+        await tester.drag(
+          find.text('Invitar a tu contador').last,
+          const Offset(0, 500),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('nuevo@contador.co'), findsOneWidget);
+        // Tocar fuera sí, pero antes pregunta.
+        await tester.tapAt(const Offset(200, 20));
+        await tester.pumpAndSettle();
+        expect(find.text('¿Descartar esta invitación?'), findsOneWidget);
+        await tapText(tester, 'Seguir editando');
+        expect(find.text('nuevo@contador.co'), findsOneWidget);
+        // Y con la X, igual.
+        await closeSheet(tester);
+        await tapText(tester, 'Descartar invitación');
+        expect(find.text('nuevo@contador.co'), findsNothing);
+        expect(find.text('Quién puede ver tu negocio'), findsOneWidget);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets('sin nada escrito, la hoja se cierra de una', (tester) async {
+      await openRoute(tester, Routes.accountant);
+      await tapText(tester, 'Invitar a tu contador');
+      await closeSheet(tester);
+      expect(find.text('Correo de tu contador'), findsNothing);
+      expect(find.text('¿Descartar esta invitación?'), findsNothing);
+    });
+
     testWidgets('quitar el acceso pide confirmar', (tester) async {
       await openRoute(tester, Routes.accountant);
       await tapNamed(tester, RegExp('^contadora@'));
@@ -644,6 +843,31 @@ void main() {
       }
       await tapText(tester, 'Cotizaciones');
       expect(find.text('Esperando respuesta'), findsOneWidget);
+    });
+
+    testWidgets('sin facturas no dice que están pagadas', (tester) async {
+      await openRoute(
+        tester,
+        Routes.businessHub,
+        overrides: [FixedInvoices(() => Stream.value(const [])).asOverride],
+      );
+      expect(find.text('Aún no registras facturas.'), findsOneWidget);
+      expect(find.textContaining('Nadie te debe'), findsNothing);
+    });
+
+    testWidgets('con todas pagadas, sí', (tester) async {
+      final paid = invoice('7', 'Tienda Ruda', 100000, now).paid(now);
+      await openRoute(
+        tester,
+        Routes.businessHub,
+        overrides: [
+          FixedInvoices(() => Stream.value([paid])).asOverride,
+        ],
+      );
+      expect(
+        find.text('Nadie te debe: tus facturas están pagadas.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('mientras carga no afirma que no hay nada pendiente', (

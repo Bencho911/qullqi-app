@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -44,10 +46,12 @@ class TaxesPage extends ConsumerWidget {
       now: now,
       iva: view.value?.iva,
     );
+    final sources = taxSources(hasBusiness: hasBusiness);
     return AppPage.sky(
       title: _title,
       header: NextTaxDate(date: dates.firstOrNull, now: now),
       children: [
+        FreshnessNotice(sources),
         if (dates.isEmpty)
           const _AskDocument()
         else ...[
@@ -66,30 +70,46 @@ class TaxesPage extends ConsumerWidget {
           ),
         ],
         if (document != null) _Document(document),
-        AsyncView<TaxesView>(
-          value: view,
-          what: 'tus cifras de impuestos',
-          onRetry: () => retryAll(ref, taxSources),
-          loading: const Padding(
-            padding: EdgeInsets.only(top: AppSpace.section),
-            child: SkeletonRows(),
-          ),
-          builder: (figures) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _FourPerThousand(
-                gmf: figures.gmf,
-                now: now,
-                hasBusiness: hasBusiness,
-              ),
-              _IncomeTax(year: figures.year, hasBusiness: hasBusiness),
-            ],
+        Padding(
+          padding: EdgeInsets.only(top: view.failed ? AppSpace.lg : 0),
+          child: AsyncView<TaxesView>(
+            section: true,
+            value: view,
+            what: 'tus cifras de impuestos',
+            onRetry: () => retryAll(ref, sources),
+            loading: const Padding(
+              padding: EdgeInsets.only(top: AppSpace.section),
+              child: SkeletonRows(),
+            ),
+            builder: (figures) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _FourPerThousand(
+                  gmf: figures.gmf,
+                  now: now,
+                  whose: _whose(hasBusiness, hidden: figures.hiddenInGmf),
+                ),
+                _IncomeTax(
+                  year: figures.year,
+                  whose: _whose(hasBusiness, hidden: figures.hiddenInYear),
+                ),
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 }
+
+/// De quién es la plata que suman las cifras. No dependen de la vista ni de si
+/// el negocio está oculto, porque la renta y el 4x1000 son de la persona: se
+/// dice para que nadie las compare con las del Inicio.
+String? _whose(bool hasBusiness, {required bool hidden}) => hasBusiness
+    ? 'Suma toda tu plata, la personal y la del negocio.'
+    : hidden
+    ? 'Suma también lo de tu negocio, que tienes oculto.'
+    : null;
 
 /// Sin ninguna fecha: para qué se pide el documento y cómo darlo.
 class _AskDocument extends StatelessWidget {
@@ -136,16 +156,30 @@ class _Document extends StatelessWidget {
   );
 }
 
+/// Lo que hay que saber de una cifra, empezando por de quién es (ver
+/// [_whose]).
+class _FigureNote extends StatelessWidget {
+  const _FigureNote(this.whose, this.text);
+
+  final String? whose;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SectionNote(sentences([?whose, text]));
+}
+
 class _FourPerThousand extends StatelessWidget {
   const _FourPerThousand({
     required this.gmf,
     required this.now,
-    required this.hasBusiness,
+    required this.whose,
   });
 
   final GmfEstimate gmf;
   final DateTime now;
-  final bool hasBusiness;
+
+  /// Ver [_whose].
+  final String? whose;
 
   @override
   Widget build(BuildContext context) => Section(
@@ -157,24 +191,20 @@ class _FourPerThousand extends StatelessWidget {
           FactRow.money('Te cobraron cerca de', gmf.estimated, emphasis: true),
         ],
       ),
-      SectionNote(
-        '${hasBusiness ? _allMoney : ''}Si marcaste una cuenta como exenta en '
-        'tu banco, es menos: ahí no te cobran hasta unos '
-        '\$${gmfExemptMillions(now.year)} millones al mes.',
+      _FigureNote(
+        whose,
+        'Si marcaste una cuenta como exenta en tu banco, es menos: ahí no te '
+        'cobran hasta unos \$${gmfExemptMillions(now.year)} millones al mes.',
       ),
     ],
   );
 }
 
-/// Estas cifras no dependen de la vista: se dice para que nadie las compare
-/// con las del Inicio.
-const String _allMoney = 'Suma toda tu plata, la personal y la del negocio. ';
-
 class _IncomeTax extends StatelessWidget {
-  const _IncomeTax({required this.year, required this.hasBusiness});
+  const _IncomeTax({required this.year, required this.whose});
 
   final YearSummary year;
-  final bool hasBusiness;
+  final String? whose;
 
   @override
   Widget build(BuildContext context) => Section(
@@ -188,10 +218,10 @@ class _IncomeTax extends StatelessWidget {
           FactRow.money('Gastos en salud', year.health),
         ],
       ),
-      SectionNote(
-        '${hasBusiness ? _allMoney : ''}Es una ayuda con lo que hay en Inti, '
-        'no una declaración: para declarar usa tus certificados de ingresos y '
-        'retenciones.',
+      _FigureNote(
+        whose,
+        'Es una ayuda con lo que hay en Inti, no una declaración: para '
+        'declarar usa tus certificados de ingresos y retenciones.',
       ),
     ],
   );

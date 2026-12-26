@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/share/share_service.dart';
+import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/quote_detail_page.dart';
@@ -8,6 +11,13 @@ import 'package:inti/features/sales/presentation/quote_detail_page.dart';
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 import '../business/support.dart';
+
+/// Un teléfono que no logra abrir las opciones para compartir.
+class _NoShare extends SharedOut {
+  @override
+  Future<bool> text(String text, {String? subject, Rect? origin}) =>
+      Future.error(Exception('sin opciones'));
+}
 
 /// Factura mensual de prueba.
 InvoiceTemplate template({
@@ -266,6 +276,71 @@ void main() {
       expect(find.text('El cliente la aceptó'), findsNothing);
     });
 
+    testWidgets('deshacer la aceptación vuelve a la cotización', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      // La factura ya no existe: no se queda en ella.
+      expect(find.text('Esta factura ya no está'), findsNothing);
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+      expect(
+        find.text('La cotización sigue esperando respuesta'),
+        findsOneWidget,
+      );
+      expect(await invoicesOf(tester, container), hasLength(3));
+      await goBack(tester);
+      expect(find.text('Disponible para gastar'), findsOneWidget);
+    });
+
+    testWidgets('si ya se había salido de la factura, deshacer no mueve nada', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      await goBack(tester);
+      expect(find.text('Ver la factura'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+    });
+
+    testWidgets('eliminar su factura la deja otra vez esperando respuesta', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      expect(
+        find.text('Su cotización vuelve a esperar respuesta'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Eliminar factura');
+      expect(find.text('Eliminamos la factura F-0043'), findsOneWidget);
+      expect(find.text('El cliente la aceptó'), findsOneWidget);
+      expect(find.text('Ver la factura'), findsNothing);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Ver la factura'), findsOneWidget);
+      await tapText(tester, 'Ver la factura');
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+    });
+
+    testWidgets('si ya se pagó, eliminarla dice qué se queda y qué cambia', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      await tapText(tester, 'El cliente la aceptó');
+      await tapText(tester, 'Ya me pagaron');
+      await tapText(tester, 'Daviplata');
+      expect(
+        find.text(
+          'El movimiento del pago se queda. Su cotización vuelve a esperar '
+          'respuesta',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('un borrador se comparte y se marca como enviado', (
       tester,
     ) async {
@@ -278,9 +353,60 @@ void main() {
       await tapText(tester, 'Compartir cotización');
       expect(shared.texts.single, contains('Sitio web de 5 secciones'));
       // Compartir no prueba que la mandó: eso lo dice la persona.
-      await tapText(tester, 'Ya se la envié');
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+      expect(
+        find.text('¿Ya se la enviaste a Boutique Chapinero?'),
+        findsOneWidget,
+      );
+      // La del aviso breve, sin buscar otra vez el botón.
+      await tester.tap(find.widgetWithText(TextButton, 'Ya se la envié'));
+      await tester.pumpAndSettle();
       expect(find.text('Quedó como enviada'), findsOneWidget);
       expect(find.text('El cliente la aceptó'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+    });
+
+    testWidgets('si no se pudo compartir, no pregunta si la envió', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.quote('q-2'),
+        overrides: [shareServiceProvider.overrideWithValue(_NoShare())],
+      );
+      await tapText(tester, 'Compartir cotización');
+      expect(
+        find.textContaining('No pudimos abrir las opciones'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('¿Ya se la enviaste'), findsNothing);
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+    });
+
+    testWidgets('compartir una que ya se envió no pregunta nada', (
+      tester,
+    ) async {
+      final shared = SharedOut();
+      await openRoute(
+        tester,
+        Routes.quote('q-3'),
+        overrides: [shared.asOverride],
+      );
+      await tapText(tester, 'Compartir cotización');
+      expect(shared.texts, hasLength(1));
+      expect(find.textContaining('¿Ya se la enviaste'), findsNothing);
+    });
+
+    testWidgets('dice cuándo se hizo', (tester) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'La hiciste el'),
+          matching: find.text('19 de octubre'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('rechazarla se puede deshacer', (tester) async {
@@ -365,6 +491,10 @@ void main() {
       expect(headline('952.000 pesos'), findsOneWidget);
       expect(find.text('Registradas en octubre  1'), findsOneWidget);
       expect(find.text('La de octubre ya está registrada.'), findsOneWidget);
+      expect(
+        find.text('Mantenimiento web mensual. La próxima, el 5 de noviembre'),
+        findsOneWidget,
+      );
       expect(find.textContaining('no la emite ante la DIAN'), findsOneWidget);
       expect(find.textContaining('emitid'), findsNothing);
     });
@@ -378,6 +508,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('En pausa  1'), findsOneWidget);
+      // En pausa no toca ninguna.
+      expect(find.textContaining('La próxima'), findsNothing);
       await tapText(tester, 'Studio Norte');
       await tapText(tester, 'Reanudar');
       expect(find.text('Registradas en octubre  1'), findsOneWidget);
@@ -425,6 +557,44 @@ void main() {
       final invoices = await invoicesOf(tester, container);
       final saved = invoices.where((i) => i.client == 'Cliente Mensual');
       expect(saved.single.concept, 'Hosting');
+    });
+
+    testWidgets('eliminar la del mes la deja otra vez por registrar', (
+      tester,
+    ) async {
+      final templates = MockInvoiceTemplatesRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await tester.runAsync(
+        () => templates.create(
+          client: 'Cliente Mensual',
+          concept: 'Hosting',
+          base: 500000,
+          chargesIva: true,
+          dayOfMonth: 5,
+          termDays: 15,
+        ),
+      );
+      await openRoute(
+        tester,
+        Routes.invoiceTemplates,
+        overrides: [
+          invoiceTemplatesRepositoryProvider.overrideWithValue(templates),
+        ],
+      );
+      await tapText(tester, 'Cliente Mensual');
+      await tapText(tester, 'Registrar la de octubre');
+      expect(find.text('Registradas en octubre  2'), findsOneWidget);
+      await tapText(tester, 'Ver factura');
+      expect(
+        find.text('La de octubre vuelve a quedar por registrar'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Eliminar factura');
+      expect(find.text('Por registrar en octubre  1'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Registradas en octubre  2'), findsOneWidget);
     });
 
     testWidgets('la que ya tocaba también se ve en el negocio', (tester) async {
@@ -480,6 +650,31 @@ void main() {
       expect(find.text('Boutique Chapinero. Desactivado'), findsOneWidget);
     });
 
+    testWidgets('si la factura no carga, lo dice con el cielo arriba', (
+      tester,
+    ) async {
+      var works = false;
+      final repo = MockInvoicesRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await openRoute(
+        tester,
+        Routes.newPaymentLinkFor('f-42'),
+        overrides: [
+          FixedInvoices(
+            () => works ? repo.watch() : Stream.error(Exception('sin red')),
+          ).asOverride,
+        ],
+      );
+      expect(find.text('No pudimos cargar la factura'), findsOneWidget);
+      // Sin una franja blanca con título encima del paisaje.
+      expect(tester.widget<AppPage>(find.byType(AppPage).last).sky, isTrue);
+      works = true;
+      await tapText(tester, 'Reintentar');
+      expect(find.text('1.785.000'), findsOneWidget);
+    });
+
     testWidgets('desde una factura parte con su valor y se comparte', (
       tester,
     ) async {
@@ -499,7 +694,10 @@ void main() {
       expect(find.text('1.785.000'), findsOneWidget);
       // Sin cambiar nada no hay nada que descartar.
       await tapText(tester, 'Crear y compartir enlace');
-      expect(shared.texts.single, contains(r'Factura F-0042 por $1.785.000'));
+      expect(
+        shared.texts.single,
+        contains(r'Asesoría de marca de octubre por $1.785.000'),
+      );
       // De vuelta en la factura, ya no ofrece crear otro.
       expect(find.text('Enlace de pago activo'), findsOneWidget);
       expect(find.text('Crear enlace de pago'), findsNothing);

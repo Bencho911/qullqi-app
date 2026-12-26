@@ -97,7 +97,7 @@ class NextTaxDate extends StatelessWidget {
           )
         : (
             'Sigue ${d.title}',
-            Dates.dayMonth(d.due),
+            Dates.day(d.due, now),
             daysBetween(now, d.due) < 0
                 ? 'Fue ${inDays(d.due, now)}. Confirma tu fecha: depende de tu '
                       'NIT.'
@@ -219,7 +219,7 @@ class _DateRow extends StatelessWidget {
       ],
       semanticLabel: Cop.spokenRow([
         d.title,
-        '${Dates.dayMonth(d.due)}, ${inDays(d.due, now)}',
+        '${Dates.day(d.due, now)}, ${inDays(d.due, now)}',
         d.detail,
         if (d.ifEmployer) 'Si tienes empleados',
         if (estimate != null) 'Estimado: ${Cop.spoken(estimate)}',

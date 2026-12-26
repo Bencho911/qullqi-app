@@ -154,7 +154,7 @@ class BusinessFigures extends ConsumerWidget {
           title: 'IVA de ${iva.label}',
           subtitle: iva.toPay == 0
               ? 'Por ahora no tienes que pagar'
-              : 'Estimado, para el ${_together(Dates.dayMonth(iva.due))}',
+              : 'Estimado, para el ${_together(Dates.day(iva.due, now))}',
           value: RowAmount(iva.toPay),
           onTap: () => open(Routes.iva),
         ),

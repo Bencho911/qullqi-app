@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -114,7 +115,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       title: 'Pagos a proveedores',
       header: switch (bills) {
         AsyncValue(:final value?) when value.isNotEmpty => _Owing(value, now),
-        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => dueSkeleton,
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty
@@ -145,6 +146,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
           value: bills,
           what: 'tus pagos a proveedores',
           onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (value) => value.isEmpty
               ? StateView(
                   title: 'Anota lo que debes',
@@ -154,12 +156,9 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
                   actionLabel: 'Registrar pago pendiente',
                   onAction: _create,
                 )
-              : StaleNotice(
-                  sources: [bills],
-                  what: 'tus pagos a proveedores',
-                  onRetry: retry,
-                ),
+              : const SizedBox.shrink(),
         ),
+        FreshnessNotice([billsProvider]),
       ],
     );
   }
@@ -241,7 +240,7 @@ class _BillRow extends StatelessWidget {
     final when = paying
         ? 'Registrando el pago…'
         : paid
-        ? 'Pagado el ${Dates.dayMonth(b.paidOn!)}'
+        ? 'Pagado el ${Dates.day(b.paidOn!, now)}'
         : Dates.dueLabel(b.due, now);
     return RowTile(
       onTap: paying ? null : onTap,
@@ -287,9 +286,11 @@ class _BillSheet extends StatelessWidget {
           children: [
             FactRow('Qué es', b.concept),
             FactRow.money('Valor', b.amount),
+            if (b.boughtOn case final day?)
+              FactRow('Le compraste el', Dates.day(day, now)),
             FactRow(
               paid ? 'Pagado el' : Dates.dueLabel(b.due, now),
-              Dates.dayMonth(b.paidOn ?? b.due),
+              Dates.day(b.paidOn ?? b.due, now),
               valueColor: b.statusAt(now) == BillStatus.overdue
                   ? c.danger
                   : null,

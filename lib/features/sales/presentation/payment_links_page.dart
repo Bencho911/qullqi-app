@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/sentences.dart';
@@ -91,6 +92,7 @@ class PaymentLinksPage extends ConsumerWidget {
           value: links,
           what: 'tus enlaces de pago',
           onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (value) => value.isEmpty
               ? StateView(
                   title: 'Crea un enlace por un valor',
@@ -103,11 +105,7 @@ class PaymentLinksPage extends ConsumerWidget {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    StaleNotice(
-                      sources: [links],
-                      what: 'tus enlaces',
-                      onRetry: retry,
-                    ),
+                    FreshnessNotice([paymentLinksProvider]),
                     const SizedBox(height: AppSpace.md),
                     const InlineNotice(
                       title: paymentLinksNotYet,

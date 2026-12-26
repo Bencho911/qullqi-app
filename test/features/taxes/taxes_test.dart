@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
@@ -22,6 +23,9 @@ import '../../helpers/pump.dart';
 const _tall = Size(390, 2600);
 
 const _cedula42 = '{"type":"cedula","number":"1032454242"}';
+
+/// La etiqueta del campo cuando el documento es un NIT.
+const nit = 'Número de NIT';
 
 final String _noBusiness = jsonEncode({
   'fullName': 'Camilo Restrepo Gómez',
@@ -89,6 +93,18 @@ void main() {
       expect(includesVerificationDigit('8001972684'), isTrue);
       expect(includesVerificationDigit('800197268'), isFalse);
       expect(includesVerificationDigit('8001972685'), isFalse);
+      // El de una persona es su cédula de diez números.
+      final cedula = '1032454242${verificationDigit('1032454242')}';
+      expect(includesVerificationDigit(cedula), isTrue);
+    });
+
+    test('un NIT con guion trae su dígito aparte', () {
+      expect(readNit('800197268-4'), (number: '800197268', check: 4));
+      expect(readNit('800.197.268-4'), (number: '800197268', check: 4));
+      // A medio escribir, o con el guion en otro sitio, no hay dígito.
+      expect(readNit('800197268-'), (number: '800197268', check: null));
+      expect(readNit('800-197268'), (number: '800197268', check: null));
+      expect(readNit(''), (number: '', check: null));
     });
 
     test('para el lector de pantalla no lleva puntos sueltos', () {
@@ -280,14 +296,83 @@ void main() {
       await openRoute(tester, Routes.taxes);
       await tapText(tester, 'Agrega tu cédula o NIT');
       await tapText(tester, 'NIT');
-      const label = 'NIT, sin el dígito de verificación';
-      await writeIn(tester, label, '800197268');
+      await writeIn(tester, nit, '800197268');
       expect(find.textContaining('Dígito de verificación: 4.'), findsOneWidget);
-      await writeIn(tester, label, '8001972684');
+    });
+
+    testWidgets('el NIT se puede escribir como sale en el RUT', (tester) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      // Uno mal copiado no se guarda, y dice cuál va.
+      await writeIn(tester, nit, '800.197.268-5');
+      await tapText(tester, 'Ver mis fechas');
       expect(
-        find.textContaining('el último número es el dígito'),
+        find.text(
+          'Revisa el NIT: con esos números, después del guion va el 4.',
+        ),
         findsOneWidget,
       );
+      expect(container.read(taxDocumentProvider), isNull);
+      await writeIn(tester, nit, '800.197.268-4');
+      expect(find.text('El dígito de verificación está bien.'), findsOneWidget);
+      await tapText(tester, 'Ver mis fechas');
+      // El dígito no se guarda: movería las fechas.
+      expect(container.read(taxDocumentProvider)?.number, '800197268');
+      expect(find.text('NIT •••• 7268'), findsOneWidget);
+    });
+
+    testWidgets('con el dígito pegado, un botón lo quita', (tester) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      await writeIn(tester, nit, '8001972684');
+      expect(
+        find.text('El 4 parece el dígito de verificación'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Quitar el 4');
+      expect(find.text('800197268'), findsOneWidget);
+      expect(find.text('Quitar el 4'), findsNothing);
+      await tapText(tester, 'Ver mis fechas');
+      expect(container.read(taxDocumentProvider)?.number, '800197268');
+    });
+
+    testWidgets('para guardarlo con ese dígito hay que confirmarlo', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      await writeIn(tester, nit, '8001972684');
+      await tapText(tester, 'Ver mis fechas');
+      expect(find.text('¿Tu NIT termina en 4?'), findsOneWidget);
+      // Cerrar la pregunta no guarda nada.
+      await closeSheet(tester);
+      expect(container.read(taxDocumentProvider), isNull);
+      await tapText(tester, 'Ver mis fechas');
+      await tapText(tester, 'Sí, mi NIT termina en 4');
+      expect(container.read(taxDocumentProvider)?.number, '8001972684');
+    });
+
+    testWidgets('desde la pregunta también se quita, y sigue', (tester) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      await writeIn(tester, nit, '8001972684');
+      await tapText(tester, 'Ver mis fechas');
+      await tapText(tester, 'Quitar el 4', index: 1);
+      expect(container.read(taxDocumentProvider)?.number, '800197268');
+      expect(find.text('Número de NIT'), findsNothing);
+    });
+
+    testWidgets('al pasar a cédula se quita el guion', (tester) async {
+      await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await tapText(tester, 'NIT');
+      await writeIn(tester, nit, '800197268-4');
+      await tapText(tester, 'Cédula');
+      expect(find.text('800197268'), findsOneWidget);
     });
 
     testWidgets('con documento: fechas, 4x1000 y lo de la renta', (
@@ -319,6 +404,44 @@ void main() {
       expect(find.textContaining('Suma toda tu plata'), findsNWidgets(2));
     });
 
+    testWidgets('con el negocio oculto dice que igual lo suma', (tester) async {
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'session_user': _noBusiness},
+      );
+      // La renta y el 4x1000 son de la persona: la cifra no cambia.
+      expect(find.text(r'$8.071.000'), findsOneWidget);
+      expect(
+        find.textContaining('Suma también lo de tu negocio, que tienes oculto'),
+        findsNWidgets(2),
+      );
+      expect(find.textContaining('la personal y la del negocio'), findsNothing);
+    });
+
+    testWidgets('a quien no tiene negocio no le habla de uno', (tester) async {
+      final all = MockTransactionsRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await tester.runAsync(() async {
+        final business = (await all.watch().first).where(
+          (t) => t.ownership == Ownership.business,
+        );
+        await all.updateAll([
+          for (final t in business) t.copyWith(ownership: Ownership.personal),
+        ]);
+      });
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'session_user': _noBusiness},
+        overrides: [transactionsRepositoryProvider.overrideWithValue(all)],
+      );
+      expect(find.text(r'$8.071.000'), findsOneWidget);
+      expect(find.textContaining('negocio'), findsNothing);
+    });
+
     testWidgets('si falla una fuente no muestra ceros y reintenta todas', (
       tester,
     ) async {
@@ -333,12 +456,32 @@ void main() {
         find.text('No pudimos cargar tus cifras de impuestos'),
         findsOneWidget,
       );
+      // Es una parte de la pantalla: un aviso en su sitio, no otro paisaje.
+      expect(find.byType(SectionError), findsOneWidget);
+      expect(find.byType(StateView), findsNothing);
       expect(find.text(r'$0'), findsNothing);
       // Las fechas del documento no dependen de esas cifras: siguen ahí.
       expect(find.text('Retención en la fuente'), findsWidgets);
       invoices.working = true;
       await tapText(tester, 'Reintentar');
       expect(find.text(r'$1.492'), findsOneWidget);
+    });
+
+    testWidgets('con un número escrito, cerrar la hoja pregunta', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.taxes);
+      await tapText(tester, 'Agrega tu cédula o NIT');
+      await writeIn(tester, 'Número de cédula', '1032454242');
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Descartar este documento?'), findsOneWidget);
+      await tapText(tester, 'Seguir editando');
+      expect(find.text('1032454242'), findsOneWidget);
+      await closeSheet(tester);
+      await tapText(tester, 'Descartar documento');
+      expect(find.text('Número de cédula'), findsNothing);
+      expect(container.read(taxDocumentProvider), isNull);
     });
 
     testWidgets('cambiar el documento no borra el que había', (tester) async {
@@ -350,6 +493,13 @@ void main() {
       await tapText(tester, 'Cédula •••• 4242');
       expect(find.text('1032454242'), findsOneWidget);
       await closeSheet(tester);
+      expect(container.read(taxDocumentProvider)?.number, '1032454242');
+      // Con otro número escrito, se dice que lo que se pierde es el cambio.
+      await tapText(tester, 'Cédula •••• 4242');
+      await writeIn(tester, 'Número de cédula', '52000111');
+      await closeSheet(tester);
+      expect(find.text('¿Descartar el cambio?'), findsOneWidget);
+      await tapText(tester, 'Descartar cambio');
       expect(container.read(taxDocumentProvider)?.number, '1032454242');
     });
 

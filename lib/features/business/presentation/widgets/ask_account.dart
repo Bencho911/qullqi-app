@@ -10,7 +10,8 @@ import 'package:inti/features/accounts/presentation/widgets/account_picker.dart'
 /// Pregunta a qué cuenta entró, o de cuál salió, plata del negocio.
 ///
 /// Primero van las del negocio, pero también las personales: a muchos les
-/// pagan a su propio Nequi. Devuelve `null` si se cierra sin elegir.
+/// pagan a su propio Nequi. Con el negocio oculto, solo las que se ven.
+/// Devuelve `null` si se cierra sin elegir.
 ///
 /// La pantalla que la usa debe observar `accountsProvider`, para que las
 /// cuentas ya estén cargadas al tocar.
@@ -21,7 +22,8 @@ Future<Account?> askAccount(
 }) async {
   final List<Account> all;
   try {
-    all = await ref.read(accountsProvider.future);
+    await ref.read(accountsProvider.future);
+    all = ref.read(visibleAccountsProvider).requireValue;
   } on Object {
     if (!context.mounted) return null;
     showToast(

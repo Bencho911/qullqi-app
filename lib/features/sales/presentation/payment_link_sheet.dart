@@ -80,7 +80,7 @@ class _LinkSheet extends ConsumerWidget {
             if (l.client != null) FactRow('Cliente', l.client!),
             FactRow(
               dated ? paymentLinkState(l, now) : 'Estado',
-              dated ? Dates.dayMonth(l.expiresAt) : paymentLinkState(l, now),
+              dated ? Dates.day(l.expiresAt, now) : paymentLinkState(l, now),
             ),
           ],
         ),

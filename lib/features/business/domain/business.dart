@@ -30,6 +30,7 @@ class Invoice {
     required this.chargesIva,
     required this.issued,
     required this.due,
+    this.ownNumber = false,
     this.concept,
     this.paidOn,
   });
@@ -37,8 +38,13 @@ class Invoice {
   final String id;
   final String client;
 
-  /// "F-0042".
+  /// El de la factura real, si se anotó ("FE-1284"); si no, el que le pone
+  /// Inti ("F-0042").
   final String number;
+
+  /// [number] es el de la factura real: el cliente lo reconoce. El de Inti solo
+  /// sirve aquí adentro.
+  final bool ownNumber;
 
   /// Qué se le cobra ("Diseño de marca"), si se anotó.
   final String? concept;
@@ -47,13 +53,22 @@ class Invoice {
   final int base;
   final bool chargesIva;
 
-  /// Cuándo se registró.
+  /// Cuándo se hizo, que puede ser antes de registrarla. De aquí sale su
+  /// bimestre de IVA.
   final DateTime issued;
   final DateTime due;
   final DateTime? paidOn;
 
   int get iva => chargesIva ? ivaOf(base) : 0;
   int get total => base + iva;
+
+  /// Cómo se le nombra al cliente: "factura FE-1284 de Diseño de marca". Sin
+  /// el número de Inti, que en su factura no aparece.
+  String get forClient => [
+    'factura',
+    if (ownNumber) number,
+    if (concept != null) 'de $concept',
+  ].join(' ');
 
   InvoiceStatus statusAt(DateTime now) => paidOn != null
       ? InvoiceStatus.paid
@@ -70,6 +85,7 @@ class Invoice {
     id: id,
     client: client,
     number: number,
+    ownNumber: ownNumber,
     concept: concept,
     base: base,
     chargesIva: chargesIva,
@@ -77,6 +93,18 @@ class Invoice {
     due: due,
     paidOn: paidOn,
   );
+}
+
+/// Un número de factura sin lo que cambia de una mano a otra: "FE-1284" y
+/// "fe 1284" son el mismo.
+String _bareNumber(String number) =>
+    number.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+
+/// La factura que ya tiene ese número, si hay una.
+Invoice? invoiceNumbered(String number, Iterable<Invoice> invoices) {
+  final bare = _bareNumber(number);
+  if (bare.isEmpty) return null;
+  return invoices.where((i) => _bareNumber(i.number) == bare).firstOrNull;
 }
 
 /// Un bimestre de IVA (enero-febrero, marzo-abril…). Se paga en el mes que

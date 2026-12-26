@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart';
@@ -29,6 +30,7 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
   final _concept = TextEditingController();
   final _conceptFocus = FocusNode();
   final _valueFocus = FocusNode();
+  final _request = RequestKey();
   int _base = 0;
   late final bool _usualIva = usuallyChargesIva(ref);
   late bool _iva = _usualIva;
@@ -68,6 +70,14 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
             chargesIva: _iva,
             dayOfMonth: _day,
             termDays: _term,
+            requestId: _request.of((
+              _client.text,
+              _concept.text,
+              _base,
+              _iva,
+              _day,
+              _term,
+            )),
           ),
       failed:
           'No pudimos crear la factura mensual. Lo que escribiste sigue aquí.',

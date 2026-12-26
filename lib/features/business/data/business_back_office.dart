@@ -5,7 +5,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/memory_list.dart';
-import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/storage/stored_set.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
 import 'package:inti/features/business/domain/bill.dart';
@@ -20,12 +20,16 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 abstract interface class BillsRepository {
   Stream<List<Bill>> watch();
 
+  /// Registra una compra por pagar, hecha el día [boughtOn] (por defecto, hoy).
+  /// Con [requestId], repetir la misma solicitud devuelve la que ya se creó.
   Future<Bill> create({
     required String supplier,
     required String concept,
     required int amount,
     required DateTime due,
     required String categoryId,
+    DateTime? boughtOn,
+    String? requestId,
   });
 
   /// Lo deja pagado. Si ya lo estaba, no cambia nada.
@@ -60,6 +64,7 @@ class MockBillsRepository implements BillsRepository {
   final DateTime Function() now;
   final Duration latency;
   final MemoryList<Bill> _store;
+  final _byRequest = <String, String>{};
   int _seq = 0;
 
   @override
@@ -72,8 +77,13 @@ class MockBillsRepository implements BillsRepository {
     required int amount,
     required DateTime due,
     required String categoryId,
+    DateTime? boughtOn,
+    String? requestId,
   }) async {
     await _store.roundTrip();
+    final made = _byRequest[requestId];
+    final same = _store.items.where((b) => b.id == made).firstOrNull;
+    if (same != null) return same;
     final bill = Bill(
       id: 'b-new-${_seq++}',
       supplier: supplier.trim(),
@@ -81,7 +91,9 @@ class MockBillsRepository implements BillsRepository {
       amount: amount,
       due: dateOnly(due),
       categoryId: categoryId,
+      boughtOn: dateOnly(boughtOn ?? now()),
     );
+    if (requestId != null) _byRequest[requestId] = bill.id;
     _store.prepend(bill);
     return bill;
   }
@@ -125,6 +137,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 180000,
         due: d(-3),
         categoryId: Categories.other.id,
+        boughtOn: d(-18),
       ),
       Bill(
         id: 'b-1',
@@ -133,6 +146,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 450000,
         due: d(12),
         categoryId: Categories.other.id,
+        boughtOn: d(-3),
       ),
       Bill(
         id: 'b-0',
@@ -141,6 +155,7 @@ class MockBillsRepository implements BillsRepository {
         amount: 320000,
         due: d(-40),
         categoryId: Categories.software.id,
+        boughtOn: d(-55),
         paidOn: d(-41),
       ),
     ];
@@ -255,23 +270,8 @@ final dismissedReconcileProvider =
       DismissedReconcileNotifier.new,
     );
 
-class DismissedReconcileNotifier extends Notifier<Set<String>> {
-  static const _key = 'reconcile_dismissed';
-
-  @override
-  Set<String> build() =>
-      (ref.read(sharedPreferencesProvider).getStringList(_key) ?? const [])
-          .toSet();
-
-  Future<void> dismiss(String id) => _save({...state, id});
-
-  /// Vuelve a sugerirla (deshacer un "no es este pago").
-  Future<void> restore(String id) => _save({...state}..remove(id));
-
-  Future<void> _save(Set<String> next) async {
-    state = next;
-    await ref.read(sharedPreferencesProvider).setStringList(_key, [...next]);
-  }
+class DismissedReconcileNotifier extends StoredSet {
+  DismissedReconcileNotifier() : super('reconcile_dismissed', keep: 300);
 }
 
 /// Depósitos que parecen pagar una factura abierta.

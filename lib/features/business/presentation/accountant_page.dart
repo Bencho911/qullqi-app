@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -23,6 +25,13 @@ final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
 /// mitad de palabra.
 String _wrapEmail(String email) =>
     email.replaceFirst('@', '@\u200B').replaceAll('.', '\u200B.');
+
+/// De donde sale el archivo.
+final List<ProviderBase<Object?>> _sources = [
+  invoicesProvider,
+  billsProvider,
+  transactionsProvider,
+];
 
 /// Tu contador: el archivo con lo del negocio y quién puede verlo por su
 /// cuenta.
@@ -77,6 +86,7 @@ class _AccountantPageState extends ConsumerState<AccountantPage>
         ),
       ),
       children: [
+        FreshnessNotice([..._sources, accountantInvitesProvider]),
         Section(
           title: 'Un archivo de Excel',
           first: true,
@@ -137,44 +147,32 @@ class _Contents extends ConsumerWidget {
   final AsyncValue<AccountantExport> export;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sources = [invoicesProvider, billsProvider, transactionsProvider];
-    void retry() => retryAll(ref, sources);
-    return switch (export) {
-      AsyncValue(value: final file?) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: EdgeInsets.only(top: export.failed ? AppSpace.xs : 0),
+    child: AsyncView(
+      section: true,
+      value: export,
+      what: 'todo lo del negocio',
+      onRetry: () => retryAll(ref, _sources),
+      loading: const SkeletonRows(count: 3),
+      builder: (file) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FactList(
             children: [
-              FactRow('Facturas registradas', '${file.invoices}'),
-              FactRow('Pagos a proveedores', '${file.bills}'),
+              FactRow('Facturas', '${file.invoices}'),
+              FactRow('Compras a proveedores', '${file.bills}'),
               FactRow('Ingresos y gastos', '${file.movements}'),
             ],
           ),
-          StaleNotice(
-            sources: [for (final s in sources) ref.watch(s)],
-            what: 'lo del negocio',
-            onRetry: retry,
+          const SectionNote(
+            'Cada pago dice a qué factura o compra corresponde, para que esa '
+            'plata no se cuente dos veces.',
           ),
         ],
       ),
-      AsyncError() => Padding(
-        padding: const EdgeInsets.only(top: AppSpace.xs),
-        child: InlineNotice(
-          tone: MessageTone.danger,
-          title: 'No pudimos cargar todo lo del negocio',
-          message: 'Sin todo, el archivo le llegaría incompleto a tu contador.',
-          actionLabel: 'Reintentar',
-          onAction: retry,
-        ),
-      ),
-      _ => Semantics(
-        label: 'Cargando lo del negocio',
-        liveRegion: true,
-        child: const SkeletonRows(count: 3),
-      ),
-    };
-  }
+    ),
+  );
 }
 
 /// Por qué todavía no se puede exportar.
@@ -230,6 +228,7 @@ class _People extends ConsumerWidget {
     final email = await showAppSheet<String>(
       context,
       title: 'Invitar a tu contador',
+      guarded: true,
       builder: (_) => const _InviteForm(),
     );
     if (email != null && context.mounted) {
@@ -244,6 +243,7 @@ class _People extends ConsumerWidget {
       title: 'Quién puede ver tu negocio',
       children: [
         AsyncView(
+          section: true,
           value: invites,
           what: 'quién tiene acceso',
           onRetry: () => ref.invalidate(accountantInvitesProvider),
@@ -259,7 +259,11 @@ class _People extends ConsumerWidget {
                 RowGroup(
                   children: [
                     for (final i in people)
-                      _Person(i, onTap: () => _revoke(context, ref, i)),
+                      _Person(
+                        i,
+                        now: ref.watch(nowProvider),
+                        onTap: () => _revoke(context, ref, i),
+                      ),
                     RowTile(
                       leading: const LeadingIcon(AppIcons.addPerson),
                       title: 'Invitar a tu contador',
@@ -278,9 +282,10 @@ class _People extends ConsumerWidget {
 }
 
 class _Person extends StatelessWidget {
-  const _Person(this.invite, {required this.onTap});
+  const _Person(this.invite, {required this.now, required this.onTap});
 
   final AccountantInvite invite;
+  final DateTime now;
   final VoidCallback onTap;
 
   @override
@@ -289,7 +294,7 @@ class _Person extends StatelessWidget {
     final pending = i.status == InviteStatus.pending;
     final since =
         '${pending ? 'Invitación pendiente desde' : 'Con acceso desde'} el '
-        '${Dates.dayMonth(i.createdAt)}';
+        '${Dates.day(i.createdAt, now)}';
     final action = pending ? 'Quitar invitación' : 'Quitar acceso';
     return RowTile(
       leading: const LeadingIcon(AppIcons.person),
@@ -354,38 +359,44 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
         if (mounted) setState(() => _failed = true);
       }
     }, failed: '');
-    if (sent != null && mounted) Navigator.of(context).pop(sent!.email);
+    if (sent != null && mounted) context.finish(sent!.email);
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      AppField(
-        label: 'Correo de tu contador',
-        hint: 'contadora@ejemplo.co',
-        help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
-        controller: _address,
-        autofocus: true,
-        keyboardType: TextInputType.emailAddress,
-        textInputAction: TextInputAction.done,
-        error: _failed
-            ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
-            : _tried
-            ? _error
-            : null,
-        onChanged: (_) => setState(() => _failed = false),
-        onSubmitted: (_) => unawaited(_send()),
-      ),
-      Padding(
-        padding: AppSpace.side.copyWith(top: AppSpace.lg),
-        child: AppButton(
-          label: 'Invitar a ver el negocio',
-          loading: busy,
-          loadingLabel: 'Invitando…',
-          onPressed: _send,
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _address.text.trim().isNotEmpty,
+    busy: busy,
+    title: '¿Descartar esta invitación?',
+    confirmLabel: 'Descartar invitación',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppField(
+          label: 'Correo de tu contador',
+          hint: 'contadora@ejemplo.co',
+          help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
+          controller: _address,
+          autofocus: true,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          error: _failed
+              ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
+              : _tried
+              ? _error
+              : null,
+          onChanged: (_) => setState(() => _failed = false),
+          onSubmitted: (_) => unawaited(_send()),
         ),
-      ),
-    ],
+        Padding(
+          padding: AppSpace.side.copyWith(top: AppSpace.lg),
+          child: AppButton(
+            label: 'Invitar a ver el negocio',
+            loading: busy,
+            loadingLabel: 'Invitando…',
+            onPressed: _send,
+          ),
+        ),
+      ],
+    ),
   );
 }

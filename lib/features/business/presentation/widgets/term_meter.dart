@@ -9,6 +9,9 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
+/// La cabecera de algo con su plazo, mientras carga.
+const Widget termSkeleton = SkySkeleton(chart: 82);
+
 /// Un plazo dibujado: de cuándo a cuándo va, y el sol donde va hoy. Si ya se
 /// pasó, lo que sobra después de la línea va en rojo.
 class TermMeter extends StatelessWidget {
@@ -60,8 +63,8 @@ class TermMeter extends StatelessWidget {
                 alignment: WrapAlignment.spaceBetween,
                 spacing: AppSpace.sm,
                 children: [
-                  Text(Dates.dayMonth(from), style: style),
-                  Text(Dates.dayMonth(to), style: style),
+                  Text(Dates.day(from, now), style: style),
+                  Text(Dates.day(to, now), style: style),
                 ],
               ),
             ),

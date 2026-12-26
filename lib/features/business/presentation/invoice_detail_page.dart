@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -22,6 +24,7 @@ import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/ask_account.dart';
 import 'package:inti/features/business/presentation/widgets/term_meter.dart';
+import 'package:inti/features/sales/data/billing.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/payment_link_sheet.dart';
@@ -43,12 +46,13 @@ class InvoiceDetailPage extends ConsumerWidget {
       title: 'Factura',
       header: invoices.hasValue || invoices.hasError
           ? const SizedBox.shrink()
-          : const SkySkeleton(),
+          : termSkeleton,
       children: [
         AsyncView(
           value: invoices,
           what: 'la factura',
           onRetry: () => ref.invalidate(invoicesProvider),
+          loading: const LoadingRows(),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta factura ya no está',
@@ -65,9 +69,8 @@ class InvoiceDetailPage extends ConsumerWidget {
 /// El mensaje que se le manda al cliente. Amable siempre: puede que ya haya
 /// pagado y no se haya visto.
 String reminderText(Invoice i, DateTime now) {
-  final what = i.concept == null ? '' : ' de ${i.concept}';
-  final bill = 'la factura ${i.number}$what por ${Cop.format(i.total)}';
-  final day = Dates.dayMonth(i.due);
+  final bill = 'la ${i.forClient} por ${Cop.format(i.total)}';
+  final day = Dates.day(i.due, now);
   return switch (i.statusAt(now)) {
     InvoiceStatus.overdue =>
       'Hola. Te escribo por $bill, que venció el $day. ¿Me ayudas a '
@@ -133,14 +136,14 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
   Future<void> _dismiss(ReconcileSuggestion s) async {
     final dismissed = ref.read(dismissedReconcileProvider.notifier);
     final ok = await runBusy(
-      () => dismissed.dismiss(s.id),
+      () => dismissed.add(s.id),
       failed: 'No pudimos guardar tu respuesta. Intenta de nuevo.',
     );
     if (!ok || !mounted) return;
     showUndo(
       context,
       'Listo, no es el de ${s.invoice.number}',
-      undo: () => dismissed.restore(s.id),
+      undo: () => dismissed.remove(s.id),
       undone: 'Te lo preguntamos otra vez',
     );
   }
@@ -149,21 +152,38 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     button,
     ref,
     reminderText(_invoice, ref.read(nowProvider)),
-    subject: 'Factura ${_invoice.number}',
+    subject: 'Recordatorio de tu ${_invoice.forClient}',
     copied: 'Copiamos el recordatorio para que lo pegues en un mensaje',
   );
 
   Future<void> _delete() async {
     final i = _invoice;
-    final repo = ref.read(invoicesRepositoryProvider);
+    final billing = ref.read(billingProvider);
     final root = lastingContext(context);
+    late final RemovedInvoice removed;
     context.leave();
     await removeWithUndo(
       root,
       what: 'la factura ${i.number}',
-      remove: () => repo.delete(i.id),
-      restore: () => repo.restore(i),
+      remove: () async => removed = await billing.remove(i),
+      restore: () => billing.restore(removed),
     );
+  }
+
+  /// Si salió de una cotización o de una mensual, eliminarla también las toca.
+  String _whatDeletingDoes() {
+    final id = _invoice.id;
+    final now = ref.watch(nowProvider);
+    final quotes = ref.watch(quotesProvider).value ?? const [];
+    final templates = ref.watch(invoiceTemplatesProvider).value ?? const [];
+    final origin = quotes.any((q) => q.invoiceId == id)
+        ? 'Su cotización vuelve a esperar respuesta'
+        : templates.any((t) => t.lastInvoiceId == id && t.issuedThisMonth(now))
+        ? 'La de ${Dates.month(now)} vuelve a quedar por registrar'
+        : null;
+    return _invoice.paidOn == null
+        ? origin ?? 'Deja de contar en lo que te deben y en tu IVA'
+        : sentences(['El movimiento del pago se queda', ?origin]);
   }
 
   @override
@@ -192,7 +212,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               label: i.client,
               value: i.total,
               caption: status == InvoiceStatus.paid
-                  ? 'Pagada el ${Dates.dayMonth(i.paidOn!)}.'
+                  ? 'Pagada el ${Dates.day(i.paidOn!, now)}.'
                   : '${Dates.dueLabel(i.due, now)}.',
               captionColor: status == InvoiceStatus.overdue ? c.danger : null,
             ),
@@ -237,6 +257,11 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               ),
             ),
       children: [
+        FreshnessNotice([
+          invoicesProvider,
+          transactionsProvider,
+          paymentLinksProvider,
+        ]),
         if (match != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
@@ -244,7 +269,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               icon: AppIcons.reconcile,
               title: 'Parece que ya te pagó',
               message:
-                  'El ${Dates.dayMonth(match.deposit.date)} entraron '
+                  'El ${Dates.day(match.deposit.date, now)} entraron '
                   '${Cop.format(match.deposit.amount)}: '
                   '«${match.deposit.title}». ¿Es el pago de esta factura?',
             ),
@@ -258,8 +283,11 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               FactRow.money('IVA del 19 %', i.iva)
             else
               const FactRow('IVA', 'No cobra'),
-            if (status == InvoiceStatus.paid)
-              FactRow('Vencía el', Dates.dayMonth(i.due)),
+            // Sin pagar, las dos fechas están en los extremos del plazo.
+            if (status == InvoiceStatus.paid) ...[
+              FactRow('La hiciste el', Dates.day(i.issued, now)),
+              FactRow('Vencía el', Dates.day(i.due, now)),
+            ],
           ],
         ),
         if (status == InvoiceStatus.paid) _Payment(i, now: now),
@@ -275,9 +303,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
                     tint: Tint(c.dangerInk, c.dangerSoft),
                   ),
                   title: 'Eliminar factura',
-                  subtitle: status == InvoiceStatus.paid
-                      ? 'El movimiento del pago se queda'
-                      : 'Deja de contar en lo que te deben y en tu IVA',
+                  subtitle: _whatDeletingDoes(),
                   showChevron: false,
                   onTap: busy ? null : _delete,
                 ),
@@ -300,7 +326,7 @@ class _Payment extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final payment = (ref.watch(transactionsProvider).value ?? const [])
-        .where((t) => invoicesPaidBy(t).contains(invoice.number))
+        .where((t) => invoicesPaidBy(t, [invoice]).isNotEmpty)
         .firstOrNull;
     if (payment == null) return const SizedBox.shrink();
     return Section(

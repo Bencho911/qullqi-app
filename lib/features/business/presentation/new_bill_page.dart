@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
     show isName;
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
@@ -29,8 +31,10 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
   final _concept = TextEditingController();
   final _conceptFocus = FocusNode();
   final _amountFocus = FocusNode();
+  final _request = RequestKey();
   late final DateTime _today = dateOnly(ref.read(nowProvider));
-  late DateTime _due = _today.add(const Duration(days: _usualTerm));
+  late DateTime _boughtOn = _today;
+  late DateTime _due = daysAfter(_today, _usualTerm);
   int _amount = 0;
   String _categoryId = Categories.other.id;
   bool _tried = false;
@@ -49,10 +53,16 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
       _concept.text.isNotEmpty ||
       _amount > 0 ||
       _categoryId != Categories.other.id ||
-      daysBetween(_today, _due) != _usualTerm;
+      _boughtOn != _today ||
+      daysBetween(_boughtOn, _due) != _usualTerm;
 
   bool get _valid =>
       isName(_supplier.text) && isName(_concept.text) && _amount > 0;
+
+  void _boughtOnDay(DateTime day) => setState(() {
+    _due = dueWhenMoved(_due, was: _boughtOn, to: day, usual: _terms);
+    _boughtOn = day;
+  });
 
   Future<void> _pickCategory() async {
     final picked = await pickFromSheet<String>(
@@ -77,15 +87,25 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             supplier: _supplier.text,
             concept: _concept.text,
             amount: _amount,
+            boughtOn: _boughtOn,
             due: _due,
             categoryId: _categoryId,
+            requestId: _request.of((
+              _supplier.text,
+              _concept.text,
+              _amount,
+              _boughtOn,
+              _due,
+              _categoryId,
+            )),
           ),
       failed: 'No pudimos registrar el pago. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
     showToast(
       context,
-      'Le debes ${Cop.format(_amount)} a ${_supplier.text.trim()}',
+      'Registramos que le debes ${Cop.format(_amount)} a '
+      '${_supplier.text.trim()}',
     );
     context.finish();
   }
@@ -149,9 +169,18 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             onChanged: (v) => setState(() => _amount = v ?? 0),
           ),
           const SizedBox(height: AppSpace.lg),
+          PastDayField(
+            label: '¿Cuándo le compraste?',
+            verb: 'Le compraste el',
+            value: _boughtOn,
+            today: _today,
+            onChanged: _boughtOnDay,
+          ),
+          const SizedBox(height: AppSpace.md),
           DueField(
             label: '¿Cuándo vence?',
             days: _terms,
+            from: _boughtOn,
             value: _due,
             today: _today,
             onChanged: (d) => setState(() => _due = d),

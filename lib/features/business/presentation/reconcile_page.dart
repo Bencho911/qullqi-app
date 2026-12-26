@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -21,6 +23,12 @@ import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+
+/// De donde salen las propuestas.
+final List<ProviderBase<Object?>> _sources = [
+  invoicesProvider,
+  transactionsProvider,
+];
 
 /// Pagos por confirmar: de a uno, si este depósito es el pago de esa factura.
 /// Así no se cobra dos veces ni quedan "sin pagar" facturas que ya llegaron.
@@ -59,7 +67,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
     final number = s.invoice.number;
     _saving = (match: s, yes: yes);
     final ok = await runBusy(
-      () => yes ? ledger.confirm(s) : dismissed.dismiss(s.id),
+      () => yes ? ledger.confirm(s) : dismissed.add(s.id),
       failed: yes
           ? 'No pudimos confirmarlo. La factura sigue sin pagar.'
           : 'No pudimos guardar tu respuesta. Intenta de nuevo.',
@@ -77,7 +85,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
       context,
       yes ? 'La factura $number quedó pagada' : 'Listo, no es el de $number',
       undo: () async {
-        await (yes ? ledger.undoConfirm(s) : dismissed.restore(s.id));
+        await (yes ? ledger.undoConfirm(s) : dismissed.remove(s.id));
         if (mounted) setState(() => _answers.remove(s.id));
       },
       undone: 'Te lo preguntamos otra vez',
@@ -102,10 +110,11 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           AsyncView(
             value: suggestions,
             what: 'tus pagos por confirmar',
-            onRetry: () =>
-                retryAll(ref, [invoicesProvider, transactionsProvider]),
+            onRetry: () => retryAll(ref, _sources),
+            loading: const LoadingRows(count: 3),
             builder: (_) => _Done(paid: _answers.values.toList()),
           ),
+          FreshnessNotice(_sources),
         ],
       );
     }
@@ -137,7 +146,10 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           onPressed: busy ? null : () => _answer(current, yes: false),
         ),
       ),
-      children: [_Turn(id: current.id, child: _Evidence(current))],
+      children: [
+        FreshnessNotice(_sources),
+        _Turn(id: current.id, child: _Evidence(current)),
+      ],
     );
   }
 }
@@ -193,7 +205,7 @@ class _Question extends StatelessWidget {
           Semantics(
             header: true,
             liveRegion: true,
-            child: Text(
+            child: TitleText(
               '¿Este depósito de ${Cop.format(m.deposit.amount)} es el pago de '
               'la factura ${m.invoice.number} de ${m.invoice.client}?',
               style: AppTypography.title.copyWith(color: c.ink),
@@ -218,6 +230,7 @@ class _Evidence extends ConsumerWidget {
     final account = (ref.watch(accountsProvider).value ?? const [])
         .where((a) => a.id == m.deposit.accountId)
         .firstOrNull;
+    final now = ref.watch(nowProvider);
     final gap = Cop.format(m.difference.abs());
     final late = daysBetween(m.invoice.due, m.deposit.date) > 0;
 
@@ -225,9 +238,8 @@ class _Evidence extends ConsumerWidget {
         RowTile(
           leading: LeadingIcon(
             matches ? AppIcons.check : AppIcons.warning,
-            tint: matches
-                ? Tint(c.income, c.incomeSoft)
-                : Tint(c.warning, c.warningSoft),
+            // Lo que coincide va en tinta: el verde es de la plata que entra.
+            tint: matches ? null : Tint(c.warning, c.warningSoft),
           ),
           title: title,
           subtitle: subtitle,
@@ -253,11 +265,11 @@ class _Evidence extends ConsumerWidget {
           RowTile(
             leading: const LeadingIcon(AppIcons.calendar),
             title:
-                'Entró el ${Dates.dayMonth(m.deposit.date)}'
+                'Entró el ${Dates.day(m.deposit.date, now)}'
                 '${account == null ? '' : ' a ${account.shortName}'}',
             subtitle:
                 'La factura ${late ? 'venció' : 'vence'} el '
-                '${Dates.dayMonth(m.invoice.due)}',
+                '${Dates.day(m.invoice.due, now)}',
           ),
           if (isLargeText(context))
             Padding(

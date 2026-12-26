@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -52,7 +53,7 @@ class IvaPage extends ConsumerWidget {
           ? _IvaHeader(iva, now: now)
           : open.hasError
           ? const SizedBox.shrink()
-          : const SkySkeleton(),
+          : termSkeleton,
       footer: !payable
           ? null
           : ActionBar(
@@ -77,14 +78,11 @@ class IvaPage extends ConsumerWidget {
           value: open,
           what: 'tu IVA',
           onRetry: retry,
+          loading: const LoadingRows(),
           builder: (open) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StaleNotice(
-                sources: [invoices, txs],
-                what: 'tu IVA',
-                onRetry: retry,
-              ),
+              FreshnessNotice([invoicesProvider, transactionsProvider]),
               _Calculation(open.first),
               if (running != null)
                 Section(
@@ -95,8 +93,8 @@ class IvaPage extends ConsumerWidget {
                       title: 'IVA de ${running.label}',
                       subtitle:
                           'Se cierra el '
-                          '${Dates.dayMonth(_lastDay(running.period))}. Se '
-                          'paga hacia el ${Dates.dayMonth(running.due)}',
+                          '${Dates.day(_lastDay(running.period), now)}. Se '
+                          'paga hacia el ${Dates.day(running.due, now)}',
                       value: RowAmount(running.toPay),
                       showChevron: false,
                     ),
@@ -124,7 +122,7 @@ class _IvaHeader extends StatelessWidget {
     final period = iva.period;
     final closed = period.closedOn(now);
     const horizon = MoneySummary.horizonDaysDefault;
-    final day = Dates.dayMonth(iva.due);
+    final day = Dates.day(iva.due, now);
     final left = daysBetween(now, iva.due);
     final when = left < 0
         ? 'La fecha de referencia fue el $day: confirma la tuya. Sigue '
@@ -215,6 +213,12 @@ class _IvaRow extends StatelessWidget {
       leading: const LeadingIcon(AppIcons.invoice),
       title: i.client,
       subtitle: '${i.number} por ${Cop.format(i.total)}',
+      // A la vista se sabe que la cifra es el IVA; al oírla, no.
+      semanticLabel: Cop.spokenRow([
+        i.client,
+        'Factura ${i.number} por ${Cop.format(i.total)}',
+        'IVA: ${Cop.format(i.iva)}',
+      ]),
       value: RowAmount(i.iva),
       onTap: () => context.push(Routes.invoice(i.id)),
     );
