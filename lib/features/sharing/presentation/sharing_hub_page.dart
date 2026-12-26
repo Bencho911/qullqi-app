@@ -110,7 +110,7 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NetFigure(overview.totals, label: 'Con otras personas'),
+        NetFigure(overview.totals),
         PeopleTerrain(
           showAmounts: false,
           people: [
