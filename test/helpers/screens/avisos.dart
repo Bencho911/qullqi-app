@@ -23,6 +23,14 @@ Future<void> _allow(WidgetTester t, [String? then]) async {
 /// La hoja «+», los ajustes de avisos y los Avisos.
 final List<AppScreen> noticeScreens = [
   const AppScreen('20-hoja-agregar', Routes.home, act: _openAdd),
+  const AppScreen(
+    '20b-hoja-agregar-movimientos',
+    Routes.transactions,
+    act: _openAdd,
+  ),
+  const AppScreen('20c-hoja-agregar-planes', Routes.budgets, act: _openAdd),
+  const AppScreen('20d-hoja-agregar-metas', Routes.goals, act: _openAdd),
+  const AppScreen('20e-hoja-agregar-cuentas', Routes.accounts, act: _openAdd),
   const AppScreen('96-avisos-ajustes', Routes.notificationSettings),
   AppScreen(
     '96b-avisos-permiso',

@@ -67,7 +67,9 @@ class AppShell extends ConsumerWidget {
 
     void select(int i) {
       if (i == index) ref.read(tabReselectedProvider.notifier).ping();
-      navigationShell.goBranch(i, initialLocation: i == index);
+      // Con su dirección, también al tocar la que ya está abierta: la de Planes
+      // dice en qué sección se está.
+      navigationShell.goBranch(i);
     }
 
     void add() => showAddSheet(context, ref);
