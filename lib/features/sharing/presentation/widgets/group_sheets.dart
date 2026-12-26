@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -123,10 +124,12 @@ class _PaidFormState extends State<_PaidForm> {
           'hicieron y los anotamos en ${a.group.name}.',
         ),
         for (final t in a.transfers)
-          CheckTile(
-            label: paidBackLine(a.person(t.from), a.person(t.to), t.amount),
+          _PaidRow(
+            from: a.person(t.from),
+            to: a.person(t.to),
+            amount: t.amount,
             value: _paid.contains(t),
-            onChanged: (on) => setState(() {
+            onChanged: ({required on}) => setState(() {
               on ? _paid.add(t) : _paid.remove(t);
             }),
           ),
@@ -151,6 +154,42 @@ class _PaidFormState extends State<_PaidForm> {
       ],
     );
   }
+}
+
+/// Un pago que falta, con su casilla: quién le pagó a quién y, a la derecha,
+/// cuánto.
+class _PaidRow extends StatelessWidget {
+  const _PaidRow({
+    required this.from,
+    required this.to,
+    required this.amount,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Person from;
+  final Person to;
+  final int amount;
+  final bool value;
+  final void Function({required bool on}) onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      checked: value,
+      child: RowTile(
+        padding: checkPadding,
+        leading: CheckMark(value: value),
+        title: paidBackLine(from, to),
+        value: MoneyText(amount, animate: false),
+        semanticLabel: paidBackLine(from, to, amount, Cop.spoken),
+        onTap: () {
+          Haptics.select();
+          onChanged(on: !value);
+        },
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:inti/app/routes.dart';
 import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -13,6 +11,7 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/ask_sheet.dart';
 import 'package:inti/features/sharing/presentation/widgets/share_rows.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// En qué se suele ir la plata de un grupo, para no escribirlo.
 const _ideas = <GroupKind, List<String>>{
@@ -86,10 +85,10 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
               '${split.shares}',
             )),
           ),
-      failed: 'No pudimos guardar el gasto. Lo que escribiste sigue aquí.',
+      failed: 'No pudimos agregar el gasto. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    showToast(context, 'Anotamos $_title en ${g.name}');
+    showToast(context, 'Agregamos $_title a ${g.name}');
     context.finish();
   }
 
@@ -102,7 +101,10 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
     done: 'Usar este nombre',
     suggestions: _ideas[g.kind]!,
     onChanged: (v) => setState(() => _title = v),
+    validate: (v) => v.isEmpty ? _titleMissing : null,
   );
+
+  static const _titleMissing = 'Escribe qué fue el gasto.';
 
   void _askShare(Person p, int current) => unawaited(
     askShare(
@@ -143,9 +145,9 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
       title: '¿Descartar este gasto?',
       confirmLabel: 'Descartar gasto',
       child: KeypadPage(
-        title: 'Gasto en ${g.name}',
+        title: 'Agregar gasto',
         amount: AmountDisplay(
-          label: '¿Cuánto fue?',
+          label: '¿Cuánto gastaron en ${g.name}?',
           digits: _digits,
           error: _tried && _amount <= 0 ? 'Escribe cuánto fue.' : null,
         ),
@@ -155,9 +157,7 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
             value: _title.isEmpty ? 'Escribe o elige' : _title,
             placeholder: _title.isEmpty,
             semanticValue: _title.isEmpty ? 'Falta' : null,
-            error: _tried && _title.isEmpty
-                ? 'Escribe qué fue el gasto.'
-                : null,
+            error: _tried && _title.isEmpty ? _titleMissing : null,
             onTap: () => unawaited(_askTitle(g)),
           ),
           const SizedBox(height: AppSpace.xs),
@@ -196,35 +196,24 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
           onChanged: (d) => setState(() => _digits = d),
         ),
         action: AppButton(
-          label: 'Guardar gasto',
+          label: 'Agregar gasto',
           loading: busy,
-          loadingLabel: 'Guardando…',
+          loadingLabel: 'Agregando…',
           onPressed: () => _save(g),
         ),
       ),
     );
   }
 
-  /// Sin el grupo no hay entre quiénes repartir: carga, falla o ya no existe.
-  Widget _missing(AsyncValue<List<SharedGroup>> groups) => AppPage(
+  /// Sin el grupo no hay entre quiénes repartir.
+  Widget _missing(AsyncValue<List<SharedGroup>> groups) => MissingPage(
     title: 'Agregar gasto',
     modal: true,
-    showTitle: false,
-    children: [
-      switch (groups) {
-        AsyncValue(hasValue: true) => StateView(
-          mood: StateMood.nothing,
-          title: 'Este grupo ya no existe',
-          message: 'Puede que lo hayas eliminado.',
-          actionLabel: 'Ver tus grupos',
-          onAction: () => context.pushReplacement(Routes.groups),
-        ),
-        AsyncError() => LoadError(
-          what: 'este grupo',
-          onRetry: () => ref.invalidate(groupsProvider),
-        ),
-        _ => const LoadingRows(what: 'este grupo', count: 3),
-      },
-    ],
+    what: 'este grupo',
+    value: groups,
+    onRetry: () => ref.invalidate(groupsProvider),
+    skeleton: const SkySkeleton(caption: false),
+    rows: 3,
+    gone: groupGone(context),
   );
 }

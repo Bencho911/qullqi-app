@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -30,39 +31,95 @@ class ShareRow extends StatelessWidget {
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
 
+  /// Dónde empieza el nombre: después de la casilla.
+  static final double _nameStart = checkPadding.left + AppSize.touch;
+
+  /// Lo que se dice a la derecha: cuánto le toca o que no entra.
+  String? get _said => share == null
+      ? 'No entra'
+      : total > 0
+      ? Cop.format(share!)
+      : null;
+
+  /// Si el nombre y su valor caben en la misma línea sin partir ninguno.
+  bool _fits(BuildContext context, double width) {
+    final said = _said;
+    if (said == null) return true;
+    final value = longestWord(context, said, AppTypography.label);
+    return _nameStart +
+            longestWord(context, person.label, AppTypography.strong) +
+            AppSpace.xs +
+            value +
+            (share == null ? 0 : AppSpace.md * 2) +
+            AppSpace.gutter <=
+        width;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final value = share;
-    return Padding(
-      padding: const EdgeInsets.only(right: AppSpace.gutter),
-      child: Row(
-        children: [
-          Expanded(
-            child: CheckTile(
-              padding: const EdgeInsets.only(left: AppSpace.gutter),
-              label: person.label,
-              value: value != null,
-              onChanged: onToggle,
-            ),
+    final said = _said;
+    final on = share != null;
+    final toggle = MergeSemantics(
+      child: RowInk(
+        onTap: () {
+          Haptics.select();
+          onToggle(!on);
+        },
+        child: Padding(
+          padding: checkPadding.copyWith(right: 0),
+          child: Row(
+            children: [
+              CheckMark(value: on),
+              Expanded(
+                child: TitleText(
+                  person.label,
+                  style: AppTypography.strong.copyWith(
+                    color: on ? c.ink : c.inkMuted,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: AppSpace.xs),
-          if (value == null)
-            Text(
-              'No entra',
-              style: AppTypography.small.copyWith(color: c.inkMuted),
-            )
-          else if (total > 0)
-            AppChip(
-              label: Cop.format(value),
-              selected: fixed,
-              semanticLabel:
-                  '${person.isMe ? 'Te tocan' : 'Le tocan a ${person.name}'} '
-                  '${Cop.spoken(value)}. Cambiar',
-              onTap: onEdit,
-            ),
-        ],
+        ),
       ),
+    );
+    if (said == null) return toggle;
+    final value = on
+        ? AppChip(
+            label: said,
+            selected: fixed,
+            semanticLabel:
+                '${person.isMe ? 'Te tocan' : 'Le tocan a ${person.name}'} '
+                '${Cop.spoken(share!)}. Cambiar',
+            onTap: onEdit,
+          )
+        : Text(said, style: AppTypography.small.copyWith(color: c.inkMuted));
+    return LayoutBuilder(
+      builder: (context, box) => _fits(context, box.maxWidth)
+          ? Row(
+              children: [
+                Expanded(child: toggle),
+                const SizedBox(width: AppSpace.xs),
+                value,
+                const SizedBox(width: AppSpace.gutter),
+              ],
+            )
+          // Con letra grande, el valor baja a su propia línea.
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                toggle,
+                Padding(
+                  padding: EdgeInsets.only(
+                    left: _nameStart,
+                    right: AppSpace.gutter,
+                    bottom: AppSpace.xs,
+                  ),
+                  child: value,
+                ),
+              ],
+            ),
     );
   }
 }
@@ -126,17 +183,23 @@ Future<void> askShare(
   title: person.isMe
       ? '¿Cuánto te toca a ti?'
       : '¿Cuánto le toca a ${person.name}?',
-  builder: (context) =>
-      _ShareForm(fixed: fixed, current: current, onChanged: onChanged),
+  builder: (context) => _ShareForm(
+    label: person.isMe ? 'Te corresponde' : 'Le corresponde',
+    fixed: fixed,
+    current: current,
+    onChanged: onChanged,
+  ),
 );
 
 class _ShareForm extends StatelessWidget {
   const _ShareForm({
+    required this.label,
     required this.fixed,
     required this.current,
     required this.onChanged,
   });
 
+  final String label;
   final int? fixed;
   final int current;
   final ValueChanged<int?> onChanged;
@@ -146,7 +209,7 @@ class _ShareForm extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       MoneyField(
-        label: 'Le corresponde',
+        label: label,
         initial: fixed,
         hint: Cop.format(current).substring(1),
         autofocus: true,

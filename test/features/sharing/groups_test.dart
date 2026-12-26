@@ -164,10 +164,25 @@ void main() {
     testWidgets('con varios pagos se marcan los que ya se hicieron', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.group('g-viaje'));
       await tapText(tester, 'Quedar a mano');
       expect(find.text('Anotar 2 pagos'), findsOneWidget);
-      await tapText(tester, r'Andrés le pagó $370.000 a Laura');
+      // Se oye entero, con la cifra como se dice y si está marcado.
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Andrés le pagó 370.000 pesos a Laura'),
+        ),
+        isSemantics(isChecked: true, hasTapAction: true),
+      );
+      await tapText(tester, 'Andrés le pagó a Laura');
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Andrés le pagó 370.000 pesos a Laura'),
+        ),
+        isSemantics(isChecked: false, hasTapAction: true),
+      );
+      handle.dispose();
       await tapText(tester, 'Anotar 1 pago');
       expect(find.text(r'Le pagaste $160.000 a Laura'), findsOneWidget);
       expect(find.text('Estás a mano'), findsOneWidget);
@@ -177,8 +192,8 @@ void main() {
     testWidgets('sin marcar ninguno dice qué falta', (tester) async {
       await openRoute(tester, Routes.group('g-viaje'));
       await tapText(tester, 'Quedar a mano');
-      await tapText(tester, r'Andrés le pagó $370.000 a Laura');
-      await tapText(tester, r'Le pagaste $160.000 a Laura');
+      await tapText(tester, 'Andrés le pagó a Laura');
+      await tapText(tester, 'Le pagaste a Laura');
       await tapText(tester, 'Anotar pagos');
       expect(find.text('Marca al menos un pago.'), findsOneWidget);
     });
@@ -504,7 +519,11 @@ void main() {
         tester,
         Routes.addSharedExpense('g-casa'),
       );
-      await tapText(tester, 'Guardar gasto');
+      // La acción se llama igual en el botón que la abre, en el título, en el
+      // botón que la termina y en el aviso.
+      expect(find.text('Agregar gasto'), findsNWidgets(2));
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(find.text('Escribe cuánto fue.'), findsOneWidget);
       expect(find.text('Escribe qué fue el gasto.'), findsOneWidget);
       await typeAmount(tester, 60001);
@@ -513,8 +532,8 @@ void main() {
       await tapText(tester, 'Escribe o elige');
       await writeIn(tester, 'Nombre del gasto', 'Gas');
       await tapText(tester, 'Usar este nombre');
-      await tapText(tester, 'Guardar gasto');
-      expect(find.text('Anotamos Gas en Casa'), findsOneWidget);
+      await tapText(tester, 'Agregar gasto', index: 1);
+      expect(find.text('Agregamos Gas a Casa'), findsOneWidget);
       await goTo(tester, container, Routes.group('g-casa'));
       // Laura ya debía 30.000 y ahora le tocan otros 30.000.
       expect(find.text(r'Laura te debe $60.000'), findsOneWidget);
@@ -533,6 +552,17 @@ void main() {
       expect(find.text(r'Cuadra: entre todos suman $90.000.'), findsOneWidget);
     });
 
+    testWidgets('lo que te toca a ti lo pregunta hablándote a ti', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.addSharedExpense('g-viaje'));
+      await typeAmount(tester, 90000);
+      await tapText(tester, r'$30.000');
+      expect(find.text('¿Cuánto te toca a ti?'), findsOneWidget);
+      expect(find.text('Te corresponde'), findsOneWidget);
+      expect(find.text('Le corresponde'), findsNothing);
+    });
+
     testWidgets('dice si falta o sobra y no deja guardar así', (tester) async {
       final groups = TestGroups();
       await openRoute(
@@ -547,14 +577,14 @@ void main() {
       await tapText(tester, 'Laura', index: 1);
       expect(find.text('No entra'), findsOneWidget);
       await tapText(tester, r'$60.000', index: 1);
-      await writeIn(tester, 'Le corresponde', '45000');
+      await writeIn(tester, 'Te corresponde', '45000');
       await tapText(tester, 'Usar este valor');
       expect(find.text(r'Faltan $15.000 por repartir.'), findsOneWidget);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(groups.saved, 0);
       await tapText(tester, r'$45.000');
       await tapText(tester, 'Volver a partes iguales');
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(groups.saved, 1);
     });
 
@@ -564,7 +594,7 @@ void main() {
       await openRoute(tester, Routes.addSharedExpense('g-casa'));
       await tapText(tester, 'Tú', index: 1);
       await tapText(tester, 'Laura', index: 1);
-      await tapText(tester, 'Guardar gasto');
+      await tapText(tester, 'Agregar gasto', index: 1);
       expect(find.text('Marca al menos a una persona.'), findsOneWidget);
     });
 
@@ -578,10 +608,10 @@ void main() {
       await typeAmount(tester, 60000);
       await tapText(tester, 'Escribe o elige');
       await tapText(tester, 'Mercado');
-      await tester.tap(find.text('Guardar gasto'));
+      await tester.tap(find.text('Agregar gasto').last);
       await tester.pump();
-      expect(find.text('Guardando…'), findsOneWidget);
-      await tester.tap(find.text('Guardando…'), warnIfMissed: false);
+      expect(find.text('Agregando…'), findsOneWidget);
+      await tester.tap(find.text('Agregando…'), warnIfMissed: false);
       groups.gate!.complete();
       await tester.pumpAndSettle();
       expect(groups.saved, 1);
@@ -599,7 +629,7 @@ void main() {
       expect(find.text('No pudimos cargar este grupo'), findsOneWidget);
       groups.repair();
       await tapText(tester, 'Reintentar');
-      expect(find.text('Gasto en Casa'), findsOneWidget);
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
     });
 
     testWidgets('salir con algo elegido pregunta antes', (tester) async {
@@ -609,7 +639,17 @@ void main() {
       await closeTask(tester);
       expect(find.text('¿Descartar este gasto?'), findsOneWidget);
       await tapText(tester, 'Seguir editando');
-      expect(find.text('Gasto en Casa'), findsOneWidget);
+      expect(find.text('¿Cuánto gastaron en Casa?'), findsOneWidget);
+    });
+
+    testWidgets('la hoja del nombre no se da por terminada vacía', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.addSharedExpense('g-casa'));
+      await tapText(tester, 'Escribe o elige');
+      await tapText(tester, 'Usar este nombre');
+      expect(find.text('Escribe qué fue el gasto.'), findsOneWidget);
+      expect(find.text('Nombre del gasto'), findsOneWidget);
     });
   });
 
