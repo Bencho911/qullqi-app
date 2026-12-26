@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
@@ -403,6 +404,44 @@ void main() {
       expect(find.textContaining('Suma toda tu plata'), findsNWidgets(2));
     });
 
+    testWidgets('con el negocio oculto dice que igual lo suma', (tester) async {
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'session_user': _noBusiness},
+      );
+      // La renta y el 4x1000 son de la persona: la cifra no cambia.
+      expect(find.text(r'$8.071.000'), findsOneWidget);
+      expect(
+        find.textContaining('Suma también lo de tu negocio, que tienes oculto'),
+        findsNWidgets(2),
+      );
+      expect(find.textContaining('la personal y la del negocio'), findsNothing);
+    });
+
+    testWidgets('a quien no tiene negocio no le habla de uno', (tester) async {
+      final all = MockTransactionsRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await tester.runAsync(() async {
+        final business = (await all.watch().first).where(
+          (t) => t.ownership == Ownership.business,
+        );
+        await all.updateAll([
+          for (final t in business) t.copyWith(ownership: Ownership.personal),
+        ]);
+      });
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'session_user': _noBusiness},
+        overrides: [transactionsRepositoryProvider.overrideWithValue(all)],
+      );
+      expect(find.text(r'$8.071.000'), findsOneWidget);
+      expect(find.textContaining('negocio'), findsNothing);
+    });
+
     testWidgets('si falla una fuente no muestra ceros y reintenta todas', (
       tester,
     ) async {
@@ -417,6 +456,9 @@ void main() {
         find.text('No pudimos cargar tus cifras de impuestos'),
         findsOneWidget,
       );
+      // Es una parte de la pantalla: un aviso en su sitio, no otro paisaje.
+      expect(find.byType(SectionError), findsOneWidget);
+      expect(find.byType(StateView), findsNothing);
       expect(find.text(r'$0'), findsNothing);
       // Las fechas del documento no dependen de esas cifras: siguen ahí.
       expect(find.text('Retención en la fuente'), findsWidgets);

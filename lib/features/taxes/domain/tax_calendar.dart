@@ -293,7 +293,7 @@ class GmfEstimate {
     final base = all
         .where(
           (t) =>
-              t.kind == TransactionKind.expense &&
+              t.isExpense &&
               debitAccountIds.contains(t.accountId) &&
               t.ownership.visibleIn(scope) &&
               t.date.year == now.year &&
@@ -328,12 +328,9 @@ class YearSummary {
     required DateTime now,
   }) {
     final inYear = all.where(
-      (t) =>
-          t.date.year == now.year &&
-          t.ownership.visibleIn(scope) &&
-          !t.needsReview,
+      (t) => t.date.year == now.year && t.ownership.visibleIn(scope),
     );
-    final incomes = inYear.where((t) => t.kind == TransactionKind.income);
+    final incomes = inYear.where((t) => t.isIncome);
     final byCat = <String, int>{};
     for (final t in incomes) {
       byCat[t.categoryId] = (byCat[t.categoryId] ?? 0) + t.amount;
@@ -347,11 +344,7 @@ class YearSummary {
         for (final e in ranked) (Categories.byId(e.key), e.value),
       ],
       health: inYear
-          .where(
-            (t) =>
-                t.kind == TransactionKind.expense &&
-                t.categoryId == Categories.health.id,
-          )
+          .where((t) => t.isExpense && t.categoryId == Categories.health.id)
           .fold(0, (s, t) => s + t.amount),
     );
   }
