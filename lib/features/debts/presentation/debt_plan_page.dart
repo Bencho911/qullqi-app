@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -46,7 +49,8 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider);
+    // Con el negocio oculto no se ofrece ir a ver sus tarjetas.
+    final accounts = ref.watch(visibleAccountsProvider);
     final scope = ref.watch(scopeProvider);
     final all = debtsOf(accounts.value ?? const []);
     final debts = debtsOf(
@@ -56,7 +60,7 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
       return AppPage.sky(
         title: 'Plan para tus tarjetas',
         actions: const [ScopeAction()],
-        header: accounts.hasValue || accounts.hasError
+        header: accounts.hasValue || accounts.failed
             ? const SizedBox.shrink()
             : const SkySkeleton(chart: AppSpace.xxl, ground: 160),
         children: [
@@ -64,7 +68,9 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
             value: accounts,
             what: 'tus tarjetas',
             onRetry: () => ref.invalidate(accountsProvider),
-            loading: const LoadingRows(),
+            loading: LoadingRows(
+              onRetry: () => ref.invalidate(accountsProvider),
+            ),
             builder: (_) => _NoDebt(scope: scope, elsewhere: all.isNotEmpty),
           ),
         ],
@@ -118,6 +124,7 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
         ],
       ),
       children: [
+        FreshnessNotice([accountsProvider]),
         ExtraPicker(
           minimums: minimums,
           extra: _extra,
@@ -188,19 +195,43 @@ class _DebtPlanPageState extends ConsumerState<DebtPlanPage> {
             ],
           ),
         const SizedBox(height: AppSpace.lg),
-        TrustNote(_assumptions(debts), icon: AppIcons.info),
+        _Assumptions(debts: debts),
       ],
     );
   }
+}
 
-  static String _assumptions(List<DebtInput> debts) {
+/// Con qué se hizo la cuenta y qué se tuvo que suponer.
+class _Assumptions extends StatelessWidget {
+  const _Assumptions({required this.debts});
+
+  final List<DebtInput> debts;
+
+  @override
+  Widget build(BuildContext context) {
+    String names(bool Function(DebtInput) which) =>
+        debts.where(which).map((d) => d.name).join(' ni de ');
+    final noRate = names((d) => d.rateAssumed);
+    final noMinimum = names((d) => d.minimumAssumed);
+    final share = Cop.percent(assumedMinimum * 100);
     const base =
         'Es un estimado: usa la tasa y el pago mínimo de cada tarjeta, y '
         'supone que no compras nada más con ellas.';
-    final guessed = debts.where((d) => d.rateAssumed).map((d) => d.name);
-    if (guessed.isEmpty) return base;
-    return '$base No sabemos la tasa de ${guessed.join(' ni de ')}: usamos '
-        '${perYear(assumedCardRate)}.';
+    final minimum =
+        'No sabemos el pago mínimo de $noMinimum: suponemos el $share de lo '
+        'que debes.';
+    final text = sentences([
+      base,
+      if (noRate.isNotEmpty)
+        'No sabemos la tasa de $noRate: usamos ${perYear(assumedCardRate)}.',
+      if (noMinimum.isNotEmpty) minimum,
+    ]);
+    // La nota no convierte "•• 4521" para el lector.
+    return Semantics(
+      label: Cop.spokenIn(text) ?? text,
+      excludeSemantics: true,
+      child: TrustNote(text, icon: AppIcons.info),
+    );
   }
 }
 

@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/theme/app_colors.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/debts/domain/card_debts.dart';
@@ -66,6 +70,16 @@ class _BrokenInvestments implements InvestmentsRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _NoInvestments implements InvestmentsRepository {
+  const _NoInvestments();
+
+  @override
+  Stream<List<Investment>> watch() => Stream.value(const []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Account _card(
   String id, {
   int debt = 1000000,
@@ -87,6 +101,26 @@ Account _card(
 
 Override _cards(List<Account> cards) =>
     accountsRepositoryProvider.overrideWith((_) => _Accounts(cards));
+
+/// Lo que el lector diría solo si cambiara ahora.
+List<SemanticsNode> _live(WidgetTester tester) {
+  final out = <SemanticsNode>[];
+  void visit(SemanticsNode n) {
+    if (n.getSemanticsData().flagsCollection.isLiveRegion &&
+        !n.isMergedIntoParent) {
+      out.add(n);
+    }
+    n.visitChildren((c) {
+      visit(c);
+      return true;
+    });
+  }
+
+  visit(
+    tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!,
+  );
+  return out;
+}
 
 void main() {
   final now = DateTime(2026, 10, 24, 14, 45);
@@ -200,6 +234,17 @@ void main() {
       );
       expect(changeRatio(zero.personal), 0);
       expect(changeOf(const []), 0);
+      // Ni uno negativo: deber "un 35 % más" no dice cuánto cambió.
+      final owing = buildDemoHistory(
+        personalNow: -1000000,
+        businessNow: 0,
+        now: now,
+      );
+      expect(changeOf(owing.personal), isNegative);
+      expect(changeRatio(owing.personal), 0);
+      final crossed = [NetWorthPoint(now, 1000), NetWorthPoint(now, -500)];
+      expect(changeRatio(crossed), 0);
+      expect(changeRatio(crossed.reversed.toList()), 0);
     });
   });
 
@@ -366,8 +411,9 @@ void main() {
     testWidgets('valor, período y de qué está hecho', (tester) async {
       await openRoute(tester, Routes.netWorth);
       expect(find.text(r'$22.623.800'), findsOneWidget);
+      // Cuánto cambió, también en proporción. Es un estimado: sin decimales.
       expect(
-        find.text(r'Unos $1.109.256 más que hace 3 meses.'),
+        find.text('Unos \$1.109.256 más que hace 3 meses, cerca del 5\u00A0%.'),
         findsOneWidget,
       );
       expect(find.textContaining('son un estimado'), findsOneWidget);
@@ -433,7 +479,9 @@ void main() {
       final chart = find.bySemanticsLabel('Cómo ha cambiado tu patrimonio');
       expect(tester.getSemantics(chart).value, 'Hoy: 22.623.800 pesos');
       expect(
-        find.bySemanticsLabel('Unos 1.109.256 pesos más que hace 3 meses.'),
+        find.bySemanticsLabel(
+          'Unos 1.109.256 pesos más que hace 3 meses, cerca del 5\u00A0%.',
+        ),
         findsOne,
       );
       tester.semantics.performAction(
@@ -443,6 +491,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSemantics(chart).value, startsWith('18 de octubre: '));
       handle.dispose();
+    });
+
+    testWidgets('si debes más de lo que tienes, no hay porcentaje', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.netWorth,
+        overrides: [
+          _cards([_card('uno')]),
+          investmentsRepositoryProvider.overrideWith(
+            (_) => const _NoInvestments(),
+          ),
+        ],
+      );
+      expect(find.text(r'−$1.000.000'), findsOneWidget);
+      // "Cerca del 7 %" de una deuda no se entiende.
+      expect(
+        find.textContaining(
+          RegExp(r'^Unos \$[\d.]+ menos que hace 3 meses\.$'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('al cambiar el período, el lector dice cuánto cambió', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.netWorth);
+      List<String> spoken() => [
+        for (final n in _live(tester)) n.getSemanticsData().label,
+      ];
+      // Al abrir no hace falta: el lector ya dice la pantalla.
+      expect(spoken(), isEmpty);
+      await tapText(tester, '1 año');
+      expect(spoken(), [contains('que hace 1 año')]);
+      // Al recorrer la gráfica habla el deslizador, y nada más.
+      tester.semantics.performAction(
+        find.semantics.byLabel('Cómo ha cambiado tu patrimonio'),
+        SemanticsAction.decrease,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('que hoy'), findsOneWidget);
+      expect(spoken(), isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets('después de cambiar de vista tampoco se oye dos veces', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await openRoute(tester, Routes.netWorth);
+      unawaited(container.read(scopeProvider.notifier).select(Scope.personal));
+      await tester.pumpAndSettle();
+      // La cifra es otra: esa sí se dice.
+      expect(_live(tester).map((n) => n.getSemanticsData().label), [
+        'Patrimonio: 13.753.800 pesos',
+      ]);
+      tester.semantics.performAction(
+        find.semantics.byLabel('Cómo ha cambiado tu patrimonio'),
+        SemanticsAction.decrease,
+      );
+      await tester.pumpAndSettle();
+      expect(_live(tester), isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets('con un teclado físico, las flechas recorren la gráfica', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.netWorth);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      bool onChart() {
+        final node = FocusManager.instance.primaryFocus?.context;
+        return node?.findAncestorWidgetOfExactType<StepChart>() != null;
+      }
+
+      // Se llega con el tabulador, como a cualquier control.
+      for (var i = 0; i < 20 && !onChart(); i++) {
+        await press(LogicalKeyboardKey.tab);
+      }
+      expect(onChart(), isTrue);
+      await press(LogicalKeyboardKey.arrowLeft);
+      expect(find.text('El 18 de octubre'), findsOneWidget);
+      await press(LogicalKeyboardKey.home);
+      expect(find.text('El 26 de julio'), findsOneWidget);
+      // En la punta no se va a otro control.
+      await press(LogicalKeyboardKey.arrowLeft);
+      expect(onChart(), isTrue);
+      expect(find.text('El 26 de julio'), findsOneWidget);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(find.text('El 26 de julio'), findsNothing);
+      // Al pasar al siguiente control, vuelve a hoy.
+      await press(LogicalKeyboardKey.tab);
+      expect(onChart(), isFalse);
+      expect(find.text(r'$22.623.800'), findsOneWidget);
+      expect(find.textContaining('que hoy'), findsNothing);
     });
 
     testWidgets('sin las inversiones no se hace pasar por el total', (
@@ -470,6 +620,58 @@ void main() {
   });
 
   group('Pantalla del plan para tus tarjetas', () {
+    testWidgets('la opción sin elegir se ve como una opción', (tester) async {
+      await openRoute(tester, Routes.debtPlan);
+      final other = find.widgetWithText(RowTile, 'La más pequeña primero');
+      final ring = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: other, matching: find.byType(DecoratedBox)),
+          )
+          .map((d) => d.decoration)
+          .whereType<ShapeDecoration>()
+          .map((d) => d.shape)
+          .whereType<CircleBorder>()
+          .where((s) => s.side.width == 2);
+      final colors = Theme.of(tester.element(other)).extension<AppColors>()!;
+      expect(ring, isNotEmpty);
+      expect(ring.first.side.color, colors.lineStrong);
+    });
+
+    testWidgets('con el mínimo de este mes ya pagado, el plan no lo da por '
+        'cero', (tester) async {
+      await openRoute(
+        tester,
+        Routes.debtPlan,
+        overrides: [
+          _cards([_card('uno').applyDelta(100000)]),
+        ],
+      );
+      expect(
+        find.text(r'Además de los mínimos, que suman $100.000.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No sabemos el pago mínimo'), findsNothing);
+    });
+
+    testWidgets('el mínimo que no se sabe se supone, y se dice', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.debtPlan,
+        overrides: [
+          _cards([_card('uno', minimum: null)]),
+        ],
+      );
+      expect(
+        find.textContaining(
+          'No sabemos el pago mínimo de Banco uno ••\u00A01234: suponemos el '
+          '5 % de lo que debes.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('dice cuándo terminas y cuánto te ahorras', (tester) async {
       final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.debtPlan);

@@ -28,10 +28,14 @@ class AccountRow extends StatelessWidget {
     required this.now,
     super.key,
     this.showOwnership = false,
+    this.onTap,
   });
 
   final Account account;
   final DateTime now;
+
+  /// Por defecto abre su detalle.
+  final VoidCallback? onTap;
 
   /// Marca lo del negocio (solo en la vista Todo).
   final bool showOwnership;
@@ -45,9 +49,11 @@ class AccountRow extends StatelessWidget {
     final amount = a.isCard ? a.debt : a.balance;
     final (subtitle, color) = _status(context);
     final row = RowTile(
-      onTap: () => context.push(Routes.account(a.id)),
+      onTap: onTap ?? () => context.push(Routes.account(a.id)),
       leading: AccountBadge(a),
       title: a.listName,
+      // Un nombre largo baja de línea; no se corta.
+      titleMaxLines: 4,
       subtitle: subtitle,
       subtitleColor: color,
       tags: [if (business) const Tag('Negocio', tone: TagTone.business)],
@@ -109,6 +115,8 @@ class AccountRow extends StatelessWidget {
     if (due == null || (a.statementBalance ?? 0) == 0) {
       return (a.institution, null);
     }
+    // Con el mínimo cubierto ya no hay prisa ni nada vencido.
+    if (a.minimumCovered) return ('Ya cubriste el mínimo', null);
     final days = daysBetween(now, due);
     return (
       Dates.dueLabel(due, now),

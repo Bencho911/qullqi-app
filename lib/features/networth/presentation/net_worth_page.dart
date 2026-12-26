@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/core/async/combine.dart';
@@ -64,6 +65,7 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
       },
       children: switch (worth) {
         AsyncData(:final value) => [
+          FreshnessNotice(netWorthSources),
           if (!value.incomplete && history != null) ...[
             const SizedBox(height: AppSpace.sm),
             ChoiceChips<HistoryRange>(
@@ -87,13 +89,20 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
           _Have(worth: value),
           _Owe(debt: value.debt),
         ],
-        AsyncError() => [
+        AsyncError(:final isLoading) => [
           LoadError(
             what: 'tu patrimonio',
+            retrying: isLoading,
             onRetry: () => retryAll(ref, netWorthSources),
           ),
         ],
-        _ => const [LoadingRows(what: 'tu patrimonio', count: 3)],
+        _ => [
+          LoadingRows(
+            what: 'tu patrimonio',
+            count: 3,
+            onRetry: () => retryAll(ref, netWorthSources),
+          ),
+        ],
       },
     );
   }
@@ -137,12 +146,8 @@ class _Have extends ConsumerWidget {
           ],
         ),
         if (invested == null)
-          InlineNotice(
-            icon: AppIcons.offline,
-            title: 'No pudimos cargar tus inversiones',
-            message: 'Por eso tu patrimonio está incompleto.',
-            actionLabel: 'Reintentar',
-            onAction: () => ref.invalidate(investmentsProvider),
+          MissingInvestments(
+            retrying: ref.watch(investmentsProvider).isLoading,
           ),
       ],
     );

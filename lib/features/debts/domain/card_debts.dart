@@ -5,8 +5,9 @@ import 'package:inti/features/debts/domain/debt_plan.dart';
 /// que decir cuándo la usa ([DebtInput.rateAssumed]).
 const double assumedCardRate = 0.26;
 
-/// Parte de la deuda que se supone como mínimo si la tarjeta no lo trae.
-const double _assumedMinimum = 0.05;
+/// Parte de la deuda que se supone como mínimo si la tarjeta no lo trae. La
+/// pantalla también lo dice ([DebtInput.minimumAssumed]).
+const double assumedMinimum = 0.05;
 
 DebtInput _debtOf(Account a) => DebtInput(
   id: a.id,
@@ -14,7 +15,10 @@ DebtInput _debtOf(Account a) => DebtInput(
   balance: a.debt,
   annualRate: a.interestRate ?? assumedCardRate,
   rateAssumed: a.interestRate == null,
-  minimum: a.minimumPayment ?? (a.debt * _assumedMinimum).round(),
+  // El de cada mes, no lo que falta del de este: si ya se cubrió, el próximo
+  // lo vuelve a pedir.
+  minimum: a.monthlyMinimum ?? (a.debt * assumedMinimum).round(),
+  minimumAssumed: a.monthlyMinimum == null,
 );
 
 /// Las tarjetas con saldo, como deudas para planear.
@@ -26,12 +30,11 @@ List<DebtInput> debtsOf(Iterable<Account> accounts) => [
 /// Qué pasa si a esta tarjeta solo se le paga el mínimo. `null` si no se debe
 /// nada o si no se sabe su tasa o su mínimo: no se inventa un costo.
 DebtResult? minimumOnly(Account a) {
-  if (a.debt <= 0 || a.interestRate == null || a.minimumPayment == null) {
-    return null;
-  }
+  final minimum = a.monthlyMinimum;
+  if (a.debt <= 0 || a.interestRate == null || minimum == null) return null;
   return simulateDebtPlan(
     debts: [_debtOf(a)],
-    monthlyPayment: a.minimumPayment!,
+    monthlyPayment: minimum,
     strategy: DebtStrategy.avalanche,
     redirectFreed: false,
   );

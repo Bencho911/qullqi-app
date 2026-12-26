@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -57,7 +56,8 @@ class AccountConsent extends StatelessWidget {
         cannot: bank.supportsPayments
             ? 'Ver tu clave. Tampoco mover plata, si no lo permites abajo.'
             : 'Ver tu clave ni mover tu plata.',
-        revoke: 'En la cuenta, abajo, toca "Desconectar". Cuando quieras.',
+        revoke:
+            'En la cuenta, abajo, toca «Quitar ${bank.name}». Cuando quieras.',
       ),
       const SizedBox(height: AppSpace.lg),
       OwnershipField(value: ownership, onChanged: onOwnership),
@@ -144,6 +144,7 @@ class AccountConnected extends ConsumerWidget {
     required this.message,
     super.key,
     this.onAnother,
+    this.onUse,
   });
 
   final Account? account;
@@ -153,10 +154,19 @@ class AccountConnected extends ConsumerWidget {
   /// Volver a la lista para conectar otro banco.
   final VoidCallback? onAnother;
 
+  /// Volver con ella a lo que la estaba esperando (un gasto a medio escribir).
+  final VoidCallback? onUse;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final a = account;
     final fresh = onAnother != null;
+    void see() => context.finishTo(Routes.account(a!.id));
+    final (label, action) = onUse != null
+        ? ('Usar esta cuenta', onUse!)
+        : fresh && a != null
+        ? ('Ver la cuenta', see)
+        : ('Listo', () => context.finish());
     return ConnectOutcome(
       state: StateView(
         mood: StateMood.success,
@@ -164,12 +174,14 @@ class AccountConnected extends ConsumerWidget {
         message: message,
         extra: a == null
             ? null
-            : AccountRow(account: a, now: ref.watch(nowProvider)),
-        actionLabel: fresh && a != null ? 'Ver la cuenta' : 'Listo',
-        onAction: () => fresh && a != null
-            ? context.pushReplacement(Routes.account(a.id))
-            : context.pop(),
-        secondaryLabel: fresh ? 'Conectar otro banco' : null,
+            : AccountRow(
+                account: a,
+                now: ref.watch(nowProvider),
+                onTap: onUse ?? see,
+              ),
+        actionLabel: label,
+        onAction: action,
+        secondaryLabel: fresh && onUse == null ? 'Conectar otro banco' : null,
         onSecondary: onAnother,
       ),
     );

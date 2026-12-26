@@ -2,15 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/security/confirm_identity.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -25,6 +24,9 @@ import 'package:inti/features/move_money/presentation/widgets/move_review.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 
 enum _Step { form, review, sending, result }
+
+/// Aquí el efectivo no sirve: no se ofrece agregarlo.
+const String _addHint = 'Un banco o una billetera';
 
 /// Mover plata entre tus cuentas o pagar una tarjeta, en cuatro pasos: elegir,
 /// revisar, confirmar que eres tú y el resultado.
@@ -62,20 +64,38 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
   Account? _find(List<Account> all, String? id) =>
       all.where((a) => a.id == id).firstOrNull;
 
+  /// De dónde puede salir plata: Inti la mueve con el permiso de un banco.
+  static bool _isSource(Account a) => !a.isCard && !a.isManual;
+
   /// La elegida o, si no, la que más plata tiene entre las que se pueden usar.
+  /// Si ninguna se puede todavía, la primera: ella misma dice qué le falta.
   Account? _from(List<Account> all) {
-    final usable =
-        all
-            .where((a) => !a.isCard && a.paymentsEnabled && a.id != _toId)
-            .where((a) => a.status != ConnectionStatus.needsReconnect)
-            .toList()
-          ..sort((a, b) => b.balance.compareTo(a.balance));
-    return _find(all, _fromId) ?? usable.firstOrNull;
+    final sources = all.where((a) => _isSource(a) && a.id != _toId).toList()
+      ..sort((a, b) => b.balance.compareTo(a.balance));
+    final usable = sources.where(
+      (a) => a.paymentsEnabled && a.status != ConnectionStatus.needsReconnect,
+    );
+    return _find(all, _fromId) ?? usable.firstOrNull ?? sources.firstOrNull;
   }
 
   Account? _to(List<Account> all, Account? from) =>
       _find(all, _toId) ??
-      all.where((a) => a.id != from?.id && !a.isCard).firstOrNull;
+      all.where((a) => a.id != from?.id && _isSource(a)).firstOrNull;
+
+  /// Por qué no salen las que se llevan a mano, si hay alguna. A Efectivo se
+  /// llega por el cajero: [toCash] cuenta cómo queda anotado.
+  static String? _whyNotManual(List<Account> all, {bool toCash = false}) {
+    final manual = all.where((a) => a.isManual).toList();
+    if (manual.isEmpty) return null;
+    final cash = manual.where((a) => a.kind == AccountKind.cash).firstOrNull;
+    final who = manual.length == 1
+        ? '${manual.single.shortName} no sale aquí porque se lleva a mano'
+        : 'Las que llevas a mano no salen aquí';
+    final why = '$who: Inti solo mueve plata entre cuentas conectadas.';
+    if (!toCash || cash == null) return why;
+    return '$why Si sacas del cajero, el retiro llega solo a Movimientos y ahí '
+        'dices que fue un traslado a ${cash.shortName}.';
+  }
 
   /// Al pagar una tarjeta empieza en el pago total: es lo que más se hace.
   String _digitsFor(Account? to) {
@@ -105,8 +125,11 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     final id = await pickAccount(
       context,
       title: to?.isCard ?? false ? '¿Con qué pagas?' : '¿De dónde sale?',
-      accounts: all.where((a) => !a.isCard).toList(),
+      accounts: all.where(_isSource).toList(),
       selected: from?.id,
+      reconnects: true,
+      note: _whyNotManual(all),
+      addHint: _addHint,
     );
     if (id == null || !mounted) return;
     setState(() {
@@ -119,8 +142,10 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     final id = await pickAccount(
       context,
       title: to?.isCard ?? false ? '¿Qué tarjeta pagas?' : '¿A dónde va?',
-      accounts: all.where((a) => a.id != from?.id).toList(),
+      accounts: all.where((a) => a.id != from?.id && !a.isManual).toList(),
       selected: to?.id,
+      note: _whyNotManual(all, toCash: true),
+      addHint: _addHint,
     );
     if (id == null || !mounted || id == to?.id) return;
     setState(() {
@@ -133,6 +158,14 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
   }
 
   void _review(Account? from, Account? to, int amount) {
+    if (!ref.read(visibleAccountsProvider).hasValue) {
+      showToast(
+        context,
+        'Tus cuentas aún no cargan. Espera un momento.',
+        kind: ToastKind.failed,
+      );
+      return;
+    }
     if (validateMove(from: from, to: to, amount: amount) != null) {
       setState(() => _tried = true);
       revealErrors(context);
@@ -157,8 +190,24 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     });
   }
 
+  /// Lo mismo, dejando en la cuenta con qué pagar el 4x1000.
+  void _leaveGmf(MoveOrder order) {
+    final amount = allButGmf(order.from.balance);
+    _setAmount(amount);
+    _review(order.from, order.to, amount);
+  }
+
   Future<void> _confirm(MoveOrder order) async {
     if (_confirming) return;
+    // Sin internet no hay a quién mandarla: no se pide el PIN para nada.
+    if (!ref.read(onlineProvider)) {
+      showToast(
+        context,
+        'Sigues sin internet. No se ha movido plata.',
+        kind: ToastKind.failed,
+      );
+      return;
+    }
     _confirming = true;
     final amount = Cop.format(order.amount);
     final ok = await confirmIdentity(
@@ -218,37 +267,41 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider);
-    if (accounts.value case final all? when all.isNotEmpty) {
-      return StepSwitcher(step: _step, child: _steps(context, all));
+    // Con el negocio oculto, sus cuentas no se ofrecen: la plata iría a una que
+    // ya no se ve.
+    final accounts = ref.watch(visibleAccountsProvider);
+    final all = accounts.value;
+    // Ya hay una orden: la pantalla no cambia aunque la cuenta deje de estar.
+    final started = _step != _Step.form;
+    if (accounts.failed || (all != null && !all.any(_isSource) && !started)) {
+      return AppPage.sky(
+        title: 'Mover plata',
+        modal: true,
+        header: const SizedBox.shrink(),
+        children: [
+          AsyncView(
+            value: accounts,
+            what: 'tus cuentas',
+            onRetry: () => ref.invalidate(accountsProvider),
+            builder: (_) => StateView(
+              title: 'Conecta un banco para mover plata',
+              message:
+                  'Inti pasa plata entre tus cuentas con el permiso de tu '
+                  'banco. El efectivo no se puede mover desde aquí.',
+              actionLabel: 'Conectar un banco',
+              onAction: () => requestAccount(context),
+            ),
+          ),
+        ],
+      );
     }
-    return AppPage.sky(
-      title: 'Mover plata',
-      modal: true,
-      header: const SizedBox.shrink(),
-      children: [
-        AsyncView(
-          value: accounts,
-          what: 'tus cuentas',
-          onRetry: () => ref.invalidate(accountsProvider),
-          loading: const Padding(
-            padding: EdgeInsets.only(top: AppSpace.lg),
-            child: SkeletonRows(count: 2),
-          ),
-          builder: (_) => StateView(
-            title: 'Conecta un banco para mover plata',
-            message:
-                'Inti pasa plata entre tus cuentas con el permiso de tu '
-                'banco. El efectivo no se puede mover desde aquí.',
-            actionLabel: 'Conectar un banco',
-            onAction: () => context.push(Routes.connectAccount),
-          ),
-        ),
-      ],
-    );
+    return StepSwitcher(step: _step, child: _steps(context, all));
   }
 
-  Widget _steps(BuildContext context, List<Account> all) {
+  /// Los pasos. [accounts] es `null` mientras cargan: el formulario ya se ve y
+  /// el monto se puede ir escribiendo.
+  Widget _steps(BuildContext context, List<Account>? accounts) {
+    final all = accounts ?? const <Account>[];
     final from = _from(all);
     final to = _to(all, from);
     final digits = _digitsFor(to);
@@ -269,12 +322,15 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
           digits: digits,
           problem: validateMove(from: from, to: to, amount: amount),
           tried: _tried,
+          loading: accounts == null,
+          online: ref.watch(onlineProvider),
           now: ref.watch(nowProvider),
           onDigits: (d) => _type(d, digits, replace: replace),
           onAmount: _setAmount,
           onFrom: () => _pickFrom(all, from, to),
           onTo: () => _pickTo(all, from, to),
           onReview: () => _review(from, to, amount),
+          onReload: () => ref.invalidate(accountsProvider),
         ),
       ),
       _Step.review => PopScope(
@@ -284,8 +340,10 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
         },
         child: MoveReview(
           order: order!,
+          online: ref.watch(onlineProvider),
           onConfirm: () => unawaited(_confirm(order)),
           onEdit: () => setState(() => _step = _Step.form),
+          onLeaveGmf: () => _leaveGmf(order),
         ),
       ),
       _Step.sending => PopScope(
@@ -295,10 +353,9 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
       _Step.result => MoveResultView(
         order: order!,
         result: _result,
-        onDone: () => context.pop(),
+        onDone: () => context.finish(),
         onRetry: () => setState(() => _step = _Step.review),
-        onSeeAccount: () =>
-            context.pushReplacement(Routes.account(order.from.id)),
+        onSeeAccount: () => context.finishTo(Routes.account(order.from.id)),
       ),
     };
   }

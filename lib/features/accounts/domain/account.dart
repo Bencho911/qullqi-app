@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/domain/initials.dart';
 
 enum AccountKind {
   savings('Ahorros'),
@@ -46,6 +47,7 @@ class Account {
     this.creditLimit,
     this.statementBalance,
     this.minimumPayment,
+    this.askedMinimum,
     this.paymentDue,
     this.paymentsEnabled = false,
     this.interestRate,
@@ -78,7 +80,13 @@ class Account {
 
   /// Lo que hay que pagar en la fecha límite de este corte.
   final int? statementBalance;
+
+  /// Lo que falta del mínimo de este mes; 0 si ya se cubrió.
   final int? minimumPayment;
+
+  /// El mínimo que pidió la tarjeta este mes, sin restarle lo pagado. `null`
+  /// si no se ha pagado nada: es [minimumPayment].
+  final int? askedMinimum;
   final DateTime? paymentDue;
 
   /// Tasa efectiva anual de la tarjeta como fracción (0.27 = 27 % al año).
@@ -108,6 +116,13 @@ class Account {
 
   /// Cupo libre de la tarjeta.
   int get availableCredit => isCard ? (creditLimit ?? 0) - balance : 0;
+
+  int? get _asked => askedMinimum ?? minimumPayment;
+
+  /// Lo que la tarjeta pide cada mes como mínimo. No baja al pagar el de este
+  /// mes: el siguiente vuelve a pedirlo, y con esto se hacen las cuentas a
+  /// varios meses. `null` si no se sabe (llegó ya en cero).
+  int? get monthlyMinimum => _asked == 0 ? null : _asked;
 
   /// Lo que la cuenta suma al patrimonio (las tarjetas restan).
   int get netValue => isCard ? -balance : balance;
@@ -153,13 +168,7 @@ class Account {
   /// "Ahorros terminada en 4521".
   String get spokenDetail => '${nickname ?? kind.label}$_spokenDigits';
 
-  String get initials {
-    if (badge != null) return badge!;
-    final words = institution.split(' ').where((w) => w.isNotEmpty).toList();
-    if (words.length > 1) return '${words[0][0]}${words[1][0]}'.toUpperCase();
-    final word = words.firstOrNull ?? kind.label;
-    return word.substring(0, word.length < 2 ? word.length : 2).toUpperCase();
-  }
+  String get initials => badge ?? initialsOf(institution, orElse: kind.label);
 
   /// Aplica un movimiento de plata: `delta` negativo es lo que sale.
   /// En una tarjeta, gastar sube la deuda y pagar la baja, junto con lo que
@@ -174,6 +183,7 @@ class Account {
           ? null
           : less(statementBalance!),
       minimumPayment: minimumPayment == null ? null : less(minimumPayment!),
+      askedMinimum: _asked,
     );
   }
 
@@ -188,6 +198,9 @@ class Account {
     return copyWith(
       balance: debt,
       statementBalance: (statementBalance! + delta).clamp(0, debt),
+      minimumPayment: minimumPayment == null
+          ? null
+          : (minimumPayment! + delta).clamp(0, _asked!),
     );
   }
 
@@ -202,6 +215,7 @@ class Account {
     DateTime? lastSync,
     int? statementBalance,
     int? minimumPayment,
+    int? askedMinimum,
     bool? paymentsEnabled,
     Ownership? ownership,
   }) => Account(
@@ -218,6 +232,7 @@ class Account {
     creditLimit: creditLimit,
     statementBalance: statementBalance ?? this.statementBalance,
     minimumPayment: minimumPayment ?? this.minimumPayment,
+    askedMinimum: askedMinimum ?? this.askedMinimum,
     paymentDue: paymentDue,
     paymentsEnabled: paymentsEnabled ?? this.paymentsEnabled,
     interestRate: interestRate,

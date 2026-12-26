@@ -62,10 +62,16 @@ class InvestmentRow extends StatelessWidget {
     final i = investment;
     final business = showOwnership && i.ownership == Ownership.business;
     final (subtitle, color) = _status(context);
+    // Sin saber cuánto se puso no hay de qué sacar un porcentaje.
+    final percent = i.invested <= 0
+        ? null
+        : Cop.percent(i.returnRatio.abs() * 100, decimals: 1);
     return RowTile(
       onTap: onTap,
       leading: InvestmentBadge(i),
       title: i.name,
+      // Un nombre largo baja de línea; no se corta.
+      titleMaxLines: 4,
       subtitle: subtitle,
       subtitleColor: color,
       tags: [if (business) const Tag('Negocio', tone: TagTone.business)],
@@ -81,7 +87,12 @@ class InvestmentRow extends StatelessWidget {
           ),
           if (i.gain != 0)
             Text(
-              Cop.format(i.gain, signed: true),
+              // La cifra dice cuánto y el porcentaje deja comparar una con
+              // otra.
+              [
+                Cop.format(i.gain, signed: true),
+                if (percent != null) '($percent)',
+              ].join(' '),
               style: AppTypography.small.copyWith(
                 color: i.gain > 0 ? c.income : c.inkMuted,
                 fontFeatures: AppTypography.tabular,
@@ -93,7 +104,10 @@ class InvestmentRow extends StatelessWidget {
         i.name,
         subtitle,
         'Vale ${Cop.spoken(i.value)}',
-        spokenGain(i.gain),
+        [
+          spokenGain(i.gain),
+          if (i.gain != 0 && percent != null) 'el $percent',
+        ].join(', '),
         if (business) 'Negocio',
       ]),
     );

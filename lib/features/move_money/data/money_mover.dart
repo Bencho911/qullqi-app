@@ -70,6 +70,8 @@ class MockMoneyMover implements MoneyMover {
     required int amount,
     String? requestId,
   }) async {
+    // A lo que se lleva a mano no llega ningún banco: ni se manda la orden.
+    if (from.isManual || to.isManual) throw const MoveNotSent();
     await Future<void>.delayed(latency * 2);
     if (_executed[requestId] case final done?) return done;
     if (amount % 100 == 15) throw const MoveNotSent();

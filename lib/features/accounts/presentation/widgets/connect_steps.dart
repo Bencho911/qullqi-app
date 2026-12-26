@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
@@ -124,18 +123,69 @@ class ConsentField extends StatelessWidget {
   );
 }
 
-/// Espera sin salida a medias: el banco está respondiendo.
+/// Cuánto se espera a que un banco conteste. Pasado este tiempo no se sabe si
+/// la conexión quedó: se dice así, y no que falló.
+const Duration connectTimeout = Duration(seconds: 30);
+
+/// Una solicitud a un banco que no encierra a nadie: tiene límite y se puede
+/// dejar de esperar.
+///
+/// Dejar de esperar no la cancela. Si la respuesta llega tarde y la persona
+/// sigue ahí, se le muestra; si ya pidió otra cosa, se ignora.
+class BankCall {
+  int _current = 0;
+  Timer? _limit;
+
+  Future<void> run<T>(
+    Future<T> Function() work, {
+    required ValueChanged<T> onDone,
+    required ValueChanged<Object> onFailed,
+    required VoidCallback onLimit,
+  }) async {
+    final mine = ++_current;
+    _limit?.cancel();
+    _limit = Timer(connectTimeout, onLimit);
+    final T answer;
+    try {
+      answer = await work();
+    } on Object catch (e) {
+      if (mine != _current) return;
+      _limit?.cancel();
+      return onFailed(e);
+    }
+    if (mine != _current) return;
+    _limit?.cancel();
+    onDone(answer);
+  }
+
+  /// La persona no quiere esperar más.
+  void giveUp() => _limit?.cancel();
+
+  void dispose() {
+    _current++;
+    _limit?.cancel();
+  }
+}
+
+/// El banco está respondiendo. Si tarda, se puede dejar de esperar.
 class ConnectWait extends StatelessWidget {
-  const ConnectWait({required this.source, super.key});
+  const ConnectWait({required this.source, required this.onGiveUp, super.key});
 
   final String source;
+  final VoidCallback onGiveUp;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: BusyView(
-        title: 'Conectando con $source',
-        message: 'Puede tardar unos segundos.',
+  Widget build(BuildContext context) => Semantics(
+    namesRoute: true,
+    explicitChildNodes: true,
+    label: 'Conectando con $source',
+    child: Scaffold(
+      body: SafeArea(
+        child: BusyView(
+          title: 'Conectando con $source',
+          message: 'Puede tardar unos segundos.',
+          onGiveUp: onGiveUp,
+        ),
       ),
     ),
   );
@@ -156,12 +206,40 @@ class ConnectOutcome extends StatelessWidget {
   );
 }
 
-/// Dice en voz alta que el paso cambió: en pantalla se ve, pero el lector no
-/// se entera solo.
-void announceStep(BuildContext context, String message) => unawaited(
-  SemanticsService.sendAnnouncement(
-    View.of(context),
-    message,
-    Directionality.of(context),
-  ),
-);
+/// Se dejó de esperar y no se sabe si quedó. No dice que falló: repetirla a
+/// ciegas dejaría la cuenta dos veces.
+class ConnectUnknown extends StatelessWidget {
+  const ConnectUnknown({
+    required this.message,
+    required this.checkLabel,
+    required this.onCheck,
+    required this.onRetry,
+    super.key,
+    this.retryFirst = false,
+  });
+
+  /// Qué pasó y dónde se comprueba.
+  final String message;
+  final String checkLabel;
+  final VoidCallback onCheck;
+  final VoidCallback onRetry;
+
+  /// Lo principal es volver a intentar: hay algo a medias esperando la cuenta.
+  final bool retryFirst;
+
+  @override
+  Widget build(BuildContext context) {
+    const retry = 'Volver a intentar';
+    return ConnectOutcome(
+      state: StateView(
+        mood: StateMood.nothing,
+        title: 'No sabemos si quedó conectada',
+        message: message,
+        actionLabel: retryFirst ? retry : checkLabel,
+        onAction: retryFirst ? onRetry : onCheck,
+        secondaryLabel: retryFirst ? checkLabel : retry,
+        onSecondary: retryFirst ? onCheck : onRetry,
+      ),
+    );
+  }
+}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/currency.dart';
@@ -29,7 +30,7 @@ class AccountView extends ConsumerWidget {
 
   final Account account;
 
-  /// Ya se desconectó o se eliminó: hay que salir de aquí.
+  /// Ya se quitó o se eliminó: hay que salir de aquí.
   final VoidCallback onRemoved;
 
   @override
@@ -101,11 +102,12 @@ class AccountView extends ConsumerWidget {
             )
           : null,
       children: [
+        FreshnessNotice(accountSources),
         if (expired)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
             child: InlineNotice(
-              tone: MessageTone.warning,
+              tone: MessageTone.danger,
               icon: AppIcons.disconnect,
               title: 'Venció el permiso de ${a.institution}',
               message:

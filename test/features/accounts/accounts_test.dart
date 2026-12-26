@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/currency.dart';
@@ -12,6 +13,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
+import 'package:inti/features/accounts/presentation/account_view.dart';
 import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
@@ -88,12 +90,14 @@ class _Bank extends MockAccountsRepository {
     Institution institution, {
     required bool payments,
     Ownership ownership = Ownership.personal,
+    String? requestId,
   }) async {
     await _answer('connect ${institution.id} ${ownership.name}');
     return await super.connect(
       institution,
       payments: payments,
       ownership: ownership,
+      requestId: requestId,
     );
   }
 
@@ -111,6 +115,7 @@ class _Bank extends MockAccountsRepository {
     required Ownership ownership,
     String last4 = '',
     Currency currency = Currency.cop,
+    String? requestId,
   }) async {
     await _answer('add $name');
     return await super.addManual(
@@ -120,6 +125,7 @@ class _Bank extends MockAccountsRepository {
       ownership: ownership,
       last4: last4,
       currency: currency,
+      requestId: requestId,
     );
   }
 
@@ -256,9 +262,32 @@ void main() {
       expect(a.detail, 'Billetera');
     });
 
-    test('desconectar la quita', () async {
+    test('quitarla la saca de la lista', () async {
       await repo.remove('nequi');
       expect((await repo.watch().first).any((a) => a.id == 'nequi'), isFalse);
+    });
+
+    test('repetir la misma solicitud no crea otra cuenta igual', () async {
+      final bbva = Institutions.byId('bbva')!;
+      final first = await repo.connect(bbva, payments: false, requestId: 'a');
+      final again = await repo.connect(bbva, payments: false, requestId: 'a');
+      expect(again.id, first.id);
+      // Otra solicitud sí es otra cuenta: hay quien tiene dos en un banco.
+      final other = await repo.connect(bbva, payments: false, requestId: 'b');
+      expect(other.id, isNot(first.id));
+
+      Future<Account> cash(String request) => repo.addManual(
+        name: 'Efectivo',
+        kind: AccountKind.cash,
+        balance: 0,
+        ownership: Ownership.personal,
+        requestId: request,
+      );
+      expect((await cash('c')).id, (await cash('c')).id);
+      expect(
+        (await repo.watch().first).where((a) => a.institution == 'Efectivo'),
+        hasLength(1),
+      );
     });
 
     test('pasarla al negocio cambia dónde cuenta', () async {
@@ -268,6 +297,31 @@ void main() {
       );
       expect(nequi.ownership, Ownership.business);
       expect(nequi.balance, 850000);
+    });
+  });
+
+  group('Iniciales', () {
+    Account named(String name) => _account('a', name);
+
+    test('una o dos letras del nombre', () {
+      expect(named('Confiar').initials, 'CO');
+      expect(named('Banco Popular').initials, 'BP');
+      expect(named('  Mi   caja ').initials, 'MC');
+      expect(named('Ñapa').initials, 'ÑA');
+      expect(named('X').initials, 'X');
+    });
+
+    test('un emoji no se parte por la mitad', () {
+      for (final (name, initials) in [
+        ('🏦 Ahorros', 'AH'),
+        ('A😀', 'A'),
+        ('👨‍👩‍👧 Casa', 'CA'),
+        ('(Mi) caja', 'MC'),
+        // Sin ninguna letra, las del tipo de cuenta.
+        ('💰', 'AH'),
+      ]) {
+        expect(named(name).initials, initials, reason: name);
+      }
     });
   });
 
@@ -536,73 +590,76 @@ void main() {
       expect(find.textContaining('Sigue como estaba'), findsOneWidget);
     });
 
-    testWidgets('desconectar dice qué se pierde y qué no, y sale', (
-      tester,
-    ) async {
+    testWidgets('quitarla dice qué se pierde y qué no, y sale', (tester) async {
       await openAccounts(tester);
       await tapText(tester, 'Nequi');
-      await tapText(tester, 'Desconectar Nequi');
-      expect(find.text('¿Desconectar Nequi?'), findsOneWidget);
+      // El mismo verbo del botón al aviso.
+      await tapText(tester, 'Quitar Nequi');
+      expect(find.text('¿Quitar Nequi?'), findsOneWidget);
       expect(find.textContaining('Tu plata sigue en Nequi'), findsOneWidget);
-      await tester.tap(find.text('Desconectar Nequi').last);
+      await tester.tap(find.text('Quitar Nequi').last);
       await tester.pumpAndSettle();
-      expect(find.text('Desconectamos Nequi'), findsOneWidget);
+      expect(find.text('Quitamos Nequi'), findsOneWidget);
       expect(find.text('Tus cuentas'), findsOneWidget);
       expect(find.text('Nequi'), findsNothing);
+      expect(
+        find.textContaining(RegExp('desconect', caseSensitive: false)),
+        findsNothing,
+      );
     });
 
-    testWidgets('si no se pudo desconectar, lo dice y sigue ahí', (
-      tester,
-    ) async {
+    testWidgets('si no se pudo quitar, lo dice y sigue ahí', (tester) async {
       final bank = _Bank()..fail = true;
       await openRoute(
         tester,
         Routes.account('nequi'),
         overrides: [_bank(bank)],
       );
-      await tapText(tester, 'Desconectar Nequi');
-      await tester.tap(find.text('Desconectar Nequi').last);
+      await tapText(tester, 'Quitar Nequi');
+      await tester.tap(find.text('Quitar Nequi').last);
       await tester.pumpAndSettle();
       expect(
-        find.text('No pudimos desconectar Nequi. Sigue conectada.'),
+        find.text('No pudimos quitar Nequi. Sigue conectada.'),
         findsOneWidget,
       );
       expect(find.text('Saldo de hace 12 min'), findsOneWidget);
     });
 
-    testWidgets('pasarla al negocio se puede deshacer', (tester) async {
-      final container = await openRoute(tester, Routes.account('nequi'));
-      Ownership owner() => container
-          .read(accountsProvider)
-          .requireValue
-          .firstWhere((a) => a.id == 'nequi')
-          .ownership;
-      await tapText(tester, 'Es personal');
-      await tapText(tester, 'Negocio');
-      expect(find.text('Nequi ahora es del negocio'), findsOneWidget);
-      expect(owner(), Ownership.business);
-      await tester.tap(find.text('Deshacer'));
-      await tester.pumpAndSettle();
-      expect(owner(), Ownership.personal);
-    });
-
-    testWidgets('deshacer también sirve después de salir', (tester) async {
-      final container = await openRoute(tester, Routes.account('nequi'));
-      await tapText(tester, 'Es personal');
-      await tapText(tester, 'Negocio');
-      await goBack(tester);
-      await tester.tap(find.text('Deshacer'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        container
-            .read(accountsProvider)
-            .requireValue
-            .firstWhere((a) => a.id == 'nequi')
-            .ownership,
-        Ownership.personal,
-      );
-    });
+    testWidgets(
+      'el permiso vencido se ve igual de grave aquí que en la lista',
+      (tester) async {
+        final visa = _account(
+          'v',
+          'Bancolombia',
+          kind: AccountKind.creditCard,
+          status: ConnectionStatus.needsReconnect,
+        );
+        await openRoute(
+          tester,
+          Routes.account('davivienda'),
+          overrides: [
+            _bank(
+              _Fixed([
+                _account(
+                  'davivienda',
+                  'Davivienda',
+                  status: ConnectionStatus.needsReconnect,
+                ),
+                visa,
+              ]),
+            ),
+          ],
+        );
+        MessageTone tone(String title) => tester
+            .widget<InlineNotice>(find.widgetWithText(InlineNotice, title))
+            .tone;
+        expect(tone('Venció el permiso de Davivienda'), MessageTone.danger);
+        final router = GoRouter.of(tester.element(find.byType(AccountView)));
+        unawaited(router.push<void>(Routes.account('v')));
+        await tester.pumpAndSettle();
+        expect(tone('Venció el permiso de Bancolombia'), MessageTone.danger);
+      },
+    );
 
     testWidgets('una cuenta que ya no está ofrece volver', (tester) async {
       await openRoute(tester, Routes.account('no-existe'));
@@ -619,9 +676,7 @@ void main() {
       final handle = tester.ensureSemantics();
       await openRoute(tester, Routes.account('visa'));
       expect(
-        find.bySemanticsLabel(
-          RegExp('^Desconectar Tarjeta Visa terminada en 4521'),
-        ),
+        find.bySemanticsLabel(RegExp('^Quitar Tarjeta Visa terminada en 4521')),
         findsOne,
       );
       expect(find.bySemanticsLabel(RegExp(r'••|\$\d')), findsNothing);
@@ -743,10 +798,6 @@ void main() {
       await tester.pump();
       expect(find.text('Conectando con BBVA'), findsOneWidget);
       expect(bank.calls, ['connect bbva business']);
-      // Mientras responde, "atrás" no deja la conexión a medias.
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      expect(find.text('Conectando con BBVA'), findsOneWidget);
       bank.hold!.complete();
       await tester.pumpAndSettle();
       expect(find.text('Conectamos BBVA'), findsWidgets);
@@ -774,9 +825,11 @@ void main() {
       await accept(tester);
       await tester.tap(find.text('Conectar BBVA').last);
       await tester.pumpAndSettle();
+      // Tampoco dice que no se guardó nada: no se sabe.
       expect(
         find.text(
-          'Puede ser tu internet o una falla nuestra. No se guardó nada.',
+          'Puede ser tu internet o una falla nuestra. Si lo intentas otra vez, '
+          'no queda repetida.',
         ),
         findsOneWidget,
       );

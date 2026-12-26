@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
@@ -16,11 +20,20 @@ import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/domain/investment_source.dart';
-import 'package:inti/features/investments/presentation/add_investment_page.dart';
+import 'package:inti/features/investments/presentation/investment_request.dart';
 import 'package:inti/features/investments/presentation/widgets/investment_row.dart';
 import 'package:inti/features/investments/presentation/widgets/source_list.dart';
 
-enum _Step { pick, consent, connecting, done, failed, manual }
+enum _Step {
+  pick,
+  consent,
+  connecting,
+  done,
+  failed,
+
+  /// Se dejó de esperar: puede que sí haya quedado.
+  unknown,
+}
 
 /// Conectar un banco o fondo donde hay inversiones: elegirlo, entender el
 /// permiso y ver qué se trajo. Es solo para ver: Inti no compra ni vende.
@@ -37,9 +50,6 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   InvestmentSource? _source;
   String _query = '';
 
-  /// Nombre para agregarla a mano, si no se puede conectar.
-  String? _place;
-
   /// Empieza en la parte que se está viendo.
   late Ownership _ownership = ref.read(scopeProvider) == Scope.business
       ? Ownership.business
@@ -47,71 +57,140 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   bool _accepted = false;
   bool _tried = false;
 
-  /// Lo que dijo el banco al fallar; `null` si no fue el banco.
-  String? _sourceError;
+  final _call = BankCall();
+
+  /// Uno por cada vez que se elige un banco: reintentar no las duplica.
+  RequestKey _key = RequestKey();
+
+  /// Las que ya estaban al pedir la conexión: las nuevas del mismo banco son
+  /// las que se estaban esperando. `null` si no se sabía cuáles había.
+  Set<String>? _before;
+
+  /// Por qué falló, si se sabe. Sin eso tampoco se sabe si alcanzó a quedar.
+  String? _reason;
   List<Investment> _created = const [];
+
+  @override
+  void dispose() {
+    _call.dispose();
+    super.dispose();
+  }
 
   void _choose(InvestmentSource source) => setState(() {
     _source = source;
+    _key = RequestKey();
     _accepted = false;
     _tried = false;
     _step = _Step.consent;
   });
 
-  void _byHand([String? place]) => setState(() {
-    _place = place;
-    _step = _Step.manual;
-  });
-
   void _backToList() => setState(() => _step = _Step.pick);
 
-  Future<void> _connect() async {
+  /// Agregarla a mano, con lo que ya se sabe. Si se arrepiente, vuelve aquí y
+  /// la búsqueda sigue puesta; al guardarla, las dos se cierran.
+  Future<void> _byHand([String? place, InvestmentSource? source]) async {
+    final id = await context.push<String>(
+      Routes.addInvestment,
+      extra: InvestmentRequest(
+        place: place,
+        kind: source?.kinds.first,
+        ownership: _ownership,
+      ),
+    );
+    if (id != null && mounted) context.finishTo(Routes.investment(id));
+  }
+
+  void _connect() {
     // Un segundo toque no abre otra conexión.
     if (_step == _Step.connecting) return;
     if (!_accepted) {
       setState(() => _tried = true);
       return revealErrors(context);
     }
+    if (!ref.read(onlineProvider)) return _fail('No tienes internet.');
     final source = _source!;
+    _before = ref.read(investmentsProvider).value?.map((i) => i.id).toSet();
     setState(() {
       _step = _Step.connecting;
-      _sourceError = null;
+      _reason = null;
     });
-    try {
-      _created = await ref
-          .read(investmentsRepositoryProvider)
-          .connect(source, ownership: _ownership);
-      _finish(_Step.done, 'Listo. Conectamos ${source.name}');
-    } on ConnectionFailure catch (e) {
-      _sourceError = e.message;
-      _finish(_Step.failed, 'No pudimos conectar ${source.name}');
-    } on Object {
-      _finish(_Step.failed, 'No pudimos conectar ${source.name}');
-    }
+    unawaited(
+      _call.run<List<Investment>>(
+        () => ref
+            .read(investmentsRepositoryProvider)
+            .connect(
+              source,
+              ownership: _ownership,
+              requestId: _key.of((source.id, _ownership)),
+            ),
+        onDone: _succeed,
+        onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
+        onLimit: _giveUp,
+      ),
+    );
   }
 
-  void _finish(_Step step, String spoken) {
-    if (!mounted) return;
-    step == _Step.done ? Haptics.success() : Haptics.failure();
-    setState(() => _step = step);
-    announceStep(context, spoken);
+  void _succeed(List<Investment> created) {
+    // Pudo saberse antes, al volver a pedirlas.
+    if (_step == _Step.done) return;
+    Haptics.success();
+    setState(() {
+      _created = created;
+      _step = _Step.done;
+    });
+  }
+
+  void _fail(String? reason) {
+    Haptics.failure();
+    setState(() {
+      _reason = reason;
+      _step = _Step.failed;
+    });
+  }
+
+  /// Deja de esperar. La única forma de saber cómo quedó es volver a pedir las
+  /// inversiones.
+  void _giveUp() {
+    if (_step != _Step.connecting) return;
+    _call.giveUp();
+    ref.invalidate(investmentsProvider);
+    setState(() => _step = _Step.unknown);
+  }
+
+  /// No se sabía si quedó y aparecieron: sí quedó.
+  void _onInvestments(List<Investment> all) {
+    final before = _before;
+    if (_step != _Step.unknown || before == null) return;
+    final found = [
+      for (final i in all)
+        if (!before.contains(i.id) &&
+            !i.isManual &&
+            i.institution == _source?.name)
+          i,
+    ];
+    if (found.isNotEmpty) _succeed(found);
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(investmentsProvider, (_, next) {
+      if (next.value case final all?) _onInvestments(all);
+    });
     return PopScope(
-      // Mientras responde no se sale; desde el permiso, "atrás" vuelve a la
-      // lista.
+      // Desde el permiso, "atrás" vuelve a la lista. Mientras el banco
+      // responde, es dejar de esperar: sale sabiendo cómo quedó.
       canPop: _step != _Step.connecting && _step != _Step.consent,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step == _Step.consent) _backToList();
+        if (didPop) return;
+        _step == _Step.consent ? _backToList() : _giveUp();
       },
-      child: KeyedSubtree(key: ValueKey(_step), child: _body()),
+      child: StepSwitcher(step: _step, child: _body()),
     );
   }
 
   Widget _body() {
-    final name = _source?.name ?? '';
+    final source = _source;
+    final name = source?.name ?? '';
     return switch (_step) {
       _Step.pick => SourceList(
         query: _query,
@@ -130,7 +209,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
           const PermissionFacts(
             sees: 'Qué tienes invertido, cuánto vale y cuándo vence.',
             cannot: 'Ver tu clave, comprar, vender ni mover tu plata.',
-            revoke: 'En la inversión, abajo, toca "Quitar". Cuando quieras.',
+            revoke: 'En la inversión, abajo, toca «Quitar». Cuando quieras.',
           ),
           const SizedBox(height: AppSpace.lg),
           OwnershipField(
@@ -148,7 +227,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
           ),
         ],
       ),
-      _Step.connecting => ConnectWait(source: name),
+      _Step.connecting => ConnectWait(source: name, onGiveUp: _giveUp),
       _Step.done => _Done(
         source: name,
         created: _created,
@@ -158,19 +237,28 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
         state: StateView(
           mood: StateMood.error,
           title: 'No pudimos conectar $name',
-          message:
-              '${_sourceError ?? 'Puede ser tu internet o una falla nuestra.'} '
-              'No se guardó nada.',
+          message: switch (_reason) {
+            final reason? => '$reason No se guardó nada.',
+            null =>
+              'Puede ser tu internet o una falla nuestra. Si lo intentas otra '
+                  'vez, no queda repetida.',
+          },
           actionLabel: 'Reintentar',
           onAction: _connect,
           secondaryLabel: 'Agregarla a mano',
-          onSecondary: () => _byHand(name),
+          onSecondary: () => _byHand(name, source),
         ),
       ),
-      _Step.manual => AddInvestmentPage(
-        place: _place,
-        kind: _source?.name == _place ? _source?.kinds.first : null,
-        ownership: _ownership,
+      _Step.unknown => ConnectUnknown(
+        message:
+            '$name no alcanzó a responder. Mira en Inversiones si ya está '
+            'antes de conectarla otra vez.',
+        checkLabel: 'Ver tus inversiones',
+        // Casi siempre es la pantalla de abajo.
+        onCheck: () => Navigator.of(context).canPop()
+            ? context.finish()
+            : context.finishTo(Routes.investments),
+        onRetry: _connect,
       ),
     };
   }
@@ -206,12 +294,12 @@ class _Done extends ConsumerWidget {
                 investment: i,
                 now: now,
                 showOwnership: false,
-                onTap: () => context.pushReplacement(Routes.investment(i.id)),
+                onTap: () => context.finishTo(Routes.investment(i.id)),
               ),
           ],
         ),
         actionLabel: 'Listo',
-        onAction: () => context.pop(),
+        onAction: () => context.finish(),
         secondaryLabel: 'Conectar otro',
         onSecondary: onAnother,
       ),

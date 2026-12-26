@@ -26,15 +26,20 @@ abstract interface class InvestmentsRepository {
   /// Conecta una entidad (solo lectura). Devuelve lo que trajo.
   /// Lanza [ConnectionFailure] si la entidad no responde o la rechaza.
   /// [ownership] dice si la plata es personal o del negocio.
+  ///
+  /// Si se pierde la respuesta, repetir la misma solicitud con su [requestId]
+  /// devuelve lo que ya trajo en vez de traerlo otra vez.
   Future<List<Investment>> connect(
     InvestmentSource source, {
     Ownership ownership = Ownership.personal,
+    String? requestId,
   });
 
   /// Renueva el permiso de una inversión cuyo acceso venció.
   Future<void> reconnect(String id);
 
-  /// Agrega una inversión registrada a mano.
+  /// Agrega una inversión registrada a mano. Con el mismo [requestId] devuelve
+  /// la que ya se agregó.
   Future<Investment> addManual({
     required String name,
     required InvestmentKind kind,
@@ -44,10 +49,15 @@ abstract interface class InvestmentsRepository {
     String? institution,
     DateTime? maturity,
     double? annualRate,
+    String? requestId,
   });
 
   /// Cambia lo que vale hoy una inversión registrada a mano.
   Future<void> updateValue(String id, int value);
+
+  /// Guarda los cambios de una inversión registrada a mano (cuándo vence, una
+  /// renovación). Con la de antes, los deshace.
+  Future<void> update(Investment investment);
 
   /// La quita de Inti (y revoca el permiso si venía de una entidad).
   Future<void> remove(String id);
@@ -78,7 +88,23 @@ class MockInvestmentsRepository implements InvestmentsRepository {
   final _changes = StreamController<List<Investment>>.broadcast();
   int _seq = 0;
 
+  /// Lo que se creó con cada `requestId`: repetir el envío no lo duplica.
+  final Map<String, Set<String>> _byRequest = {};
+
   void _emit() => _changes.add(List.unmodifiable(_items));
+
+  List<Investment> _made(String? requestId) {
+    final ids = _byRequest[requestId] ?? const {};
+    return _items.where((i) => ids.contains(i.id)).toList();
+  }
+
+  void _create(List<Investment> created, String? requestId) {
+    if (requestId != null) {
+      _byRequest[requestId] = {for (final i in created) i.id};
+    }
+    _items = [..._items, ...created];
+    _emit();
+  }
 
   @override
   Stream<List<Investment>> watch() => liveStream(
@@ -105,8 +131,10 @@ class MockInvestmentsRepository implements InvestmentsRepository {
   Future<List<Investment>> connect(
     InvestmentSource source, {
     Ownership ownership = Ownership.personal,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency * 3);
+    if (_made(requestId) case final made when made.isNotEmpty) return made;
     if (!source.available) {
       throw ConnectionFailure('${source.name} todavía no se conecta a Inti.');
     }
@@ -142,8 +170,7 @@ class MockInvestmentsRepository implements InvestmentsRepository {
           lastSync: t,
         ),
     ];
-    _items = [..._items, ...created];
-    _emit();
+    _create(created, requestId);
     return created;
   }
 
@@ -176,8 +203,10 @@ class MockInvestmentsRepository implements InvestmentsRepository {
     String? institution,
     DateTime? maturity,
     double? annualRate,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency);
+    if (_made(requestId).firstOrNull case final made?) return made;
     final t = now();
     final place = institution?.trim() ?? '';
     final item = Investment(
@@ -194,8 +223,7 @@ class MockInvestmentsRepository implements InvestmentsRepository {
       status: ConnectionStatus.manual,
       lastSync: t,
     );
-    _items = [..._items, item];
-    _emit();
+    _create([item], requestId);
     return item;
   }
 
@@ -206,6 +234,16 @@ class MockInvestmentsRepository implements InvestmentsRepository {
     _items = [
       for (final i in _items)
         if (i.id == id) i.copyWith(value: value, lastSync: t) else i,
+    ];
+    _emit();
+  }
+
+  @override
+  Future<void> update(Investment investment) async {
+    await Future<void>.delayed(latency);
+    _items = [
+      for (final i in _items)
+        if (i.id == investment.id) investment else i,
     ];
     _emit();
   }

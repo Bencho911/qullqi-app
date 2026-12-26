@@ -7,8 +7,9 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart'
     show gmfPerThousand;
 
-/// Tope diario para mover plata desde la app.
-const int dailyMoveLimit = 5000000;
+/// Lo más que se puede mover en un solo traslado desde Inti. Cuánto va en el
+/// día lo cuenta el banco: aquí no se promete ese límite.
+const int moveLimit = 5000000;
 
 /// Monto desde el que se pide confirmación reforzada (PIN además de huella).
 const int highAmountThreshold = 2000000;
@@ -17,6 +18,21 @@ const int highAmountThreshold = 2000000;
 /// la pantalla no se puede cerrar mientras tanto, así que tiene que terminar.
 const Duration moveTimeout = Duration(seconds: 60);
 
+/// Lo que el banco cobraría de 4x1000 por mover [amount], si la cuenta no está
+/// exenta.
+int gmfOf(int amount) => amount * gmfPerThousand ~/ 1000;
+
+/// Lo más que se puede mover de una cuenta con [balance] dejando con qué pagar
+/// el 4x1000.
+int allButGmf(int balance) {
+  var amount = balance * 1000 ~/ (1000 + gmfPerThousand);
+  // El impuesto se redondea hacia abajo: a veces cabe un peso más.
+  while (amount + 1 + gmfOf(amount + 1) <= balance) {
+    amount++;
+  }
+  return amount;
+}
+
 /// Por qué no se puede mover la plata, antes de intentarlo.
 enum MoveProblem {
   missingAccount,
@@ -24,10 +40,13 @@ enum MoveProblem {
   sourceIsCard,
   noAmount,
   insufficientFunds,
-  overDailyLimit,
+  overLimit,
   sourceDisconnected,
   sourceManual,
   paymentsNotEnabled,
+
+  /// La otra cuenta se lleva a mano: ningún banco puede mandarle plata.
+  destinationManual,
   overCardDebt;
 
   /// Es de la cuenta de origen, no del monto: se arregla con otra cuenta o
@@ -36,6 +55,9 @@ enum MoveProblem {
     sourceDisconnected || sourceManual || paymentsNotEnabled => true,
     _ => false,
   };
+
+  /// Es de la cuenta a donde va: se arregla con otra.
+  bool get blocksDestination => this == destinationManual;
 }
 
 /// Revisa una orden de movimiento. Devuelve `null` si se puede intentar.
@@ -44,15 +66,16 @@ MoveProblem? validateMove({
   required Account? to,
   required int amount,
 }) {
-  // Lo de la cuenta de origen va primero: sin eso, el monto da igual.
+  // Lo de las cuentas va primero: sin eso, el monto da igual.
   final source = from == null ? null : _sourceProblem(from);
   if (source != null && source.blocksSource) return source;
+  if (to?.isManual ?? false) return MoveProblem.destinationManual;
   if (amount <= 0) return MoveProblem.noAmount;
   if (from == null || to == null) return MoveProblem.missingAccount;
   if (from.id == to.id) return MoveProblem.sameAccount;
   if (source != null) return source;
   if (amount > from.balance) return MoveProblem.insufficientFunds;
-  if (amount > dailyMoveLimit) return MoveProblem.overDailyLimit;
+  if (amount > moveLimit) return MoveProblem.overLimit;
   if (to.isCard && amount > to.debt) return MoveProblem.overCardDebt;
   return null;
 }
@@ -89,15 +112,31 @@ String moveProblemMessage(
         'puede mover plata. Elige otra.',
   MoveProblem.paymentsNotEnabled =>
     'Aún no permites mover plata desde ${from?.shortName ?? 'esa cuenta'}.',
+  MoveProblem.destinationManual => _toManual(to),
   MoveProblem.insufficientFunds =>
     'En ${from?.shortName ?? 'esa cuenta'} hay '
         '${Cop.format(from?.balance ?? 0)}. Baja el monto o elige otra cuenta.',
-  MoveProblem.overDailyLimit =>
-    'Desde Inti puedes mover hasta ${Cop.format(dailyMoveLimit)} al día. Para '
-        'más, usa la app de tu banco.',
+  MoveProblem.overLimit =>
+    to?.isCard ?? false
+        ? 'Desde Inti puedes pagar hasta ${Cop.format(moveLimit)} de una vez. '
+              'Para más, usa la app de tu banco.'
+        : 'Desde Inti puedes mover hasta ${Cop.format(moveLimit)} por '
+              'traslado. Para más, usa la app de tu banco.',
   MoveProblem.overCardDebt =>
     'Debes ${Cop.format(to?.debt ?? 0)}. No hace falta pagar más.',
 };
+
+/// Por qué Inti no manda plata a una cuenta que se lleva a mano, y qué hacer
+/// para que las dos queden bien: el movimiento lo trae el banco y ahí se dice
+/// que fue un traslado.
+String _toManual(Account? to) {
+  final name = to?.shortName ?? 'esa cuenta';
+  return to?.kind == AccountKind.cash
+      ? 'Desde aquí no se manda plata a $name. Saca del cajero: el retiro '
+            'llega solo a Movimientos y ahí dices que fue un traslado a $name.'
+      : 'Inti no está conectado con $name. Pásala desde la app de tu banco: '
+            'el movimiento llega solo y ahí dices que fue un traslado a $name.';
+}
 
 /// Una orden lista para mandar.
 @immutable
@@ -127,7 +166,10 @@ class MoveOrder {
       paysCard ? math.max(0, to.debt - amount) : to.balance + amount;
 
   /// Lo que el banco cobraría de 4x1000 si la cuenta no está exenta.
-  int get gmf => amount * gmfPerThousand ~/ 1000;
+  int get gmf => gmfOf(amount);
+
+  /// Lo que queda no alcanza para el 4x1000: el banco puede rechazarla.
+  bool get shortForGmf => fromAfter < gmf;
 
   bool isSame(Account from, Account to, int amount) =>
       this.from.id == from.id && this.to.id == to.id && this.amount == amount;
