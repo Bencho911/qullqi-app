@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -32,6 +33,9 @@ abstract interface class LocalNotifier {
   /// Pide permiso para mostrar avisos. `true` si lo concedió.
   Future<bool> requestPermission();
 
+  /// Si el teléfono los deja ahora mismo. No le pregunta nada a la persona.
+  Future<bool> allowed();
+
   /// Deja programados exactamente [reminders] (con lista vacía, ninguno).
   Future<void> replaceAll(List<Reminder> reminders);
 
@@ -50,6 +54,9 @@ class NoopLocalNotifier implements LocalNotifier {
   Future<bool> requestPermission() async => true;
 
   @override
+  Future<bool> allowed() async => true;
+
+  @override
   Future<void> replaceAll(List<Reminder> reminders) async {}
 
   @override
@@ -59,6 +66,29 @@ class NoopLocalNotifier implements LocalNotifier {
 /// El notificador real se pone en `main`; por defecto no hace nada.
 final localNotifierProvider = Provider<LocalNotifier>(
   (ref) => const NoopLocalNotifier(),
+);
+
+/// Si el teléfono deja que Inti avise. El permiso se da y se quita en los
+/// ajustes del teléfono, afuera: se vuelve a mirar cada vez que se regresa.
+final phoneAllowsNoticesProvider = FutureProvider<bool>((ref) {
+  final life = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(life.dispose);
+  return ref.watch(localNotifierProvider).allowed();
+});
+
+/// Si la persona los quiere en este teléfono pero el teléfono no los deja.
+final noticesBlockedProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(pushPrefsProvider.select((p) => p.enabled)) &&
+      ref.watch(phoneAllowsNoticesProvider).value == false,
+);
+
+/// Si los avisos llegan de verdad a este teléfono: la persona los encendió y el
+/// teléfono los deja. Es lo que se muestra; nunca solo lo que se eligió.
+final noticesReachPhoneProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(pushPrefsProvider.select((p) => p.enabled)) &&
+      !ref.watch(noticesBlockedProvider),
 );
 
 /// Los recordatorios que deben estar programados; `null` mientras carga lo
@@ -76,6 +106,11 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
     case SessionStatus.unlocked:
       break;
   }
+  // Con el permiso negado, programar falla y no se repite. Sin nada programado,
+  // al volver a darlo el plan cambia y se programa completo.
+  final phone = ref.watch(phoneAllowsNoticesProvider);
+  if (phone.value == false) return const [];
+  if (!phone.hasValue && !phone.hasError) return null;
   final accounts = ref.watch(accountsProvider).value;
   final commitments = ref.watch(openCommitmentsProvider).value;
   final transactions = ref.watch(transactionsProvider).value;
@@ -124,6 +159,9 @@ class FlutterLocalNotifier implements LocalNotifier {
   void Function(String route)? _onOpen;
 
   static const _category = 'inti.reminder';
+
+  /// El canal de Android con todos los avisos: "Avisos de Inti".
+  static const _channel = 'avisos';
   static const _openAction = 'open';
   static const _snoozeAction = 'snooze';
 
@@ -228,7 +266,7 @@ class FlutterLocalNotifier implements LocalNotifier {
       presentSound: true,
     ),
     android: AndroidNotificationDetails(
-      'avisos',
+      _channel,
       'Avisos de Inti',
       channelDescription: 'Pagos, cobros y cosas por revisar.',
       importance: Importance.high,
@@ -266,6 +304,38 @@ class FlutterLocalNotifier implements LocalNotifier {
           AndroidFlutterLocalNotificationsPlugin
         >();
     return await android?.requestNotificationsPermission() ?? false;
+  }
+
+  @override
+  Future<bool> allowed() async {
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    if (ios != null) {
+      final now = await ios.checkPermissions();
+      return now != null && (now.isEnabled || now.isProvisionalEnabled);
+    }
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return false;
+    return (await android.areNotificationsEnabled() ?? false) &&
+        !await _muted(android);
+  }
+
+  /// Android también deja callar solo «Avisos de Inti» y no la app entera.
+  Future<bool> _muted(AndroidFlutterLocalNotificationsPlugin android) async {
+    try {
+      final channels = await android.getNotificationChannels() ?? const [];
+      return channels.any(
+        (c) => c.id == _channel && c.importance == Importance.none,
+      );
+    } on Object {
+      // Si no se puede saber, manda el permiso de la app.
+      return false;
+    }
   }
 
   @override

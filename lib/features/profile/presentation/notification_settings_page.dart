@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/phone/phone_settings.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -24,6 +25,10 @@ String _hour(int h) =>
 
 /// Qué avisos llegan, a dónde y a qué hora. Separa los que salen en el teléfono
 /// de los que solo están en la campana: nadie debe esperar uno que no llega.
+///
+/// Para que lleguen hacen falta dos cosas: que la persona los encienda aquí y
+/// que el teléfono los deje. Lo segundo se cambia afuera, así que se mira al
+/// abrir la pantalla y cada vez que se vuelve a Inti.
 class NotificationSettingsPage extends ConsumerStatefulWidget {
   const NotificationSettingsPage({super.key});
 
@@ -34,21 +39,29 @@ class NotificationSettingsPage extends ConsumerStatefulWidget {
 
 class _NotificationSettingsPageState
     extends ConsumerState<NotificationSettingsPage> {
-  /// El teléfono no dejó: se queda a la vista cómo activarlo.
-  bool _denied = false;
+  /// Qué pasó al ir a los ajustes del teléfono; `null` si no ha ido.
+  _Trip? _trip;
 
   PushPrefsNotifier get _push => ref.read(pushPrefsProvider.notifier);
 
-  Future<bool> _askPhone() async {
-    final granted = await ref.read(localNotifierProvider).requestPermission();
-    if (mounted) setState(() => _denied = !granted);
-    return granted;
-  }
+  /// Le pide el permiso al teléfono, que solo pregunta la primera vez, y vuelve
+  /// a mirar si los deja. `false` si el teléfono no contestó.
+  Future<bool> _askPhone() => runOrExplain(context, () async {
+    await ref.read(localNotifierProvider).requestPermission();
+    if (!mounted) return;
+    ref.invalidate(phoneAllowsNoticesProvider);
+    await ref.read(phoneAllowsNoticesProvider.future);
+  }, failed: 'Tu teléfono no respondió. Intenta de nuevo.');
 
   Future<void> _toggle(bool on) async {
     if (!on) {
-      setState(() => _denied = false);
+      setState(() => _trip = null);
       await _push.setEnabled(enabled: false);
+      return;
+    }
+    // Ya los quiere y es el teléfono el que no deja: se arregla allá.
+    if (ref.read(noticesBlockedProvider)) {
+      await _openSettings();
       return;
     }
     // Primero para qué sirve; después, la pregunta del teléfono.
@@ -58,20 +71,34 @@ class _NotificationSettingsPageState
       builder: (_) => const _WhyAllow(),
     );
     if (!(wants ?? false) || !mounted) return;
-    await _push.setEnabled(enabled: await _askPhone());
+    if (!await _askPhone() || !mounted) return;
+    // Aunque el teléfono haya dicho que no: los quiere. Si después los permite
+    // en los ajustes, al volver ya están encendidos.
+    await _push.setEnabled(enabled: true);
   }
 
-  Future<void> _retry() async {
-    if (await _askPhone()) await _push.setEnabled(enabled: true);
+  Future<void> _openSettings() async {
+    final opened = await ref
+        .read(phoneSettingsProvider)
+        .open(notifications: true);
+    if (mounted) setState(() => _trip = opened ? _Trip.gone : _Trip.closed);
+  }
+
+  /// Al volver de los ajustes: si ya los deja, lo celebra; si no, lo dice.
+  void _checked(AsyncValue<bool>? before, AsyncValue<bool> now) {
+    if (_trip == null || now.isLoading || !(before?.isLoading ?? false)) return;
+    if (now.value ?? false) {
+      setState(() => _trip = null);
+      showToast(context, 'Avisos encendidos en este teléfono');
+    } else if (_trip == _Trip.gone) {
+      setState(() => _trip = _Trip.back);
+    }
   }
 
   Future<void> _test() async {
-    if (!await _askPhone()) {
-      // Lo quitaron en los ajustes del teléfono: el interruptor no miente.
-      await _push.setEnabled(enabled: false);
-      return;
-    }
-    if (!mounted) return;
+    if (!await _askPhone() || !mounted) return;
+    // Los quitaron en los ajustes del teléfono: ya lo dice la franja.
+    if (ref.read(noticesBlockedProvider)) return;
     final sent = await runOrExplain(
       context,
       () => ref
@@ -94,7 +121,18 @@ class _NotificationSettingsPageState
 
   @override
   Widget build(BuildContext context) {
-    final push = ref.watch(pushPrefsProvider);
+    ref.listen(phoneAllowsNoticesProvider, _checked);
+    final quiet = ref.watch(pushPrefsProvider.select((p) => p.quiet));
+    final arrive = ref.watch(noticesReachPhoneProvider);
+    final blocked = ref.watch(noticesBlockedProvider);
+    final state = arrive
+        ? 'Llegan a las ${_hour(reminderHour)}; si algo vence ese mismo día, a '
+              'las ${_hour(dueDayHour)}'
+        // Con letra grande, la franja que lo explica queda más abajo.
+        : blocked
+        ? 'Apagados en los ajustes del teléfono. Por ahora solo los ves en la '
+              'campana.'
+        : 'Apagados. Por ahora solo los ves en la campana.';
     final kinds = noticeKindsFor(
       hasBusiness: ref.watch(currentUserProvider).hasBusiness,
     );
@@ -107,15 +145,12 @@ class _NotificationSettingsPageState
           children: [
             SwitchTile(
               title: 'Avisos en este teléfono',
-              subtitle: push.enabled
-                  ? 'Llegan a las ${_hour(reminderHour)}; si algo vence ese '
-                        'mismo día, a las ${_hour(dueDayHour)}'
-                  : 'Apagados. Por ahora solo los ves en la campana.',
-              value: push.enabled,
+              subtitle: state,
+              value: arrive,
               onChanged: (on) => unawaited(_toggle(on)),
             ),
-            if (push.enabled) ...[
-              _Quiet(value: push.quiet, onChanged: _push.setQuiet),
+            if (arrive) ...[
+              _Quiet(value: quiet, onChanged: _push.setQuiet),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
                 child: Align(
@@ -130,23 +165,11 @@ class _NotificationSettingsPageState
             ],
           ],
         ),
-        if (_denied)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.md),
-            child: InlineNotice(
-              tone: MessageTone.warning,
-              title: 'Tu teléfono no deja que Inti te avise',
-              message:
-                  'Abre los ajustes del teléfono, entra a Notificaciones, '
-                  'elige Inti y permítelas. Después vuelve aquí.',
-              actionLabel: 'Ya las permití',
-              onAction: () => unawaited(_retry()),
-            ),
-          ),
+        if (blocked) _Blocked(trip: _trip, onOpen: _openSettings),
         _Kinds(
           title: 'En el teléfono y en la campana',
           kinds: kinds.where((k) => k.reachesPhone).toList(),
-          note: push.enabled
+          note: arrive
               ? null
               : 'Mientras los avisos del teléfono estén apagados, estos solo '
                     'salen en la campana.',
@@ -161,6 +184,52 @@ class _NotificationSettingsPageState
       ],
     );
   }
+}
+
+/// Cómo va el viaje a los ajustes del teléfono.
+enum _Trip {
+  /// Se abrieron: la persona está allá.
+  gone,
+
+  /// Volvió y el teléfono sigue sin dejar los avisos.
+  back,
+
+  /// No se pudieron abrir: hay que decir por dónde se llega.
+  closed,
+}
+
+/// Los quiere, pero el teléfono no los deja. Se dice sola: aparece sin que
+/// nadie la toque, al volver a la app o al negar el permiso.
+class _Blocked extends StatelessWidget {
+  const _Blocked({required this.trip, required this.onOpen});
+
+  final _Trip? trip;
+  final Future<void> Function() onOpen;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.md),
+    // En un solo nodo: la región viva dice qué pasa y cómo se arregla.
+    child: MergeSemantics(
+      child: Semantics(
+        liveRegion: true,
+        child: InlineNotice(
+          tone: MessageTone.warning,
+          title: trip == _Trip.back
+              ? 'Tu teléfono sigue sin dejar que Inti te avise'
+              : 'Tu teléfono no deja que Inti te avise',
+          message: trip == _Trip.closed
+              ? 'No pudimos abrir los ajustes desde aquí. Ábrelos tú, entra a '
+                    'Notificaciones, elige Inti y permítelas. Al volver, aquí '
+                    'quedan encendidos.'
+              : 'Permite las notificaciones de Inti en los ajustes del '
+                    'teléfono. Al volver, aquí quedan encendidos.',
+          actionLabel: 'Abrir ajustes',
+          onAction: () => unawaited(onOpen()),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Kinds extends ConsumerWidget {
@@ -223,11 +292,14 @@ class _Quiet extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: AppSpace.side,
-            child: Text(
-              'Horas de silencio',
-              style: AppTypography.strong.copyWith(color: c.ink),
+          // El grupo de abajo ya se llama así: el lector lo oye una sola vez.
+          ExcludeSemantics(
+            child: Padding(
+              padding: AppSpace.side,
+              child: Text(
+                'Horas de silencio',
+                style: AppTypography.strong.copyWith(color: c.ink),
+              ),
             ),
           ),
           ChoiceChips(

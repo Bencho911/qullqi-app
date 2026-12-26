@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shortcuts.dart';
+import 'package:inti/core/phone/phone_theme.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
@@ -46,7 +47,8 @@ class FakeBridge implements WidgetBridge {
 class FakeNotifier implements LocalNotifier {
   FakeNotifier({this.grant = true});
 
-  final bool grant;
+  /// Si el teléfono los deja. Cambia como cambiaría en sus ajustes.
+  bool grant;
   final plans = <List<Reminder>>[];
   int permissionRequests = 0;
   void Function(String route)? onOpen;
@@ -63,6 +65,9 @@ class FakeNotifier implements LocalNotifier {
   }
 
   @override
+  Future<bool> allowed() async => grant;
+
+  @override
   Future<void> replaceAll(List<Reminder> reminders) async =>
       plans.add(reminders);
 
@@ -71,6 +76,19 @@ class FakeNotifier implements LocalNotifier {
   @override
   Future<void> showNow(Reminder reminder) async => shown.add(reminder);
 }
+
+/// En las pruebas no hay teléfono que conteste: sin esto, preparar los avisos y
+/// los atajos espera para siempre a que guarde la apariencia.
+class FakePhoneTheme implements PhoneTheme {
+  const FakePhoneTheme();
+
+  @override
+  Future<void> remember(ThemeMode mode) async {}
+}
+
+final Override phoneAnswers = phoneThemeProvider.overrideWithValue(
+  const FakePhoneTheme(),
+);
 
 class FakeQuickActions implements QuickActionsService {
   void Function(String id)? onAction;
@@ -356,6 +374,15 @@ void main() {
   });
 
   group('Atajos', () {
+    test('los del ícono dicen lo mismo que la app', () {
+      expect(AppShortcuts.quickActions.map((q) => q.title), [
+        'Registrar gasto',
+        'Mover plata',
+        'Escanear factura',
+        'Ver lo disponible para gastar',
+      ]);
+    });
+
     test('cada atajo lleva a una pantalla real', () {
       for (final q in AppShortcuts.quickActions) {
         expect(AppShortcuts.routeFor(q.id), isNotNull, reason: q.id);
@@ -386,6 +413,7 @@ void main() {
         tester,
         size: _tall,
         prefs: {pendingShortcutKey: AppShortcuts.moveMoney},
+        overrides: [phoneAnswers],
       );
       await tester.pumpAndSettle();
       expect(find.text('Mover plata'), findsWidgets);
@@ -401,7 +429,10 @@ void main() {
       await pumpApp(
         tester,
         size: _tall,
-        overrides: [quickActionsProvider.overrideWithValue(quick)],
+        overrides: [
+          phoneAnswers,
+          quickActionsProvider.overrideWithValue(quick),
+        ],
       );
       expect(quick.onAction, isNotNull);
       quick.onAction!(AppShortcuts.scanReceipt);
@@ -414,7 +445,10 @@ void main() {
       await pumpApp(
         tester,
         size: _tall,
-        overrides: [localNotifierProvider.overrideWithValue(notifier)],
+        overrides: [
+          phoneAnswers,
+          localNotifierProvider.overrideWithValue(notifier),
+        ],
       );
       expect(notifier.onOpen, isNotNull);
       notifier.onOpen!(Routes.notifications);
@@ -437,27 +471,10 @@ void main() {
       expect(s.amountsHidden, isFalse);
       expect(s.available, 3208672);
       expect(s.payments, hasLength(widgetPaymentCount));
-      expect(s.payments.first.daysLeft, lessThanOrEqualTo(3));
+      expect(s.payments.first.title, startsWith('Papelería El Norte'));
       // Se publicó en cuanto hubo datos.
       expect(bridge.published, isNotEmpty);
       expect(bridge.published.last.available, 3208672);
-    });
-
-    testWidgets('el JSON lleva lo que el widget necesita', (tester) async {
-      final container = await pumpApp(tester, size: _tall);
-      final json = jsonDecode(
-        container.read(widgetSnapshotProvider)!.encode(),
-      ) as Map<String, dynamic>;
-      expect(json['version'], WidgetSnapshot.version);
-      expect(json['available'], 3208672);
-      expect(json['scopeLabel'], 'Todo');
-      final payments = json['payments'] as List<dynamic>;
-      expect(payments, hasLength(3));
-      expect((payments.first as Map<String, dynamic>).keys, {
-        'title',
-        'amount',
-        'daysLeft',
-      });
     });
 
     testWidgets('si la persona oculta los montos, no salen', (tester) async {
@@ -507,38 +524,25 @@ void main() {
       expect(notifier.plans.last, isEmpty);
     });
 
-    testWidgets('al activar se pide el permiso del teléfono', (tester) async {
+    testWidgets('sin permiso del teléfono no se programa; al darlo, sí', (
+      tester,
+    ) async {
       final notifier = FakeNotifier(grant: false);
-      final container = await pumpApp(
+      await pumpApp(
         tester,
         size: _tall,
+        prefs: {'push_enabled': true},
         overrides: [localNotifierProvider.overrideWithValue(notifier)],
       );
-      unawaited(
-        container.read(routerProvider).push<void>(Routes.notificationSettings),
-      );
+      expect(notifier.plans.last, isEmpty);
+      // Lo permite en los ajustes y vuelve: no puede quedar sin recordatorios
+      // porque "el plan no cambió".
+      notifier.grant = true;
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Permitir avisos'));
-      await tester.pumpAndSettle();
-      expect(notifier.permissionRequests, 1);
-      // El teléfono lo negó: queda apagado y se explica qué hacer, sin que se
-      // vaya solo.
-      expect(container.read(pushPrefsProvider).enabled, isFalse);
-      expect(
-        find.text('Tu teléfono no deja que Inti te avise'),
-        findsOneWidget,
-      );
-      await tester.pump(const Duration(seconds: 30));
-      expect(
-        find.textContaining('Abre los ajustes del teléfono'),
-        findsOneWidget,
-      );
-      // Al volver de los ajustes se comprueba otra vez.
-      await tester.tap(find.text('Ya las permití'));
-      await tester.pumpAndSettle();
-      expect(notifier.permissionRequests, 2);
+      expect(notifier.plans.last, isNotEmpty);
     });
 
     testWidgets('el aviso de prueba no habla de un pago', (tester) async {

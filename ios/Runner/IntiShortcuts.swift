@@ -8,7 +8,8 @@ import Foundation
 //    `flutter.pending_route` (el prefijo `flutter.` es el que usa el paquete
 //    shared_preferences). Al abrirse, la app la lee, navega y la borra.
 //  - "¿Cuánto puedo gastar?" no abre la app: lee la foto que la app dejó en
-//    `flutter.widget_snapshot` y la responde en voz alta.
+//    `flutter.widget_snapshot` y dice en voz alta lo que trae en `spoken`. La
+//    respuesta se arma en la app (lib/features/widgets/domain), donde se prueba.
 //
 // Nada de esto toca tus cuentas ni sale del teléfono.
 
@@ -29,14 +30,15 @@ private enum IntiPrefs {
         return object as? [String: Any]
     }
 
-    /// 3208672 -> "3.208.672 pesos" (para que Siri lo diga bien).
-    static func spoken(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.groupingSeparator = "."
-        formatter.maximumFractionDigits = 0
-        let body = formatter.string(from: NSNumber(value: abs(value))) ?? "\(abs(value))"
-        return (value < 0 ? "menos " : "") + body + " pesos"
+    /// Si la foto es de hoy. `updatedAt` empieza por el día: "2026-10-24T14:45".
+    static func isFromToday(_ snapshot: [String: Any]) -> Bool {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        guard let updatedAt = snapshot["updatedAt"] as? String else { return false }
+        return updatedAt.hasPrefix(today)
     }
 }
 
@@ -97,21 +99,14 @@ struct CuantoPuedoGastarIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let snap = IntiPrefs.loadSnapshot() else {
-            return .result(dialog: "Abre Inti una vez para que pueda decirte tu disponible.")
+        guard let snap = IntiPrefs.loadSnapshot(), let answer = snap["spoken"] as? String else {
+            return .result(dialog: "Abre Inti y te digo cuánto puedes gastar.")
         }
-        if (snap["amountsHidden"] as? Bool) == true {
-            return .result(dialog: "Ocultaste los montos. Abre Inti para verlos.")
-        }
-        guard let available = snap["available"] as? Int else {
-            return .result(dialog: "Abre Inti para ver tu disponible.")
-        }
-        var text = "Puedes gastar \(IntiPrefs.spoken(available))."
-        if let perDay = snap["perDay"] as? Int {
-            text += " Eso es hasta \(IntiPrefs.spoken(perDay)) por día."
-        }
-        if (snap["runsShort"] as? Bool) == true {
-            text += " Ojo: a este ritmo el mes se te puede quedar corto."
+        var text = answer
+        // Una cifra de otro día nunca se dice como si fuera de hoy.
+        if snap["available"] is Int, !IntiPrefs.isFromToday(snap),
+           let day = snap["updatedOn"] as? String {
+            text += " Es lo que Inti sabía el \(day). Ábrela para ponerte al día."
         }
         return .result(dialog: IntentDialog(stringLiteral: text))
     }
@@ -124,11 +119,11 @@ struct IntiShortcuts: AppShortcutsProvider {
             intent: CuantoPuedoGastarIntent(),
             phrases: [
                 "Cuánto puedo gastar en \(.applicationName)",
-                "Mi disponible en \(.applicationName)",
-                "Dime mi disponible en \(.applicationName)",
+                "Ver lo disponible para gastar en \(.applicationName)",
+                "Dime lo disponible para gastar en \(.applicationName)",
             ],
-            shortTitle: "Mi disponible",
-            systemImageName: "leaf.fill"
+            shortTitle: "Ver lo disponible para gastar",
+            systemImageName: "sun.horizon.fill"
         )
         AppShortcut(
             intent: RegistrarGastoIntent(),

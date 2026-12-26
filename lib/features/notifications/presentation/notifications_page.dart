@@ -15,6 +15,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/notifications/presentation/notice_row.dart';
+import 'package:inti/features/reminders/data/local_notifier.dart';
 
 /// Avisos: primero lo que hay que resolver, con lo que se hace en cada caso, y
 /// después las novedades. Un aviso se va cuando se resuelve su causa, o cuando
@@ -186,16 +187,33 @@ class _AllClear extends StatelessWidget {
   }
 }
 
-class _Foot extends StatelessWidget {
+/// Al final, cómo recibirlos en el teléfono (mientras no lleguen) y cuál no se
+/// puede apagar.
+class _Foot extends ConsumerWidget {
   const _Foot();
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(top: AppSpace.xl),
-    child: TrustNote(
-      'Cuando vence el permiso de un banco te lo decimos siempre aquí, aunque '
-      'apagues los demás avisos.',
-      icon: AppIcons.bell,
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!ref.watch(noticesReachPhoneProvider))
+          RowTile(
+            leading: const LeadingIcon(AppIcons.phone),
+            title: 'Recibirlos en el teléfono',
+            subtitle: ref.watch(noticesBlockedProvider)
+                ? 'Tu teléfono no deja que Inti te avise'
+                : 'Aunque Inti esté cerrada',
+            onTap: () => unawaited(context.push(Routes.notificationSettings)),
+          ),
+        const SizedBox(height: AppSpace.xs),
+        const TrustNote(
+          'Cuando vence el permiso de un banco te lo decimos siempre aquí, '
+          'aunque apagues los demás avisos.',
+          icon: AppIcons.bell,
+        ),
+      ],
     ),
   );
 }

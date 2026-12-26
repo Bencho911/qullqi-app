@@ -95,7 +95,7 @@ class _KnownDocument extends TaxDocumentNotifier {
       const TaxDocument(type: TaxDocumentType.cedula, number: '1032454242');
 }
 
-/// Inicio, Planes y Avisos.
+/// Inicio y Planes.
 final List<AppScreen> homeScreens = [
   const AppScreen('10-inicio-todo', Routes.home),
   AppScreen(
@@ -209,11 +209,6 @@ final List<AppScreen> homeScreens = [
     act: (t) => _scrollTo(t, find.text('Todo lo de impuestos')),
   ),
   AppScreen(
-    '20-hoja-agregar',
-    Routes.home,
-    act: (t) => tapOn(t, find.byTooltip('Registrar o mover plata')),
-  ),
-  AppScreen(
     '26-hoja-explicacion',
     Routes.home,
     act: (t) => tapOn(t, find.byTooltip('Cómo lo calculamos')),
@@ -309,6 +304,4 @@ final List<AppScreen> homeScreens = [
     Routes.recurring,
     act: (t) => _tapBelow(t, find.text('Netflix')),
   ),
-  const AppScreen('96-avisos-ajustes', Routes.notificationSettings),
-  const AppScreen('97-notificaciones', Routes.notifications),
 ];
