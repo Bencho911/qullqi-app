@@ -7,6 +7,7 @@ import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_overview.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
@@ -174,22 +175,47 @@ class _PaidRow extends StatelessWidget {
   final void Function({required bool on}) onChanged;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Semantics(
-      checked: value,
-      child: RowTile(
-        padding: checkPadding,
-        leading: CheckMark(value: value),
-        title: paidBackLine(from, to),
-        value: MoneyText(amount, animate: false),
-        semanticLabel: paidBackLine(from, to, amount, Cop.spoken),
-        onTap: () {
-          Haptics.select();
-          onChanged(on: !value);
-        },
+  Widget build(BuildContext context) {
+    final who = paidBackLine(from, to);
+    final style = AppTypography.strong.copyWith(color: context.colors.ink);
+    return MergeSemantics(
+      child: Semantics(
+        label: paidBackLine(from, to, amount, Cop.spoken),
+        child: RowInk(
+          onTap: () {
+            Haptics.select();
+            onChanged(on: !value);
+          },
+          child: Padding(
+            padding: checkPadding,
+            child: Row(
+              crossAxisAlignment: isLargeText(context)
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                CheckMark(value: value),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpace.sm,
+                      ),
+                      // Una cifra nunca se parte: si no cabe, baja entera.
+                      child: TitleValue(
+                        body: Text(who, style: style),
+                        value: MoneyText(amount, animate: false),
+                        longestWord: longestWord(context, who, style),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
