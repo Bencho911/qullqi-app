@@ -26,10 +26,10 @@ class BarDestination {
   final IconData selectedIcon;
 }
 
-/// Barra de pestañas con el botón de registrar.
+/// Barra de pestañas con el botón de registrar. La pestaña abierta se marca
+/// como todo lo elegido: con relleno.
 ///
-/// - Android: de borde a borde, con el "+" al centro. Un sol pequeño se asoma
-///   sobre la línea y viaja a la pestaña activa: marca dónde estás.
+/// - Android: de borde a borde, con el "+" al centro.
 /// - iOS: cápsula flotante translúcida y el "+" en su propio círculo, como en
 ///   las apps del sistema. El contenido pasa por debajo.
 class AppBottomBar extends StatelessWidget {
@@ -64,13 +64,13 @@ class AppBottomBar extends StatelessWidget {
     ];
     final add = _AddButton(onTap: onAdd);
     return context.isApple
-        ? _AppleBar(selectedIndex: selectedIndex, tabs: tabs, add: add)
-        : _AndroidBar(selectedIndex: selectedIndex, tabs: tabs, add: add);
+        ? _AppleBar(tabs: tabs, add: add)
+        : _AndroidBar(tabs: tabs, add: add);
   }
 }
 
 /// La misma barra, de pie, para tabletas y teléfonos en horizontal: ahí lo que
-/// falta es alto. El "+" va arriba y el sol se asoma sobre la línea del borde.
+/// falta es alto. El "+" va arriba.
 class AppSideBar extends StatelessWidget {
   const AppSideBar({
     required this.destinations,
@@ -86,7 +86,6 @@ class AppSideBar extends StatelessWidget {
   final VoidCallback onAdd;
 
   static const double width = 92;
-  static const double _sun = 7;
 
   /// Desde este ancho, o en una pantalla baja, la barra va al lado.
   static bool fits(BuildContext context) =>
@@ -110,46 +109,25 @@ class AppSideBar extends StatelessWidget {
                 .toDouble();
             return SizedBox(
               width: width,
-              child: Stack(
+              child: Column(
                 children: [
-                  AnimatedPositioned(
-                    duration: AppMotion.of(context, AppMotion.standard),
-                    curve: AppMotion.enter,
-                    right: 0,
-                    top: top + slot * (selectedIndex + 0.5) - _sun,
-                    width: _sun,
-                    height: _sun * 2,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: c.sun,
-                        borderRadius: const BorderRadius.horizontal(
-                          left: Radius.circular(_sun),
-                        ),
+                  const SizedBox(height: AppSpace.xs),
+                  _AddButton(onTap: onAdd, size: AppSize.button),
+                  const SizedBox(height: AppSpace.xs),
+                  for (final (i, d) in destinations.indexed)
+                    SizedBox(
+                      width: width,
+                      height: slot,
+                      child: _Tab(
+                        destination: d,
+                        selected: i == selectedIndex,
+                        position: 'pestaña ${i + 1} de ${destinations.length}',
+                        onTap: () {
+                          if (i != selectedIndex) Haptics.select();
+                          onSelect(i);
+                        },
                       ),
                     ),
-                  ),
-                  Column(
-                    children: [
-                      const SizedBox(height: AppSpace.xs),
-                      _AddButton(onTap: onAdd, size: AppSize.button),
-                      const SizedBox(height: AppSpace.xs),
-                      for (final (i, d) in destinations.indexed)
-                        SizedBox(
-                          width: width,
-                          height: slot,
-                          child: _Tab(
-                            destination: d,
-                            selected: i == selectedIndex,
-                            position:
-                                'pestaña ${i + 1} de ${destinations.length}',
-                            onTap: () {
-                              if (i != selectedIndex) Haptics.select();
-                              onSelect(i);
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
                 ],
               ),
             );
@@ -164,81 +142,37 @@ class AppSideBar extends StatelessWidget {
 const double _barHeight = 64;
 
 class _AndroidBar extends StatelessWidget {
-  const _AndroidBar({
-    required this.selectedIndex,
-    required this.tabs,
-    required this.add,
-  });
+  const _AndroidBar({required this.tabs, required this.add});
 
-  final int selectedIndex;
   final List<Widget> tabs;
   final Widget add;
 
   static const double _addSlot = 72;
-  static const double _sun = 7;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return ColoredBox(
-      color: c.page,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.page,
+        border: Border(top: BorderSide(color: c.line)),
+      ),
       child: SafeArea(
         top: false,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final slot = (box.maxWidth - _addSlot) / 4;
-            final x =
-                slot * (selectedIndex + 0.5) +
-                (selectedIndex > 1 ? _addSlot : 0);
-            return Stack(
-              children: [
-                // La línea de arriba es el horizonte.
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: _sun,
-                  child: ColoredBox(
-                    color: c.line,
-                    child: const SizedBox(height: 1),
-                  ),
-                ),
-                AnimatedPositioned(
-                  duration: AppMotion.of(context, AppMotion.standard),
-                  curve: AppMotion.enter,
-                  left: x - _sun,
-                  top: 0,
-                  width: _sun * 2,
-                  height: _sun,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: c.sun,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(_sun),
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: _sun + 1),
-                  child: SizedBox(
-                    height: _barHeight,
-                    child: Row(
-                      children: [
-                        Expanded(child: tabs[0]),
-                        Expanded(child: tabs[1]),
-                        SizedBox(
-                          width: _addSlot,
-                          child: Center(child: add),
-                        ),
-                        Expanded(child: tabs[2]),
-                        Expanded(child: tabs[3]),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+        child: SizedBox(
+          height: _barHeight,
+          child: Row(
+            children: [
+              Expanded(child: tabs[0]),
+              Expanded(child: tabs[1]),
+              SizedBox(
+                width: _addSlot,
+                child: Center(child: add),
+              ),
+              Expanded(child: tabs[2]),
+              Expanded(child: tabs[3]),
+            ],
+          ),
         ),
       ),
     );
@@ -246,13 +180,8 @@ class _AndroidBar extends StatelessWidget {
 }
 
 class _AppleBar extends StatelessWidget {
-  const _AppleBar({
-    required this.selectedIndex,
-    required this.tabs,
-    required this.add,
-  });
+  const _AppleBar({required this.tabs, required this.add});
 
-  final int selectedIndex;
   final List<Widget> tabs;
   final Widget add;
 
@@ -260,11 +189,15 @@ class _AppleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final safe = MediaQuery.paddingOf(context).bottom;
+    // Un iPhone con el zoom de pantalla: el margen se lo ceden los nombres.
+    final margin = MediaQuery.sizeOf(context).width < 350
+        ? AppSpace.xs
+        : AppSpace.md;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        AppSpace.md,
+        margin,
         AppSpace.xs,
-        AppSpace.md,
+        margin,
         // El indicador de inicio ya deja aire.
         safe > 0 ? safe - AppSpace.xs : AppSpace.sm,
       ),
@@ -299,38 +232,8 @@ class _AppleBar extends StatelessWidget {
                       height: _barHeight,
                       child: Padding(
                         padding: const EdgeInsets.all(AppSpace.xxs),
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: AnimatedAlign(
-                                duration: AppMotion.of(
-                                  context,
-                                  AppMotion.standard,
-                                ),
-                                curve: AppMotion.enter,
-                                alignment: Alignment(
-                                  selectedIndex / (tabs.length - 1) * 2 - 1,
-                                  0,
-                                ),
-                                child: FractionallySizedBox(
-                                  widthFactor: 1 / tabs.length,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: c.softPressed.withValues(
-                                        alpha: 0.8,
-                                      ),
-                                      borderRadius: AppRadius.pill,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                for (final t in tabs) Expanded(child: t),
-                              ],
-                            ),
-                          ],
+                        child: Row(
+                          children: [for (final t in tabs) Expanded(child: t)],
                         ),
                       ),
                     ),
@@ -347,6 +250,8 @@ class _AppleBar extends StatelessWidget {
   }
 }
 
+/// Una pestaña. La abierta lleva el ícono sobre un relleno, y su nombre en
+/// tinta plena: se ve de reojo y no depende del color.
 class _Tab extends StatelessWidget {
   const _Tab({
     required this.destination,
@@ -354,6 +259,8 @@ class _Tab extends StatelessWidget {
     required this.position,
     required this.onTap,
   });
+
+  static const Size _mark = Size(56, 30);
 
   final BarDestination destination;
   final bool selected;
@@ -376,31 +283,45 @@ class _Tab extends StatelessWidget {
         button: true,
         selected: selected,
         label: '${destination.label}, $position',
-        child: InkResponse(
+        child: RowInk(
           onTap: onTap,
-          radius: 40,
+          shape: const StadiumBorder(),
           child: ExcludeSemantics(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  selected ? destination.selectedIcon : destination.icon,
-                  color: color,
-                  size: AppSize.icon + 1,
+                AnimatedContainer(
+                  duration: AppMotion.of(context, AppMotion.fast),
+                  curve: AppMotion.enter,
+                  width: _mark.width,
+                  height: _mark.height,
+                  decoration: BoxDecoration(
+                    color: selected ? c.action : c.action.withValues(alpha: 0),
+                    borderRadius: AppRadius.pill,
+                  ),
+                  child: Icon(
+                    selected ? destination.selectedIcon : destination.icon,
+                    color: selected ? c.onAction : color,
+                    size: AppSize.icon,
+                  ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  destination.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                  textScaler: TextScaler.linear(scale.clamp(1, 1.12)),
-                  style: AppTypography.micro.copyWith(
-                    color: color,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    // Un poco más angosta: "Movimientos" cabe a su tamaño en
-                    // vez de encogerse.
-                    fontVariations: const [FontVariation('wdth', 90)],
+                const SizedBox(height: 2),
+                // En un iPhone con zoom los nombres no caben a su tamaño: se
+                // ajustan en vez de montarse uno sobre otro.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    destination.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    textScaler: TextScaler.linear(scale.clamp(1, 1.12)),
+                    style: AppTypography.micro.copyWith(
+                      color: color,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      // Un poco más angosta: "Movimientos" cabe a su tamaño en
+                      // vez de encogerse.
+                      fontVariations: const [FontVariation('wdth', 90)],
+                    ),
                   ),
                 ),
               ],

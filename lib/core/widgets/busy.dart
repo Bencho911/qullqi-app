@@ -1,13 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/widgets/toast.dart';
+import 'package:inti/core/widgets/undo.dart';
+
+/// Cuánto se espera una respuesta del banco o del servidor antes de soltar a la
+/// persona.
+const Duration busyLimit = Duration(seconds: 45);
 
 /// Una acción a la vez. Mientras la primera no termine, los toques siguientes
 /// no hacen nada: así una factura no se cobra dos veces por un doble toque.
 ///
 /// ```dart
 /// AppButton(
-///   label: 'Guardar gasto',
+///   label: 'Registrar gasto',
 ///   loadingLabel: 'Guardando…',
 ///   loading: busy,
 ///   onPressed: _save,
@@ -15,12 +23,15 @@ import 'package:inti/core/widgets/toast.dart';
 ///
 /// Future<void> _save() async {
 ///   final ok = await runBusy(
-///     () => ref.read(ledgerProvider).add(draft),
+///     () => ref.read(ledgerProvider).post(draft),
 ///     failed: 'No pudimos guardar el gasto. Intenta de nuevo.',
 ///   );
-///   if (ok && mounted) context.pop();
+///   if (ok && mounted) context.finish();
 /// }
 /// ```
+///
+/// La pantalla se protege con `DiscardGuard(busy: busy)`: no se puede salir a
+/// medias, y al terminar se cierra con `finish`, nunca con `pop` a secas.
 mixin BusyAction<W extends StatefulWidget> on State<W> {
   bool _busy = false;
 
@@ -29,17 +40,36 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
 
   /// Corre [action] si no hay otra en curso. Si falla, avisa con [failed]: qué
   /// no se hizo y qué hacer. Devuelve `true` si terminó bien.
+  ///
+  /// Avisa aunque la pantalla ya no esté: un gasto que no quedó no se puede
+  /// perder en silencio.
+  ///
+  /// [limit] va en `null` cuando se espera a la persona y no a un servidor (la
+  /// huella, la hoja de compartir): nadie elige contra el reloj.
   Future<bool> runBusy(
     Future<void> Function() action, {
     required String failed,
+    Duration? limit = busyLimit,
   }) async {
     if (_busy) return false;
+    final root = lastingContext(context);
     setState(() => _busy = true);
     try {
-      await action();
+      final work = action();
+      await (limit == null ? work : work.timeout(limit));
       return true;
+    } on TimeoutException {
+      if (root.mounted) {
+        showToast(
+          root,
+          'No sabemos si quedó: la respuesta no llegó. Revísalo antes de '
+          'intentarlo otra vez.',
+          kind: ToastKind.failed,
+        );
+      }
+      return false;
     } on Object {
-      if (mounted) showToast(context, failed, kind: ToastKind.failed);
+      if (root.mounted) showToast(root, failed, kind: ToastKind.failed);
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -62,3 +92,51 @@ Future<bool> runOrExplain(
     return false;
   }
 }
+
+/// Cerrar la pantalla que terminó su tarea.
+///
+/// `mounted` no alcanza para saber si sigue al frente: una pantalla que se está
+/// yendo todavía está montada, y `pop` cerraría la de abajo. Aquí, si ya no
+/// está, no pasa nada; y si tiene una hoja encima, se cierra con ella.
+extension FinishTask on BuildContext {
+  bool _bringToFront() {
+    final route = ModalRoute.of(this);
+    if (route == null || !route.isActive) return false;
+    if (!route.isCurrent) {
+      Navigator.of(this).popUntil((r) => identical(r, route));
+    }
+    return true;
+  }
+
+  /// La cierra, con [result] para quien la abrió.
+  void finish<T extends Object?>([T? result]) {
+    if (_bringToFront()) leave(result);
+  }
+
+  /// La cambia por [location] (el detalle de lo que se acaba de crear).
+  void finishTo(String location, {Object? extra}) {
+    if (!_bringToFront()) return;
+    unawaited(GoRouter.of(this).pushReplacement<void>(location, extra: extra));
+  }
+
+  /// La X y la flecha: pregunta si hay algo escrito y, si no hay a dónde volver
+  /// (se abrió desde un enlace), va al Inicio.
+  Future<void> close() async {
+    final handled = await Navigator.of(this).maybePop();
+    if (!handled && mounted) leave();
+  }
+
+  /// Vuelve a la pantalla anterior. Si no hay (se abrió desde un enlace), al
+  /// Inicio: la app nunca se queda sin pantalla.
+  void leave<T extends Object?>([T? result]) {
+    final navigator = Navigator.of(this);
+    if (navigator.canPop()) {
+      navigator.pop(result);
+    } else {
+      GoRouter.maybeOf(this)?.go(homeLocation);
+    }
+  }
+}
+
+/// La primera pestaña: a donde se vuelve cuando no hay nada más abajo.
+const String homeLocation = '/inicio';

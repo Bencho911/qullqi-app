@@ -23,8 +23,16 @@ Future<DateTime?> pickDate(
       ? last
       : initial;
   if (!context.isApple) {
+    // En un teléfono angosto y con letra grande los días no caben en su casilla
+    // y se leen a medias: ahí la fecha se escribe.
+    final cramped =
+        MediaQuery.textScalerOf(context).scale(10) >= 15 &&
+        MediaQuery.sizeOf(context).width < 380;
     return showDatePicker(
       context: context,
+      initialEntryMode: cramped
+          ? DatePickerEntryMode.inputOnly
+          : DatePickerEntryMode.calendar,
       initialDate: from,
       firstDate: first,
       lastDate: last,

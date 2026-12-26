@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
+import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/pressable.dart';
 import 'package:inti/core/widgets/rows.dart';
 
@@ -20,16 +23,24 @@ import 'package:inti/core/widgets/rows.dart';
 ///
 /// El contenido va de borde a borde: las filas traen su propio margen y el
 /// texto suelto usa `AppSpace.side`. [footer] queda fijo abajo, a la vista
-/// aunque el contenido se desplace ("Ver 12 movimientos").
+/// aunque el contenido se desplace ("Ver 12 movimientos") o se abra el teclado.
+///
+/// [guarded] es para una hoja donde se escribe algo que se confirma con su
+/// botón: no se cierra arrastrando, que es un gesto que no pregunta. Su
+/// contenido lleva un [DiscardGuard].
 Future<T?> showAppSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
   WidgetBuilder? footer,
+  bool guarded = false,
 }) {
   final floating = context.isApple;
   return showModalBottomSheet<T>(
     context: context,
+    enableDrag: !guarded,
+    // El nombre que Flutter le pone al fondo oscuro ("Lámina") no dice nada.
+    barrierLabel: 'Cerrar',
     // Encima de todo, incluida la barra de pestañas: mientras la hoja está
     // abierta nada de atrás se puede tocar.
     useRootNavigator: true,
@@ -71,9 +82,10 @@ class _SheetFrame extends StatelessWidget {
     final c = context.colors;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final safe = MediaQuery.paddingOf(context).bottom;
-    // Lo último de la hoja deja libre el teclado y los gestos del sistema.
+    // Lo último de la hoja deja libres los gestos del sistema.
     final bottom =
-        AppSpace.md + keyboard + (floating ? 0 : math.max(safe, AppSpace.xs));
+        AppSpace.md +
+        (floating || keyboard > 0 ? 0 : math.max(safe, AppSpace.xs));
     final content = Semantics(
       scopesRoute: true,
       namesRoute: true,
@@ -108,9 +120,8 @@ class _SheetFrame extends StatelessWidget {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(
+                    child: TitleText(
                       title,
-                      semanticsLabel: Cop.spokenIn(title),
                       style: AppTypography.heading.copyWith(color: c.ink),
                     ),
                   ),
@@ -118,7 +129,7 @@ class _SheetFrame extends StatelessWidget {
                 CircleButton(
                   icon: AppIcons.close,
                   tooltip: 'Cerrar',
-                  onTap: () => Navigator.of(context).pop(),
+                  onTap: () => Navigator.of(context).maybePop(),
                 ),
               ],
             ),
@@ -146,14 +157,21 @@ class _SheetFrame extends StatelessWidget {
         ],
       ),
     );
-    if (!floating) return content;
+    // La hoja se encoge sobre el teclado, en vez de sumar su alto al final: así
+    // lo que se escribe siempre queda a la vista.
+    if (!floating) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: content,
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpace.xs,
         0,
         AppSpace.xs,
         // Con el teclado abierto la hoja se apoya en él.
-        keyboard > 0 ? 0 : math.max(AppSpace.xs, safe - AppSpace.sm),
+        keyboard > 0 ? keyboard : math.max(AppSpace.xs, safe - AppSpace.sm),
       ),
       child: Material(
         color: c.surface,
@@ -170,12 +188,16 @@ class _SheetFrame extends StatelessWidget {
 /// Confirma algo que no se puede deshacer. El botón nombra lo que se va a
 /// perder ("Eliminar Éxito Chapinero"). Devuelve `true` si se confirma;
 /// cerrar la hoja es no.
+///
+/// [vibrates] es para lo que no termina en un aviso breve (descartar, cerrar
+/// sesión): el aviso ya vibra, y una acción lleva una sola vibración.
 Future<bool> confirmDestructive(
   BuildContext context, {
   required String title,
   required String message,
   required String confirmLabel,
   String cancelLabel = 'Mejor no',
+  bool vibrates = false,
 }) async {
   final ok = await showAppSheet<bool>(
     context,
@@ -194,7 +216,7 @@ Future<bool> confirmDestructive(
           AppButton.danger(
             label: confirmLabel,
             onPressed: () {
-              Haptics.commit();
+              if (vibrates) Haptics.commit();
               Navigator.of(context).pop(true);
             },
           ),
@@ -281,19 +303,39 @@ Future<T?> pickFromSheet<T>(
 }
 
 /// Protege un formulario: si hay algo escrito, cerrar (o "atrás") pregunta
-/// antes de descartarlo.
-class DiscardGuard extends StatelessWidget {
+/// antes de descartarlo. Mientras se guarda no se puede salir: lo que está en
+/// camino terminaría en una pantalla que ya no existe.
+class DiscardGuard extends StatefulWidget {
   const DiscardGuard({
     required this.dirty,
     required this.title,
     required this.confirmLabel,
     required this.child,
     super.key,
+    this.busy = false,
     this.message = 'No se guarda nada de lo que escribiste.',
   });
 
-  /// Si hay algo que se perdería (y no se está guardando).
+  /// Si hay algo que se perdería.
   final bool dirty;
+
+  /// Se está guardando (ver `BusyAction.busy`): "atrás" espera.
+  final bool busy;
+
+  /// Si en alguna pantalla hay algo a medio escribir. Lo mira quien abre algo
+  /// desde fuera de la app (un aviso, un atajo) antes de quitar lo que hay
+  /// encima.
+  static bool get anyDirty =>
+      _DiscardGuardState._open.any((s) => s.widget.dirty || s.widget.busy);
+
+  /// Le pregunta a la persona por lo que tiene a medias. `true` si no hay nada
+  /// o si acepta perderlo.
+  static Future<bool> askAll() async {
+    for (final s in _DiscardGuardState._open.toList().reversed) {
+      if (s.widget.busy || (s.widget.dirty && !await s._ask())) return false;
+    }
+    return true;
+  }
 
   /// "¿Descartar esta meta?".
   final String title;
@@ -304,22 +346,47 @@ class DiscardGuard extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !dirty,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final nav = Navigator.of(context);
-        final ok = await confirmDestructive(
-          context,
-          title: title,
-          message: message,
-          confirmLabel: confirmLabel,
-          cancelLabel: 'Seguir editando',
-        );
-        if (ok) nav.pop();
-      },
-      child: child,
+  State<DiscardGuard> createState() => _DiscardGuardState();
+}
+
+class _DiscardGuardState extends State<DiscardGuard> {
+  static final List<_DiscardGuardState> _open = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _open.add(this);
+  }
+
+  @override
+  void dispose() {
+    _open.remove(this);
+    super.dispose();
+  }
+
+  Future<bool> _ask() async {
+    if (!mounted) return true;
+    return await confirmDestructive(
+      context,
+      title: widget.title,
+      message: widget.message,
+      confirmLabel: widget.confirmLabel,
+      cancelLabel: 'Seguir editando',
+      vibrates: true,
     );
   }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !widget.dirty && !widget.busy,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      if (widget.busy) {
+        Haptics.reject();
+        return;
+      }
+      if (await _ask() && context.mounted) context.leave();
+    },
+    child: widget.child,
+  );
 }

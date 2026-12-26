@@ -115,11 +115,17 @@ class AppField extends StatelessWidget {
               maxLines: multiline ? 4 : 1,
               onChanged: onChanged,
               onSubmitted: onSubmitted,
-              // Al enfocar, deja ver también la ayuda y el error.
-              scrollPadding: const EdgeInsets.all(AppSpace.xxl * 2),
+              // Al enfocar, deja ver su pregunta arriba y la ayuda o el error
+              // abajo. Arriba, solo lo que mide: con más, en un teléfono bajo
+              // Flutter lo respeta y el campo queda fuera de la vista.
+              scrollPadding: EdgeInsets.only(
+                top: MediaQuery.textScalerOf(context).scale(20) + AppSpace.md,
+                bottom: AppSpace.xxl * 2,
+              ),
               style: style,
               decoration: InputDecoration(
                 hintText: hint,
+                hintMaxLines: 2,
                 hintStyle: style.copyWith(
                   color: c.inkMuted,
                   fontWeight: FontWeight.w400,
@@ -232,24 +238,49 @@ class FieldMessage extends StatelessWidget {
 }
 
 /// Pone los puntos de miles mientras se escribe y deja el cursor donde iba.
+///
+/// Los centavos van después de una coma y se quedan ahí: borrarla multiplicaría
+/// el monto por cien. Un monto pegado se entiende como lo muestran los bancos:
+/// "1.234.567,00", "1,234,567.00" y "1234567.00" son lo mismo.
 class CopInputFormatter extends TextInputFormatter {
   const CopInputFormatter();
+
+  static final RegExp _pastedCents = RegExp(r'[.,](\d{1,2})$');
+
+  static String _digits(String s) => s.replaceAll(RegExp(r'\D'), '');
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    digits = digits.replaceFirst(RegExp('^0+(?=.)'), '');
+    final raw = newValue.text;
+    var whole = raw;
+    String? cents;
+    // Escribir y borrar cambian de a un carácter; pegar, varios.
+    if (raw.length - oldValue.text.length > 1) {
+      final typed = raw.replaceAll(RegExp('[^0-9.,]'), '');
+      final match = _pastedCents.firstMatch(typed);
+      whole = match == null ? typed : typed.substring(0, match.start);
+      cents = match?.group(1);
+      if (int.parse(cents ?? '0') == 0) cents = null;
+    } else if (raw.indexOf(',') case final at when at >= 0) {
+      whole = raw.substring(0, at);
+      cents = _digits(raw.substring(at + 1));
+      if (cents.length > AmountInput.maxCents) return oldValue;
+    }
+    var digits = _digits(whole).replaceFirst(RegExp('^0+(?=.)'), '');
     if (digits.length > AmountInput.maxDigits) return oldValue;
-    if (digits.isEmpty) return TextEditingValue.empty;
-    final text = Cop.format(int.parse(digits)).substring(1);
-    // Cuántas cifras quedaban a la derecha del cursor.
+    if (digits.isEmpty) {
+      if (cents == null) return TextEditingValue.empty;
+      digits = '0';
+    }
+    final text = [Cop.format(int.parse(digits)).substring(1), ?cents].join(',');
+    // Cuántas cifras (o la coma) quedaban a la derecha del cursor.
     final end = newValue.selection.end;
     final after = end < 0
         ? 0
-        : newValue.text.substring(end).replaceAll(RegExp(r'\D'), '').length;
+        : raw.substring(end).replaceAll(RegExp('[^0-9,]'), '').length;
     var offset = text.length;
     for (var left = after; left > 0 && offset > 0; offset--) {
       if (text[offset - 1] != '.') left--;
@@ -270,6 +301,7 @@ class MoneyField extends StatefulWidget {
     super.key,
     this.initial,
     this.prefix = r'$',
+    this.onExact,
     this.hint = '0',
     this.help,
     this.error,
@@ -288,8 +320,12 @@ class MoneyField extends StatefulWidget {
   /// Signo de la moneda; para una cuenta en dólares, "USD".
   final String prefix;
 
-  /// El monto escrito; `null` si el campo está vacío.
+  /// El monto escrito, sin centavos; `null` si el campo está vacío.
   final ValueChanged<int?> onChanged;
+
+  /// El monto con sus centavos, para las monedas que los usan. Con esto el
+  /// teclado del teléfono trae la coma.
+  final ValueChanged<double?>? onExact;
   final String? hint;
   final String? help;
   final String? error;
@@ -325,13 +361,18 @@ class _MoneyFieldState extends State<MoneyField> {
     help: widget.help,
     error: widget.error,
     prefix: widget.prefix,
-    keyboardType: TextInputType.number,
+    keyboardType: TextInputType.numberWithOptions(
+      decimal: widget.onExact != null,
+    ),
     textInputAction: widget.textInputAction,
     inputFormatters: const [CopInputFormatter()],
     autofocus: widget.autofocus,
     onSubmitted: widget.onSubmitted,
-    onChanged: (t) =>
-        widget.onChanged(t.isEmpty ? null : int.parse(t.replaceAll('.', ''))),
+    onChanged: (t) {
+      final digits = t.replaceAll('.', '');
+      widget.onChanged(t.isEmpty ? null : AmountInput.value(digits));
+      widget.onExact?.call(t.isEmpty ? null : AmountInput.exact(digits));
+    },
     padding: widget.padding,
   );
 }
@@ -388,7 +429,7 @@ class _SearchFieldState extends State<SearchField> {
           ? BorderSide.none
           : BorderSide(color: color, width: 2),
     );
-    return TextField(
+    final field = TextField(
       controller: _c,
       autofocus: widget.autofocus,
       onChanged: (q) {
@@ -428,6 +469,9 @@ class _SearchFieldState extends State<SearchField> {
               ),
       ),
     );
+    // La pista desaparece al escribir: sin esto el lector solo diría "net", sin
+    // decir que es el buscador.
+    return Semantics(label: 'Buscar: ${widget.hint}', child: field);
   }
 }
 
@@ -466,6 +510,14 @@ class PickField extends StatelessWidget {
   final String? semanticValue;
   final EdgeInsets padding;
 
+  /// "Pagaste con: Bancolombia. Cambiar", "¿Quién te debe? Falta".
+  String get _spoken {
+    final text = semanticValue ?? [value, ?detail].join(', ');
+    final question = label.endsWith('?') ? '$label ' : '$label: ';
+    final said = '$question${Cop.spokenIn(text) ?? text}';
+    return placeholder ? said : '$said. Cambiar';
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -477,10 +529,8 @@ class PickField extends StatelessWidget {
           container: true,
           button: true,
           enabled: onTap != null,
-          label:
-              '$label: ${semanticValue ?? [value, ?detail].join(', ')}. '
-              'Cambiar',
-          child: InkWell(
+          label: _spoken,
+          child: RowInk(
             onTap: onTap,
             child: ExcludeSemantics(
               child: ConstrainedBox(

@@ -88,7 +88,7 @@ void main() {
     expect(find.text('Gasto guardado'), findsOneWidget);
     // Un aviso con botón no puede quedarse tapando la pantalla.
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 9));
+    await tester.pump(const Duration(seconds: 11));
     await tester.pumpAndSettle();
     expect(find.text('Gasto guardado'), findsNothing);
   });

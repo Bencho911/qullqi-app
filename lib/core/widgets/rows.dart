@@ -9,6 +9,9 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/page.dart';
+import 'package:inti/core/widgets/pressable.dart';
+import 'package:inti/core/widgets/title_value.dart';
 
 /// Ícono en un círculo, al inicio de una fila.
 class LeadingIcon extends StatelessWidget {
@@ -155,13 +158,16 @@ class RowTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          semanticsLabel: Cop.spokenIn(title),
-          maxLines: large ? null : titleMaxLines,
-          overflow: large ? null : TextOverflow.ellipsis,
-          style: titleStyle,
-        ),
+        if (large)
+          TitleText(title, style: titleStyle)
+        else
+          Text(
+            title,
+            semanticsLabel: Cop.spokenIn(title),
+            maxLines: titleMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          ),
         if (subtitle != null)
           Text(
             subtitle!,
@@ -205,11 +211,17 @@ class RowTile extends StatelessWidget {
               leading!,
               const SizedBox(width: AppSpace.sm),
             ],
-            Expanded(child: body),
-            if (!large && value != null) ...[
-              const SizedBox(width: AppSpace.sm),
-              value!,
-            ],
+            Expanded(
+              child: large || value == null
+                  ? body
+                  // Un monto largo en un teléfono angosto baja de línea antes
+                  // de partir el nombre.
+                  : TitleValue(
+                      body: body,
+                      value: value!,
+                      longestWord: longestWord(context, title, titleStyle),
+                    ),
+            ),
             if (trailing != null) ...[
               const SizedBox(width: AppSpace.sm),
               trailing!,
@@ -243,7 +255,7 @@ class RowTile extends StatelessWidget {
       inMutuallyExclusiveGroup: selected == null ? null : true,
       label: semanticLabel,
       hint: actions && tap != null ? 'Abre las opciones' : null,
-      child: InkWell(
+      child: RowInk(
         onTap: tap,
         child: semanticLabel == null
             ? content
@@ -319,8 +331,9 @@ class SwitchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final night = Theme.of(context).brightness == Brightness.dark;
     return MergeSemantics(
-      child: InkWell(
+      child: RowInk(
         onTap: onChanged == null ? null : _toggle,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSize.row),
@@ -336,7 +349,7 @@ class SwitchTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      TitleText(
                         title,
                         style: AppTypography.strong.copyWith(
                           color: onChanged == null ? c.inkMuted : c.ink,
@@ -345,6 +358,7 @@ class SwitchTile extends StatelessWidget {
                       if (subtitle != null)
                         Text(
                           subtitle!,
+                          semanticsLabel: Cop.spokenIn(subtitle!),
                           style: AppTypography.small.copyWith(
                             color: c.inkMuted,
                           ),
@@ -358,8 +372,18 @@ class SwitchTile extends StatelessWidget {
                   // El mismo color de acción en las dos plataformas.
                   activeTrackColor: c.action,
                   activeThumbColor: c.onAction,
-                  inactiveThumbColor: context.isApple ? c.page : null,
-                  inactiveTrackColor: context.isApple ? c.lineStrong : null,
+                  // De noche el riel encendido es claro: apagado va oscuro, con
+                  // la perilla clara, y no parece encendido.
+                  inactiveThumbColor: !context.isApple
+                      ? null
+                      : night
+                      ? c.inkMuted
+                      : c.page,
+                  inactiveTrackColor: !context.isApple
+                      ? null
+                      : night
+                      ? c.softPressed
+                      : c.lineStrong,
                   onChanged: onChanged == null ? null : (_) => _toggle(),
                 ),
               ],
@@ -390,8 +414,8 @@ class CheckTile extends StatelessWidget {
   final String? error;
   final EdgeInsets padding;
 
-  /// Aire que la casilla trae a cada lado (mide 18 y ocupa 48).
-  static const double _boxInset = 15;
+  /// Aire que la casilla trae a cada lado (mide 22 y ocupa 48).
+  static const double _boxInset = (AppSize.touch - AppSize.icon) / 2;
 
   void _toggle() {
     Haptics.select();
@@ -402,7 +426,7 @@ class CheckTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return MergeSemantics(
-      child: InkWell(
+      child: RowInk(
         onTap: _toggle,
         child: Padding(
           // El cuadro queda en el margen, como los campos de arriba.
@@ -414,11 +438,7 @@ class CheckTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Checkbox(
-                value: value,
-                isError: error != null,
-                onChanged: (_) => _toggle(),
-              ),
+              CheckMark(value: value, error: error != null),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
@@ -444,6 +464,50 @@ class CheckTile extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La marca de una casilla: cuadrada en Android, redonda en iPhone, como las de
+/// cada sistema. La fila que la lleva es la que se toca.
+class CheckMark extends StatelessWidget {
+  const CheckMark({required this.value, super.key, this.error = false});
+
+  final bool value;
+
+  /// Hace falta marcarla para seguir.
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final side = value
+        ? BorderSide.none
+        : BorderSide(color: error ? c.danger : c.lineStrong, width: 1.5);
+    return Semantics(
+      checked: value,
+      child: SizedBox.square(
+        dimension: AppSize.touch,
+        child: Center(
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.fast),
+            width: AppSize.icon,
+            height: AppSize.icon,
+            decoration: ShapeDecoration(
+              color: value ? c.action : c.action.withValues(alpha: 0),
+              shape: context.isApple
+                  ? CircleBorder(side: side)
+                  : RoundedRectangleBorder(
+                      side: side,
+                      borderRadius: const BorderRadius.all(Radius.circular(6)),
+                    ),
+            ),
+            child: value
+                ? Icon(AppIcons.check, size: 16, color: c.onAction)
+                : null,
           ),
         ),
       ),

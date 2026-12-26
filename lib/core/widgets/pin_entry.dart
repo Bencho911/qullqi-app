@@ -7,7 +7,7 @@ import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/keypad.dart';
+import 'package:inti/core/widgets/number_pad.dart';
 
 /// Escribir el PIN: puntos, mensaje de error y teclado.
 ///
@@ -47,20 +47,23 @@ class _PinEntryState extends State<PinEntry> {
   String? _error;
   bool _busy = false;
 
-  Future<void> _press(String key) async {
-    if (_busy || !widget.enabled) return;
+  bool _press(String key) {
+    if (_busy || !widget.enabled) return false;
+    if (key == 'del' && _pin.isEmpty) {
+      Haptics.reject();
+      return false;
+    }
     setState(() {
       _error = null;
-      if (key == 'del') {
-        if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
-      } else if (_pin.length < pinLength) {
-        _pin += key;
-      }
+      _pin = key == 'del' ? _pin.substring(0, _pin.length - 1) : '$_pin$key';
     });
     widget.onFilled?.call(_pin.length);
     Haptics.select();
-    if (_pin.length < pinLength) return;
+    if (_pin.length == pinLength) unawaited(_check());
+    return true;
+  }
 
+  Future<void> _check() async {
     setState(() => _busy = true);
     // El sexto punto alcanza a llenarse antes de avanzar o de fallar.
     await Future<void>.delayed(AppMotion.fast);
@@ -101,7 +104,7 @@ class _PinEntryState extends State<PinEntry> {
           child: NumberPad(
             label: 'Teclado del PIN',
             enabled: widget.enabled && !_busy,
-            onKey: (k) => unawaited(_press(k)),
+            onKey: _press,
           ),
         ),
       ],

@@ -198,7 +198,7 @@ class AppColors extends ThemeExtension<AppColors> {
     transferSoft: Palette.azul93,
     warning: Palette.mandarina36,
     warningSoft: Palette.mandarina94,
-    warningFill: Palette.mandarina58,
+    warningFill: Palette.mandarina50,
     danger: Palette.achiote41,
     onDanger: Palette.white,
     dangerInk: Palette.achiote34,

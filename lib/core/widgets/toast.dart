@@ -21,11 +21,29 @@ enum ToastKind {
   info,
 }
 
+/// Cuánto dura un aviso: unos 14 caracteres por segundo es una lectura
+/// tranquila.
+Duration toastDuration(
+  String message, {
+  required bool hasAction,
+  required bool assisted,
+  required bool largeText,
+}) {
+  if (assisted) return const Duration(seconds: 30);
+  final reading = 2 + message.length / 14;
+  final seconds = math.max(hasAction ? 10.0 : 4.0, reading);
+  return Duration(milliseconds: (seconds * (largeText ? 1500 : 1000)).round());
+}
+
 /// Aviso breve abajo: confirma algo que ya pasó y, si se puede, ofrece
 /// deshacerlo. Nada que la persona deba atender vive solo aquí.
 ///
-/// Con lector de pantalla o control por botones dura mucho más: cuatro
-/// segundos no alcanzan para llegar al botón.
+/// Dura lo que toma leerlo, y más si trae una acción o la letra es grande. Con
+/// lector de pantalla o control por botones dura mucho más: hay que alcanzar a
+/// llegar al botón.
+///
+/// La acción sirve una sola vez: un doble toque en "Deshacer" no puede deshacer
+/// dos veces.
 void showToast(
   BuildContext context,
   String message, {
@@ -41,10 +59,15 @@ void showToast(
     case ToastKind.info:
       break;
   }
+  // Con el teclado abierto taparía el campo que hay que corregir.
+  if (kind == ToastKind.failed) {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
   final c = context.colors;
   final assisted = MediaQuery.accessibleNavigationOf(context);
   final hasAction = actionLabel != null;
   final messenger = ScaffoldMessenger.of(context);
+  var used = false;
   final text = Text(
     message,
     semanticsLabel: Cop.spokenIn(message),
@@ -55,6 +78,9 @@ void showToast(
       : TextButton(
           style: TextButton.styleFrom(foregroundColor: c.page),
           onPressed: () {
+            // El aviso tarda un momento en irse: otro toque ya no cuenta.
+            if (used) return;
+            used = true;
             messenger.hideCurrentSnackBar();
             onAction?.call();
           },
@@ -77,7 +103,12 @@ void showToast(
           AppSpace.xs,
           AppSpace.xs,
         ),
-        duration: Duration(seconds: assisted ? 30 : (hasAction ? 8 : 4)),
+        duration: toastDuration(
+          message,
+          hasAction: hasAction,
+          assisted: assisted,
+          largeText: isLargeText(context),
+        ),
         showCloseIcon: assisted,
         closeIconColor: c.page,
         content: ConstrainedBox(

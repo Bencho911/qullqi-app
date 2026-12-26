@@ -7,6 +7,7 @@ import 'package:inti/core/theme/app_colors.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/focus_ring.dart';
 
 /// Construye el [ThemeData] a partir de los tokens. Es el único lugar donde
 /// se decide cómo se ven los widgets de Material.
@@ -22,13 +23,22 @@ abstract final class AppTheme {
           .copyWith(
             statusBarColor: Colors.transparent,
             systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarContrastEnforced: false,
+            // Con los tres botones de Android, el sistema pone su velo detrás
+            // de ellos: lo que pasa por debajo no se confunde. Con gestos no
+            // cambia nada.
+            systemNavigationBarContrastEnforced: true,
             // El estilo de Flutter solo oscurece la hora y la batería: los tres
             // botones de Android quedaban blancos sobre blanco.
             systemNavigationBarIconBrightness: b == Brightness.light
                 ? Brightness.dark
                 : Brightness.light,
           );
+
+  /// Aro del foco del teclado, solo cuando lo hay.
+  static WidgetStateProperty<BorderSide?> _focusSide(Color color) =>
+      WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.focused) ? focusRing(color) : null,
+      );
 
   static ThemeData _build(AppColors c, Brightness b) {
     final scheme = ColorScheme(
@@ -133,7 +143,7 @@ abstract final class AppTheme {
           disabledForegroundColor: c.inkMuted,
           textStyle: AppTypography.strong,
           padding: buttonPadding,
-        ),
+        ).copyWith(side: _focusSide(c.onAction)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
@@ -152,7 +162,7 @@ abstract final class AppTheme {
           foregroundColor: c.action,
           textStyle: AppTypography.strong,
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-        ),
+        ).copyWith(side: _focusSide(c.ink)),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
@@ -224,6 +234,9 @@ abstract final class AppTheme {
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.objectAll),
         titleTextStyle: AppTypography.heading.copyWith(color: c.ink),
         contentTextStyle: AppTypography.body.copyWith(color: c.inkMuted),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        subHeaderForegroundColor: c.inkMuted,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

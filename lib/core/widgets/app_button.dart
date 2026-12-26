@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/focus_ring.dart';
 import 'package:inti/core/widgets/pressable.dart';
 
 enum ButtonKind { primary, secondary, text, danger }
@@ -140,6 +141,12 @@ class _AppButtonState extends State<AppButton> {
           foregroundColor: foreground,
           disabledBackgroundColor: w.loading ? background : null,
           disabledForegroundColor: w.loading ? foreground : null,
+        ).copyWith(
+          // Con el teclado, el aro va del color del texto: se ve siempre.
+          side: WidgetStateProperty.resolveWith(
+            (s) =>
+                s.contains(WidgetState.focused) ? focusRing(foreground) : null,
+          ),
         );
 
     final button = switch (w.kind) {

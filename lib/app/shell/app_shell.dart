@@ -4,11 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/shell/add_sheet.dart';
 import 'package:inti/app/shell/bottom_bar.dart';
-import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/widgets.dart';
 
 const _destinations = [
   BarDestination(
@@ -107,76 +105,29 @@ class AppShell extends ConsumerWidget {
                 onAdd: add,
               ),
             Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: side,
-                child: Column(
-                  children: [
-                    Expanded(child: pages),
-                    if (!ref.watch(onlineProvider)) _OfflineNote(side: side),
-                  ],
+              // Las medidas de aquí adentro ya cuentan la barra y el teclado.
+              // Con las de afuera, el final de cada pestaña quedaba debajo de
+              // la barra y el teclado se restaba dos veces.
+              child: Builder(
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: side,
+                  child: pages,
                 ),
               ),
             ),
           ],
         ),
-        bottomNavigationBar: side
-            ? null
-            : AppBottomBar(
-                destinations: _destinations,
-                selectedIndex: index,
-                onSelect: select,
-                onAdd: add,
-              ),
-      ),
-    );
-  }
-}
-
-/// Franja discreta sobre la barra mientras no hay internet. No tapa nada: lo
-/// guardado sigue a la vista.
-class _OfflineNote extends StatelessWidget {
-  const _OfflineNote({required this.side});
-
-  /// Con la barra al lado, la franja llega hasta el borde de abajo.
-  final bool side;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: ColoredBox(
-        color: c.ink,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.xs,
-            AppSpace.gutter,
-            AppSpace.xs +
-                (context.isApple || side
-                    ? MediaQuery.paddingOf(context).bottom
-                    : 0),
-          ),
-          child: Row(
-            children: [
-              ExcludeSemantics(
-                child: Icon(
-                  AppIcons.offline,
-                  size: AppSize.iconSm,
-                  color: c.page,
+        bottomNavigationBar: withOfflineNote(
+          ref,
+          child: side
+              ? null
+              : AppBottomBar(
+                  destinations: _destinations,
+                  selectedIndex: index,
+                  onSelect: select,
+                  onAdd: add,
                 ),
-              ),
-              const SizedBox(width: AppSpace.xs),
-              Expanded(
-                child: Text(
-                  'Sin internet. Ves lo último que guardamos.',
-                  style: AppTypography.label.copyWith(color: c.page),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

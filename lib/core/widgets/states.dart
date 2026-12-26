@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/money/money.dart';
@@ -13,13 +15,14 @@ enum StateMood {
   /// Aún no hay nada: el sol está por salir.
   empty,
 
-  /// No se encontró o no aplica: cielo sin sol.
+  /// Lo que se buscaba ya no está, o no aplica: el sol descansa en el
+  /// horizonte.
   nothing,
 
-  /// Algo falló: el sol se escondió.
+  /// Algo falló: el sol se escondió. Es el único estado sin sol.
   error,
 
-  /// Quedó hecho: sol alto.
+  /// Quedó hecho, o no queda nada por hacer: sol alto.
   success,
 
   /// En camino.
@@ -35,6 +38,7 @@ class StateView extends StatelessWidget {
     super.key,
     this.mood = StateMood.empty,
     this.actionLabel,
+    this.busyLabel,
     this.onAction,
     this.secondaryLabel,
     this.onSecondary,
@@ -45,6 +49,9 @@ class StateView extends StatelessWidget {
   final String message;
   final StateMood mood;
   final String? actionLabel;
+
+  /// Mientras la acción está en curso ("Cargando…").
+  final String? busyLabel;
   final VoidCallback? onAction;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
@@ -64,6 +71,9 @@ class StateView extends StatelessWidget {
           padding: AppSpace.side,
           child: Semantics(
             header: true,
+            // Muchas veces reemplaza lo que había ("Revisa tu correo"): el
+            // lector tiene que decirlo sin que nadie toque.
+            liveRegion: true,
             child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),
@@ -84,7 +94,12 @@ class StateView extends StatelessWidget {
           const SizedBox(height: AppSpace.lg),
           Padding(
             padding: AppSpace.side,
-            child: AppButton(label: actionLabel!, onPressed: onAction),
+            child: AppButton(
+              label: actionLabel!,
+              loading: busyLabel != null,
+              loadingLabel: busyLabel ?? '',
+              onPressed: onAction,
+            ),
           ),
         ],
         if (secondaryLabel != null) ...[
@@ -113,12 +128,12 @@ class _MoodArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final level = switch (mood) {
-      StateMood.empty => 0.24,
+      StateMood.empty || StateMood.nothing => 0.24,
       StateMood.waiting => 0.36,
       StateMood.success => 0.6,
-      StateMood.error || StateMood.nothing => 0.0,
+      StateMood.error => 0.0,
     };
-    final showSun = mood != StateMood.error && mood != StateMood.nothing;
+    final showSun = mood != StateMood.error;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: mood == StateMood.success ? 0.1 : level, end: level),
       duration: AppMotion.of(context, AppMotion.reveal),
@@ -193,7 +208,9 @@ class _SkeletonState extends State<Skeleton>
     final c = context.colors;
     final (from, to) = widget.onSky
         ? (c.skySoft, Color.lerp(c.skySoft, c.sky, 0.6)!)
-        : (c.soft, c.softPressed);
+        // Del más oscuro al más claro: en un fondo agrupado el claro casi no
+        // se distingue, y con el movimiento reducido se queda en el primero.
+        : (c.softPressed, c.soft);
     return ExcludeSemantics(
       child: AnimatedBuilder(
         animation: _c,
@@ -210,16 +227,65 @@ class _SkeletonState extends State<Skeleton>
   }
 }
 
-/// Filas de carga con la forma de las filas reales.
-class SkeletonRows extends StatelessWidget {
-  const SkeletonRows({super.key, this.count = 4});
+/// Desde cuándo una carga ya no es normal y hay que decirlo.
+const Duration slowAfter = Duration(seconds: 8);
 
-  final int count;
+/// Avisa cuando algo pasa de [slowAfter].
+mixin _NoticesSlowness<W extends StatefulWidget> on State<W> {
+  Timer? _timer;
+  bool slow = false;
 
   @override
+  void initState() {
+    super.initState();
+    _timer = Timer(slowAfter, () => setState(() => slow = true));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+/// Filas de carga con la forma de las filas reales. Si tardan de más, lo dicen,
+/// con [onRetry] si hay cómo volver a pedir.
+class SkeletonRows extends StatefulWidget {
+  const SkeletonRows({super.key, this.count = 4, this.onRetry});
+
+  final int count;
+  final VoidCallback? onRetry;
+
+  @override
+  State<SkeletonRows> createState() => _SkeletonRowsState();
+}
+
+class _SkeletonRowsState extends State<SkeletonRows>
+    with _NoticesSlowness<SkeletonRows> {
+  @override
   Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (var i = 0; i < count; i++)
+      if (slow)
+        Semantics(
+          liveRegion: true,
+          child: SectionNote(
+            'Está tardando más de lo normal. Puede ser tu internet.',
+            padding: AppSpace.side.copyWith(top: AppSpace.md),
+          ),
+        ),
+      if (slow && widget.onRetry != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.only(left: AppSpace.gutter - AppSpace.sm),
+            child: AppButton.text(
+              label: 'Reintentar',
+              onPressed: widget.onRetry,
+            ),
+          ),
+        ),
+      for (var i = 0; i < widget.count; i++)
         SizedBox(
           height: AppSize.row,
           child: Padding(
@@ -250,50 +316,74 @@ class SkeletonRows extends StatelessWidget {
 }
 
 /// Espera de una operación con el banco ("Conectando…"): qué pasa y cuánto
-/// puede tardar.
-class BusyView extends StatelessWidget {
-  const BusyView({required this.title, super.key, this.message});
+/// puede tardar. Si tarda de más, lo dice y ofrece [onGiveUp]: nadie se queda
+/// encerrado en una espera.
+class BusyView extends StatefulWidget {
+  const BusyView({required this.title, super.key, this.message, this.onGiveUp});
 
   final String title;
   final String? message;
 
+  /// Deja de esperar. `null` si no se puede (una plata que ya se mueve).
+  final VoidCallback? onGiveUp;
+
+  @override
+  State<BusyView> createState() => _BusyViewState();
+}
+
+class _BusyViewState extends State<BusyView> with _NoticesSlowness<BusyView> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Semantics(
-      liveRegion: true,
-      label: [title, ?message].join('. '),
-      excludeSemantics: true,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpace.gutter),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: AppSize.button,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  color: c.sun,
-                  backgroundColor: c.soft,
-                ),
+    final message = slow
+        ? 'Está tardando más de lo normal. Puede ser tu internet o el banco.'
+        : widget.message;
+    final onGiveUp = widget.onGiveUp;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpace.gutter),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              liveRegion: true,
+              label: [widget.title, ?message].join('. '),
+              excludeSemantics: true,
+              child: Column(
+                children: [
+                  SizedBox.square(
+                    dimension: AppSize.button,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 4,
+                      color: c.sun,
+                      backgroundColor: c.soft,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.lg),
+                  Text(
+                    widget.title,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.heading.copyWith(color: c.ink),
+                  ),
+                  if (message != null) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.body.copyWith(color: c.inkMuted),
+                    ),
+                  ],
+                ],
               ),
+            ),
+            if (slow && onGiveUp != null) ...[
               const SizedBox(height: AppSpace.lg),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: AppTypography.heading.copyWith(color: c.ink),
+              AppButton.secondary(
+                label: 'Dejar de esperar',
+                onPressed: onGiveUp,
               ),
-              if (message != null) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  message!,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.body.copyWith(color: c.inkMuted),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );

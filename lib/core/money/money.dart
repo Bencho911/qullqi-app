@@ -18,19 +18,19 @@ abstract final class Cop {
 
   /// Versión compacta para chips y ejes.
   ///
-  /// 1250000 -> "$1,3 M"; 85400 -> "$85 mil".
+  /// 1250000 -> "$1,3 M"; 85400 -> "$85 mil". Primero redondea y después elige
+  /// la unidad: 999.500 es "$1 M" y no "$1000 mil".
   static String compact(int pesos) {
     final a = pesos.abs();
     final sign = pesos < 0 ? '−' : '';
-    if (a >= 1000000) {
-      final m = a / 1000000;
-      final txt = m >= 10 || m == m.roundToDouble()
-          ? m.round().toString()
-          : m.toStringAsFixed(1).replaceAll('.', ',');
-      return '$sign\$$txt M';
-    }
-    if (a >= 1000) return '$sign\$${(a / 1000).round()} mil';
-    return format(pesos);
+    if (a < 1000) return format(pesos);
+    final thousands = (a / 1000).round();
+    if (thousands < 1000) return '$sign\$$thousands mil';
+    final tenths = (a / 100000).round();
+    final millions = tenths < 100 && tenths % 10 != 0
+        ? '${tenths ~/ 10},${tenths % 10}'
+        : _grouped.format((a / 1000000).round());
+    return '$sign\$$millions M';
   }
 
   /// Texto para lectores de pantalla: "menos 85.400 pesos".
@@ -40,7 +40,7 @@ abstract final class Cop {
   }
 
   static final RegExp _inText = RegExp(
-    r'([−-]?)\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)( mil\b| M\b)?',
+    r'([−-]?)\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)( mil\b| M\b| millones\b)?',
   );
 
   static final RegExp _ending = RegExp('•{2,}[ \u00A0]');
@@ -55,7 +55,7 @@ abstract final class Cop {
         .replaceAllMapped(_inText, (m) {
           final unit = switch (m[3]) {
             ' mil' => ' mil pesos',
-            ' M' => ' millones de pesos',
+            ' M' || ' millones' => ' millones de pesos',
             _ => ' pesos',
           };
           return '${m[1]!.isEmpty ? '' : 'menos '}${m[2]}$unit';
@@ -68,13 +68,25 @@ abstract final class Cop {
       '${value.toStringAsFixed(decimals).replaceAll('.', ',')} %';
 }
 
-/// Lógica del teclado numérico: los dígitos se guardan como texto sin formato.
+/// Lógica del teclado numérico: los dígitos se guardan como texto sin formato,
+/// y los centavos, en las monedas que los usan, después de una coma.
 abstract final class AmountInput {
   static const int maxDigits = 11;
+
+  /// Centavos que se pueden escribir.
+  static const int maxCents = 2;
 
   static String press(String digits, String key) {
     if (key == 'del') {
       return digits.isEmpty ? '' : digits.substring(0, digits.length - 1);
+    }
+    final comma = digits.indexOf(',');
+    if (key == ',') {
+      return comma >= 0 ? digits : '${digits.isEmpty ? '0' : digits},';
+    }
+    if (comma >= 0) {
+      final next = '$digits$key';
+      return next.length - comma - 1 > maxCents ? digits : next;
     }
     if (digits.isEmpty && (key == '0' || key == '000')) return '';
     final next = '$digits$key';
@@ -82,5 +94,21 @@ abstract final class AmountInput {
     return next.length > maxDigits ? digits : next;
   }
 
-  static int value(String digits) => digits.isEmpty ? 0 : int.parse(digits);
+  /// La parte entera.
+  static int value(String digits) {
+    final whole = digits.split(',').first;
+    return whole.isEmpty ? 0 : int.parse(whole);
+  }
+
+  /// Con los centavos. "20," todavía es 20.
+  static double exact(String digits) => digits.contains(',')
+      ? double.parse('${digits.replaceAll(',', '.')}0')
+      : value(digits).toDouble();
+
+  /// Como se ve: "1234,5" -> "1.234,5".
+  static String shown(String digits) {
+    final parts = digits.split(',');
+    final whole = Cop.format(value(digits)).substring(1);
+    return parts.length < 2 ? whole : '$whole,${parts[1]}';
+  }
 }

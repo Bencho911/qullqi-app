@@ -1,11 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderSliverToBoxAdapter;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/offline_note.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
 
 /// Margen que deja el contenido centrado en tabletas y en horizontal, sin que
@@ -31,8 +37,9 @@ EdgeInsets contentGutter(BuildContext context, double width) {
 ///
 /// En las dos, el título pequeño aparece en la barra cuando el grande se
 /// esconde al desplazar, el contenido llega hasta el borde inferior (respeta
-/// los gestos del sistema) y [footer] queda fijo sobre el teclado.
-class AppPage extends StatefulWidget {
+/// los gestos del sistema) y [footer] queda fijo sobre el teclado. Al abrirse,
+/// el lector de pantalla dice el título, se vea o no.
+class AppPage extends ConsumerStatefulWidget {
   const AppPage({
     required this.title,
     this.children = const [],
@@ -45,6 +52,7 @@ class AppPage extends StatefulWidget {
     this.footer,
     this.onRefresh,
     this.grouped = false,
+    this.offlineNote = true,
   }) : sky = false,
        header = null,
        bar = null;
@@ -61,6 +69,7 @@ class AppPage extends StatefulWidget {
     this.footer,
     this.onRefresh,
     this.grouped = false,
+    this.offlineNote = true,
   }) : sky = true,
        showTitle = false,
        subtitle = null;
@@ -102,18 +111,34 @@ class AppPage extends StatefulWidget {
   /// Fondo agrupado: ajustes con bloques.
   final bool grouped;
 
+  /// Dice "Sin internet" al pie cuando no hay. Se apaga donde ya lo dice el
+  /// marco (las pestañas).
+  final bool offlineNote;
+
   @override
-  State<AppPage> createState() => _AppPageState();
+  ConsumerState<AppPage> createState() => _AppPageState();
 }
 
-class _AppPageState extends State<AppPage> {
+class _AppPageState extends ConsumerState<AppPage> {
+  /// Con el teclado abierto, lo mínimo que hay que dejar para el campo, su
+  /// pregunta y su mensaje. Con menos, el pie se suelta y baja con el
+  /// contenido. Crece con la letra.
+  static const double _minField = 130;
+
   /// El desplazamiento principal de la ruta: así tocar la barra de estado en
-  /// iOS sube al inicio, y la hoja apilada se cierra arrastrando.
+  /// iOS sube al inicio.
   ScrollController? _scroll;
   final GlobalKey _titleKey = GlobalKey();
+  final GlobalKey _footerKey = GlobalKey();
 
   /// El título grande ya no se ve: aparece el de la barra.
   bool _collapsed = false;
+
+  /// Debajo del pie sigue habiendo contenido: lo separa una línea.
+  bool _more = false;
+
+  /// Cuánto mide el pie, para saber si con el teclado abierto cabe.
+  double _footerHeight = AppSize.button + AppSpace.lg;
 
   @override
   void didChangeDependencies() {
@@ -140,16 +165,69 @@ class _AppPageState extends State<AppPage> {
     if (collapsed != _collapsed) setState(() => _collapsed = collapsed);
   }
 
+  bool _onMetrics(ScrollMetrics m, int depth) {
+    if (depth != 0 || m.axis != Axis.vertical) return false;
+    final more = m.extentAfter > AppSpace.xl;
+    if (more != _more) setState(() => _more = more);
+    return false;
+  }
+
+  /// Mide el pie mientras está en su sitio y sin el teclado encima.
+  void _measureFooter() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = _footerKey.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) return;
+      final height = box.size.height;
+      if ((height - _footerHeight).abs() > 1) {
+        setState(() => _footerHeight = height);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final w = widget;
     final page = w.grouped ? c.group : c.page;
     final top = w.sky ? c.sky : page;
-    final canPop = Navigator.of(context).canPop();
+    // Abierta desde un enlace no tiene nada debajo: la flecha lleva al Inicio.
+    final canPop =
+        Navigator.of(context).canPop() || GoRouter.maybeOf(context) != null;
+    void close() => unawaited(context.close());
     final showBarTitle = _collapsed || (!w.sky && !w.showTitle);
 
     final safe = MediaQuery.paddingOf(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final toolbar = math.max(kToolbarHeight, scaler.scale(22) + AppSpace.lg);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final room =
+        MediaQuery.sizeOf(context).height -
+        keyboard -
+        safe.top -
+        toolbar -
+        _footerHeight;
+    final loose =
+        w.footer != null &&
+        keyboard > 0 &&
+        room < _minField * scaler.scale(10) / 10;
+    if (w.footer != null && keyboard == 0) _measureFooter();
+    final footer = w.footer == null
+        ? null
+        : KeyedSubtree(
+            key: _footerKey,
+            child: FooterEdge(line: _more && !loose, child: w.footer!),
+          );
+    final docked = loose || footer == null
+        ? null
+        : AboveKeyboard(child: footer);
+    final bottomBar = w.offlineNote
+        ? withOfflineNote(ref, child: docked)
+        : docked;
+    // El lector dice cómo se llama la pantalla al abrirla. Si el título grande
+    // está a la vista, lo dice él; si no, el de la barra, aunque no se vea.
+    final spokenTitle = Cop.spokenIn(w.title) ?? w.title;
+    final barNames = showBarTitle || w.sky;
 
     Widget scrollFor(EdgeInsets gutter) => CustomScrollView(
       primary: true,
@@ -159,35 +237,46 @@ class _AppPageState extends State<AppPage> {
           : const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverAppBar(
-          pinned: true,
+          // Acostado y con el teclado abierto, el alto es del campo.
+          pinned: keyboard == 0 || !isShortLandscape(context),
           backgroundColor: top,
           automaticallyImplyLeading: false,
-          toolbarHeight: math.max(
-            kToolbarHeight,
-            MediaQuery.textScalerOf(context).scale(22) + AppSpace.lg,
-          ),
-          leading: w.bar != null
+          toolbarHeight: toolbar,
+          // En una tableta la barra se alinea con el contenido.
+          leadingWidth: kToolbarHeight + gutter.left - safe.left,
+          leading: w.bar != null || !(w.modal || canPop)
               ? null
-              : w.modal
-              ? const CloseButton()
-              : canPop
-              ? const BackButton()
-              : null,
+              : Padding(
+                  padding: EdgeInsets.only(left: gutter.left - safe.left),
+                  child: w.modal
+                      ? CloseButton(onPressed: close)
+                      : BackButton(onPressed: close),
+                ),
           titleSpacing: w.bar != null ? 0 : (canPop ? 0 : AppSpace.gutter),
           centerTitle: w.bar == null && context.isApple,
-          title:
-              w.bar ??
-              AnimatedOpacity(
-                opacity: showBarTitle ? 1 : 0,
-                duration: AppMotion.of(context, AppMotion.fast),
-                child: ExcludeSemantics(
-                  // El título grande ya se lee como encabezado.
-                  excluding: !showBarTitle,
-                  child: Text(w.title, maxLines: 2),
+          title: w.bar != null
+              ? Padding(
+                  padding: EdgeInsets.only(
+                    left: gutter.left - safe.left,
+                    right: gutter.right - safe.right,
+                  ),
+                  child: w.bar,
+                )
+              : Semantics(
+                  namesRoute: barNames ? true : null,
+                  header: barNames ? true : null,
+                  label: barNames ? spokenTitle : null,
+                  excludeSemantics: true,
+                  child: AnimatedOpacity(
+                    opacity: showBarTitle ? 1 : 0,
+                    duration: AppMotion.of(context, AppMotion.fast),
+                    child: Text(w.title, maxLines: 2),
+                  ),
                 ),
-              ),
           actions: w.bar != null ? null : w.actions,
-          actionsPadding: const EdgeInsets.only(right: AppSpace.xs),
+          actionsPadding: EdgeInsets.only(
+            right: AppSpace.xs + gutter.right - safe.right,
+          ),
         ),
         SliverToBoxAdapter(
           key: _titleKey,
@@ -224,9 +313,10 @@ class _AppPageState extends State<AppPage> {
               ),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: AppSpace.xl + (w.footer == null ? safe.bottom : 0),
+                  height: AppSpace.xl + (bottomBar == null ? safe.bottom : 0),
                 ),
               ),
+              if (loose) SliverToBoxAdapter(child: footer),
             ],
           ),
         ),
@@ -238,19 +328,23 @@ class _AppPageState extends State<AppPage> {
       ],
     );
 
-    final scroll = LayoutBuilder(
-      builder: (context, box) {
-        final gutter = contentGutter(context, box.maxWidth);
-        return PageBleed(insets: gutter, child: scrollFor(gutter));
-      },
+    final scroll = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _onMetrics(n.metrics, n.depth),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) => _onMetrics(n.metrics, n.depth),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final gutter = contentGutter(context, box.maxWidth);
+            return PageBleed(insets: gutter, child: scrollFor(gutter));
+          },
+        ),
+      ),
     );
 
     return Scaffold(
       backgroundColor: page,
       // Los avisos breves salen encima del pie, nunca sobre su botón.
-      bottomNavigationBar: w.footer == null
-          ? null
-          : AboveKeyboard(child: w.footer!),
+      bottomNavigationBar: bottomBar,
       body: TapToHideKeyboard(
         child: Stack(
           fit: StackFit.expand,
@@ -286,32 +380,64 @@ class _AppPageState extends State<AppPage> {
 /// Título que nunca parte una palabra. Con texto muy grande en una pantalla
 /// angosta, "Bancolombia" no cabe en una línea: baja de tamaño lo justo para
 /// que quepa, en vez de quedar "Bancolombi / a".
+///
+/// Un monto dentro del título se oye en pesos.
 class TitleText extends StatelessWidget {
-  const TitleText(this.text, {required this.style, super.key});
+  const TitleText(
+    this.text, {
+    required this.style,
+    super.key,
+    this.after,
+    this.textAlign,
+  });
 
   final String text;
   final TextStyle style;
 
+  /// Lo que sigue al título en la misma línea (una cantidad).
+  final InlineSpan? after;
+  final TextAlign? textAlign;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final scaler = MediaQuery.textScalerOf(context);
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-      )..layout();
-      // El ancho mínimo sin partir es el de la palabra más larga.
-      final fit = box.maxWidth / painter.minIntrinsicWidth;
-      painter.dispose();
-      return Text(
-        text,
-        style: fit >= 1
-            ? style
-            : style.copyWith(fontSize: style.fontSize! * fit * 0.98),
+      final fit = box.maxWidth / longestWord(context, text, style);
+      final fitted = fit >= 1
+          ? style
+          : style.copyWith(fontSize: style.fontSize! * fit * 0.98);
+      return Text.rich(
+        TextSpan(text: text, children: [?after]),
+        style: fitted,
+        textAlign: textAlign,
+        semanticsLabel: after == null ? Cop.spokenIn(text) : null,
       );
     },
   );
+}
+
+/// Cuánto mide la palabra más larga de [text]: menos que eso y se parte.
+double longestWord(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.minIntrinsicWidth;
+  painter.dispose();
+  return math.max(1, width);
+}
+
+/// Le dice al pie si debajo sigue habiendo contenido.
+class FooterEdge extends InheritedWidget {
+  const FooterEdge({required this.line, required super.child, super.key});
+
+  final bool line;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FooterEdge>()?.line ?? false;
+
+  @override
+  bool updateShouldNotify(FooterEdge old) => old.line != line;
 }
 
 class _LargeTitle extends StatelessWidget {
@@ -335,6 +461,7 @@ class _LargeTitle extends StatelessWidget {
         children: [
           Semantics(
             header: true,
+            namesRoute: true,
             child: TitleText(
               title,
               style: AppTypography.title.copyWith(color: c.ink),
@@ -345,6 +472,7 @@ class _LargeTitle extends StatelessWidget {
               padding: const EdgeInsets.only(top: AppSpace.xxs),
               child: Text(
                 subtitle!,
+                semanticsLabel: Cop.spokenIn(subtitle!),
                 style: AppTypography.body.copyWith(color: c.inkMuted),
               ),
             ),
@@ -385,7 +513,8 @@ class AboveKeyboard extends StatelessWidget {
 }
 
 /// Botones fijos al pie: la acción principal siempre queda a la vista, al
-/// alcance del pulgar y por encima del teclado.
+/// alcance del pulgar y por encima del teclado. Una línea lo separa cuando el
+/// contenido sigue por debajo: sin ella, un renglón cortado parece un error.
 class ActionBar extends StatelessWidget {
   const ActionBar({
     required this.primary,
@@ -407,8 +536,15 @@ class ActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final wide = isShortLandscape(context);
-    return ColoredBox(
-      color: c.page,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.page,
+        border: Border(
+          top: FooterEdge.of(context)
+              ? BorderSide(color: c.line)
+              : BorderSide.none,
+        ),
+      ),
       child: SafeArea(
         top: false,
         left: false,
@@ -536,17 +672,14 @@ class SectionTitle extends StatelessWidget {
     final large = isLargeText(context);
     final heading = Semantics(
       header: true,
-      child: Text.rich(
-        TextSpan(
-          text: title,
-          children: [
-            if (count != null)
-              TextSpan(
+      child: TitleText(
+        title,
+        after: count == null
+            ? null
+            : TextSpan(
                 text: '  $count',
                 style: AppTypography.strong.copyWith(color: c.inkMuted),
               ),
-          ],
-        ),
         style: AppTypography.heading.copyWith(color: c.ink),
       ),
     );

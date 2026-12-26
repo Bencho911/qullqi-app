@@ -31,7 +31,9 @@ class ScopeSwitcher extends StatelessWidget {
   /// Siempre en una sola cápsula, aunque las tres quepan.
   final bool compact;
 
-  static const EdgeInsets _pad = EdgeInsets.symmetric(horizontal: 14);
+  /// Con 14, las tres ya no caben en un iPhone de 375 al alinear la primera con
+  /// el margen de la página.
+  static const EdgeInsets _pad = EdgeInsets.symmetric(horizontal: 13);
 
   static bool _fits(BuildContext context, double width) {
     final scaler = MediaQuery.textScalerOf(context);

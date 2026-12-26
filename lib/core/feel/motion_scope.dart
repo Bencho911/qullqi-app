@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
 import 'package:inti/core/theme/app_tokens.dart';
 
@@ -97,15 +101,7 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
     // Una tarea que se abre encima sube desde abajo.
     if (route.fullscreenDialog &&
         _platform is! CupertinoPageTransitionsBuilder) {
-      return SlideTransition(
-        position: animation.drive(
-          Tween(
-            begin: const Offset(0, 0.12),
-            end: Offset.zero,
-          ).chain(CurveTween(curve: AppMotion.enter)),
-        ),
-        child: FadeTransition(opacity: animation, child: child),
-      );
+      return _RiseTransition(animation: animation, child: child);
     }
     return _platform.buildTransitions(
       route,
@@ -115,6 +111,57 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
       child,
     );
   }
+}
+
+/// Sube un poco y queda opaca casi de una vez; al cerrar, baja desde el primer
+/// cuadro y se desvanece al final. Las dos cosas juntas no dejan una pantalla
+/// fantasma encima de la otra.
+class _RiseTransition extends StatefulWidget {
+  const _RiseTransition({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_RiseTransition> createState() => _RiseTransitionState();
+}
+
+class _RiseTransitionState extends State<_RiseTransition> {
+  late CurvedAnimation _rise = _curve();
+
+  // Si se cierra a mitad de abrirse sigue por la misma curva, sin saltos.
+  CurvedAnimation _curve() => CurvedAnimation(
+    parent: widget.animation,
+    curve: AppMotion.enter,
+    reverseCurve: AppMotion.enter.flipped,
+  );
+
+  @override
+  void didUpdateWidget(_RiseTransition old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _rise.dispose();
+    _rise = _curve();
+  }
+
+  @override
+  void dispose() {
+    _rise.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SlideTransition(
+    position: _rise.drive(
+      Tween(begin: const Offset(0, 0.12), end: Offset.zero),
+    ),
+    child: FadeTransition(
+      opacity: widget.animation.drive(
+        CurveTween(curve: const Interval(0, 0.35)),
+      ),
+      child: widget.child,
+    ),
+  );
 }
 
 /// Pantalla normal, apilada sobre la anterior.
@@ -168,20 +215,107 @@ class _TaskRoute extends MaterialPageRoute<void> {
         builder: (context) =>
             (ModalRoute.of(context)!.settings as TaskPage).child,
       );
+
+  @override
+  Duration get transitionDuration => AppMotion.task;
+
+  /// Salir es responder: más rápido que entrar.
+  @override
+  Duration get reverseTransitionDuration => AppMotion.taskOut;
 }
 
 class _TaskSheetRoute extends CupertinoSheetRoute<void> {
   _TaskSheetRoute({required TaskPage page})
     : super(
         settings: page,
-        scrollableBuilder: (context, controller) => PrimaryScrollController(
-          controller: controller,
-          child: (ModalRoute.of(context)!.settings as TaskPage).child,
+        // Sin el controlador que ofrece la hoja: con él, bajar rápido para ver
+        // el comienzo del formulario la cerraba y borraba lo escrito.
+        scrollableBuilder: (context, _) => Semantics(
+          // La hoja del sistema no le dice al lector que es otra pantalla.
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: _PullToClose(
+            child: (ModalRoute.of(context)!.settings as TaskPage).child,
+          ),
         ),
       );
 
-  /// Si hay algo escrito la hoja no se arrastra: la X pregunta antes de
-  /// descartarlo.
+  /// El arrastre del sistema cierra sin preguntar: lo reemplaza
+  /// [_PullToClose].
   @override
-  bool get enableDrag => popDisposition == RoutePopDisposition.pop;
+  bool get enableDrag => false;
+}
+
+/// Cerrar la hoja arrastrándola de la barra. Pasa por el mismo camino que la X:
+/// si hay algo escrito pregunta, y si está guardando no hace nada.
+class _PullToClose extends StatefulWidget {
+  const _PullToClose({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PullToClose> createState() => _PullToCloseState();
+}
+
+class _PullToCloseState extends State<_PullToClose>
+    with SingleTickerProviderStateMixin {
+  /// Cuánto hay que bajar, o qué tan rápido, para que cuente como cerrar.
+  static const double _enough = 96;
+  static const double _flick = 700;
+
+  late final AnimationController _pull = AnimationController.unbounded(
+    vsync: this,
+  );
+
+  @override
+  void dispose() {
+    _pull.dispose();
+    super.dispose();
+  }
+
+  void _drag(DragUpdateDetails d) =>
+      _pull.value = math.max(0, _pull.value + d.delta.dy);
+
+  Future<void> _release(double velocity) async {
+    final closes = _pull.value > _enough || velocity > _flick;
+    if (closes) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      Navigator.of(context).maybePop();
+    }
+    // Vuelve a su sitio mientras sale o mientras se pregunta.
+    await _pull.animateWith(
+      SpringSimulation(AppMotion.settle, _pull.value, 0, 0),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedBuilder(
+          animation: _pull,
+          builder: (context, child) =>
+              Transform.translate(offset: Offset(0, _pull.value), child: child),
+          child: widget.child,
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: bar,
+          child: GestureDetector(
+            // Deja pasar los toques a la X y a lo que haya en la barra.
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            onVerticalDragUpdate: _drag,
+            onVerticalDragEnd: (d) =>
+                unawaited(_release(d.velocity.pixelsPerSecond.dy)),
+            onVerticalDragCancel: () => unawaited(_release(0)),
+          ),
+        ),
+      ],
+    );
+  }
 }

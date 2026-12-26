@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
+import 'package:inti/core/widgets/notice.dart';
 import 'package:inti/core/widgets/states.dart';
 
 /// Resuelve en un solo sitio lo que muestra un dato que puede tardar o
@@ -30,36 +34,111 @@ class AsyncView<T> extends StatelessWidget {
   final Widget? loading;
 
   @override
-  Widget build(BuildContext context) => switch (value) {
+  Widget build(BuildContext context) => switch (value.settled) {
     AsyncValue(:final value?) => builder(value),
-    AsyncError() => LoadError(what: what, onRetry: onRetry),
+    final AsyncError<T> e => LoadError(
+      what: what,
+      retrying: e.isLoading,
+      onRetry: onRetry,
+    ),
     _ => Semantics(
       label: 'Cargando $what',
       liveRegion: true,
-      child: loading ?? const SkeletonRows(),
+      child: loading ?? SkeletonRows(onRetry: onRetry),
     ),
   };
 }
 
 /// "No pudimos cargar tus cuentas", con su reintento. No culpa al internet de
 /// la persona: no sabemos si fue eso.
-class LoadError extends StatelessWidget {
-  const LoadError({required this.what, required this.onRetry, super.key});
+///
+/// Mientras se vuelve a pedir el dato el botón lo muestra, y si vuelve a
+/// fallar lo dice: un botón que no cambia nada parece dañado.
+class LoadError extends StatefulWidget {
+  const LoadError({
+    required this.what,
+    required this.onRetry,
+    super.key,
+    this.retrying = false,
+  });
 
   final String what;
   final VoidCallback onRetry;
+
+  /// Se está volviendo a pedir (`value.isLoading`).
+  final bool retrying;
+
+  @override
+  State<LoadError> createState() => _LoadErrorState();
+}
+
+class _LoadErrorState extends State<LoadError> {
+  /// La persona tocó "Reintentar" y todavía no hay respuesta.
+  bool _asked = false;
+
+  /// Ya se reintentó y volvió a fallar.
+  bool _again = false;
+
+  @override
+  void didUpdateWidget(LoadError old) {
+    super.didUpdateWidget(old);
+    if (!_asked || !old.retrying || widget.retrying) return;
+    _asked = false;
+    _again = true;
+    Haptics.failure();
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpace.lg),
     child: StateView(
       mood: StateMood.error,
-      title: 'No pudimos cargar $what',
-      message:
-          'Puede ser tu internet o una falla nuestra. Lo que ya registraste '
-          'sigue guardado.',
+      title: 'No pudimos cargar ${widget.what}',
+      message: _again
+          ? 'Sigue sin cargar. Revisa tu internet y prueba en un momento.'
+          : 'Puede ser tu internet o una falla nuestra. Lo que ya registraste '
+                'sigue guardado.',
       actionLabel: 'Reintentar',
-      onAction: onRetry,
+      busyLabel: widget.retrying ? 'Cargando…' : null,
+      onAction: () {
+        _asked = true;
+        widget.onRetry();
+      },
     ),
   );
+}
+
+/// La última actualización falló y se ve lo anterior: lo dice y deja
+/// reintentar. Va en toda pantalla con cifras: sin esto, lo de ayer se lee como
+/// lo de hoy.
+class StaleNotice extends StatelessWidget {
+  const StaleNotice({
+    required this.sources,
+    required this.what,
+    required this.onRetry,
+    super.key,
+  });
+
+  final List<AsyncValue<Object?>> sources;
+
+  /// "tus facturas".
+  final String what;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => !anyStale(sources)
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: AppSpace.md),
+          child: InlineNotice(
+            icon: AppIcons.offline,
+            title: 'No pudimos actualizar $what',
+            message: 'Ves lo último que guardamos.',
+            actionLabel: 'Reintentar',
+            busyLabel: sources.any((s) => s.hasError && s.isLoading)
+                ? 'Cargando…'
+                : null,
+            onAction: onRetry,
+          ),
+        );
 }

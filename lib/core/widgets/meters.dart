@@ -6,6 +6,7 @@ import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/pressable.dart';
 
 enum MeterTone { normal, warning, danger, done }
 
@@ -49,9 +50,10 @@ class Meter extends StatelessWidget {
 
 /// Avance de algo que tiene un tope y una fecha (un presupuesto, un plazo).
 ///
-/// El sol marca hoy: si la barra lo pasa, se va más rápido que los días. Lo
-/// que supera el tope se dibuja después de la línea, en rojo, en vez de
-/// esconderse en una barra llena.
+/// Marca hoy: si la barra lo pasa, se va más rápido que los días. En el cielo,
+/// donde está la cifra de la pantalla, hoy es el sol; en una fila es una raya,
+/// porque el sol es uno solo. Lo que supera el tope se dibuja después de la
+/// línea, en rojo, en vez de esconderse en una barra llena.
 class PaceMeter extends StatelessWidget {
   const PaceMeter({
     required this.value,
@@ -67,8 +69,8 @@ class PaceMeter extends StatelessWidget {
   /// Cuánto va, donde 1 es el tope. Puede pasar de 1.
   final double value;
 
-  /// Por dónde va el plazo, de 0 a 1. Más de 1 si ya se pasó la fecha: el
-  /// sol queda después de la línea.
+  /// Por dónde va el plazo, de 0 a 1. Más de 1 si ya se pasó la fecha: hoy
+  /// queda después de la línea.
   final double today;
   final String semanticLabel;
   final MeterTone tone;
@@ -147,7 +149,7 @@ class _MeterBody extends StatelessWidget {
                 overColor: c.danger,
                 track: onSky ? c.skySoft : c.softPressed,
                 line: c.ink,
-                sun: c.sun,
+                sun: onSky ? c.sun : null,
                 halo: onSky ? c.sky : c.page,
                 out: _out,
               ),
@@ -180,7 +182,9 @@ class _MeterPainter extends CustomPainter {
   final Color overColor;
   final Color track;
   final Color line;
-  final Color sun;
+
+  /// Color del sol que marca hoy; `null` si va con una raya.
+  final Color? sun;
   final Color halo;
   final double out;
   final Paint _paint = Paint();
@@ -207,16 +211,31 @@ class _MeterPainter extends CustomPainter {
         _paint..color = line,
       );
     }
-    if (today != null) {
+    final now = today;
+    if (now == null) return;
+    if (sun case final sun?) {
       final r = size.height / 2 + 1;
       final center = Offset(
-        (size.width * today!).clamp(r, size.width - r),
+        (size.width * now).clamp(r, size.width - r),
         size.height / 2,
       );
       canvas
         ..drawCircle(center, r + 2, _paint..color = halo)
         ..drawCircle(center, r, _paint..color = sun);
+      return;
     }
+    // Más corta que la del tope, con un respiro a cada lado para verse también
+    // sobre la barra llena.
+    final at = (size.width * now).clamp(2.0, size.width - 2);
+    canvas
+      ..drawRect(
+        Rect.fromLTRB(at - 2.5, 0, at + 2.5, size.height),
+        _paint..color = halo,
+      )
+      ..drawRect(
+        Rect.fromLTRB(at - 1, -2, at + 1, size.height + 2),
+        _paint..color = line,
+      );
   }
 
   @override
@@ -226,10 +245,11 @@ class _MeterPainter extends CustomPainter {
       old.today != today ||
       old.color != color ||
       old.track != track ||
+      old.sun != sun ||
       old.halo != halo;
 }
 
-/// Explica el sol de las barras ("Hoy: va el 77 % del mes").
+/// Explica la raya de las barras ("Hoy: va el 77 % del mes").
 class TodayLegend extends StatelessWidget {
   const TodayLegend(this.text, {super.key, this.padding = AppSpace.side});
 
@@ -243,10 +263,20 @@ class TodayLegend extends StatelessWidget {
       padding: padding,
       child: Row(
         children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(color: c.sun, shape: BoxShape.circle),
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  height: 10,
+                  width: double.infinity,
+                  child: ColoredBox(color: c.softPressed),
+                ),
+                SizedBox(height: 14, width: 2, child: ColoredBox(color: c.ink)),
+              ],
+            ),
           ),
           const SizedBox(width: AppSpace.xs),
           Expanded(
@@ -460,7 +490,7 @@ class _RankedBar extends StatelessWidget {
       label: [item.label, Cop.spoken(item.value), ?item.note].join(', '),
       child: item.onTap == null
           ? ExcludeSemantics(child: row)
-          : InkWell(
+          : RowInk(
               onTap: item.onTap,
               child: ExcludeSemantics(child: row),
             ),

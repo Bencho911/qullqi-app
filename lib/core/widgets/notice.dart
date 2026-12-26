@@ -19,6 +19,7 @@ class InlineNotice extends StatelessWidget {
     this.tone = MessageTone.info,
     this.icon,
     this.actionLabel,
+    this.busyLabel,
     this.onAction,
     this.margin = AppSpace.side,
   });
@@ -30,6 +31,10 @@ class InlineNotice extends StatelessWidget {
   /// Por defecto, el del tono.
   final IconData? icon;
   final String? actionLabel;
+
+  /// Mientras la acción está en curso ("Cargando…"): la reemplaza y no se
+  /// puede tocar.
+  final String? busyLabel;
   final VoidCallback? onAction;
   final EdgeInsets margin;
 
@@ -79,10 +84,13 @@ class InlineNotice extends StatelessWidget {
                         Transform.translate(
                           // Alinea el texto del botón con el mensaje.
                           offset: const Offset(-AppSpace.sm, 0),
-                          child: AppButton.text(
-                            label: actionLabel!,
-                            onPressed: onAction,
-                            color: fg,
+                          child: Semantics(
+                            liveRegion: busyLabel != null,
+                            child: AppButton.text(
+                              label: busyLabel ?? actionLabel!,
+                              onPressed: busyLabel == null ? onAction : null,
+                              color: fg,
+                            ),
                           ),
                         ),
                     ],

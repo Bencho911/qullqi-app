@@ -87,6 +87,7 @@ void main() {
       80,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
     expect(find.text('Dato 3').hitTestable(), findsOneWidget);
     for (final k in ['1', '0', '000']) {
       final key = find.descendant(

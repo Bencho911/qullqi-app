@@ -71,14 +71,17 @@ class _TabPageState extends ConsumerState<TabPage> {
     return AppPage.sky(
       title: widget.title,
       onRefresh: widget.onRefresh,
+      // La franja de "Sin internet" ya va en el marco de las pestañas.
+      offlineNote: false,
       bar: Row(
         children: [
-          const SizedBox(width: AppSpace.sm),
+          const SizedBox(width: AppSpace.gutter),
           Expanded(
             child: hasBusiness
                 ? Semantics(
                     container: true,
                     header: true,
+                    namesRoute: true,
                     label: widget.title,
                     explicitChildNodes: true,
                     child: ScopeSwitcher(
@@ -88,14 +91,12 @@ class _TabPageState extends ConsumerState<TabPage> {
                           unawaited(ref.read(scopeProvider.notifier).select(s)),
                     ),
                   )
-                : Padding(
-                    padding: const EdgeInsets.only(left: AppSpace.xs),
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        widget.title,
-                        style: AppTypography.heading.copyWith(color: c.ink),
-                      ),
+                : Semantics(
+                    header: true,
+                    namesRoute: true,
+                    child: Text(
+                      widget.title,
+                      style: AppTypography.heading.copyWith(color: c.ink),
                     ),
                   ),
           ),

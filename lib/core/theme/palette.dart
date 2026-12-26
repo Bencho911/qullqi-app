@@ -108,7 +108,7 @@ abstract final class Palette {
   static const mandarina38 = Color(0xFF96450A);
   static const mandarina18 = Color(0xFF3D2A12);
   static const mandarina20 = Color(0xFF452813);
-  static const mandarina58 = Color(0xFFD1701A);
+  static const mandarina50 = Color(0xFFBB5C0C);
   static const mandarina81 = Color(0xFFFFB98A);
   static const mandarina83 = Color(0xFFFFC27D);
   static const mandarina93 = Color(0xFFFDE8D5);

@@ -95,6 +95,10 @@ abstract final class AppMotion {
   /// Selectores, avisos y elementos que cambian de lugar.
   static const Duration standard = Duration(milliseconds: 240);
 
+  /// Abrir una tarea encima de lo demás, y cerrarla.
+  static const Duration task = Duration(milliseconds: 320);
+  static const Duration taskOut = Duration(milliseconds: 200);
+
   /// Entradas de una sola vez (gráficos, resultados).
   static const Duration reveal = Duration(milliseconds: 520);
 
