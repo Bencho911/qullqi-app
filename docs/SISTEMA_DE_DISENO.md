@@ -38,8 +38,10 @@ Los pares de color cumplen WCAG 2.2 AA en los dos temas: 4,5:1 en texto y 3:1 en
 | Un formulario | `AppPage(modal: true)` con `footer: ActionBar(...)`, dentro de `DiscardGuard` |
 | Escribir un monto | `KeypadPage` con `AmountDisplay` y `AmountKeypad` |
 | Elegir de una lista | `pickFromSheet` |
+| Elegir una fecha | `pickDate`: calendario en Android, ruedas en iOS |
 | Explicar un cálculo | `showAppSheet` con `FactList` |
 | Confirmar algo que no se deshace | `confirmDestructive`; si se puede deshacer, `showToast` con "Deshacer" |
+| Celebrar algo grande (una meta completa) | `Celebration`: el sol sube una vez y se puede saltar |
 
 Si la cifra depende de Todo, Personal o Negocio y no es una pestaña, la barra lleva `ScopeAction`: nadie debe leer una parte creyendo que es el total.
 
@@ -88,7 +90,9 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 
 - Área táctil de 48 × 48 como mínimo (`TapTarget` si el control se ve más pequeño).
 - El texto crece hasta 200 % sin cortarse: con `isLargeText` las filas bajan el monto a su propia línea. Un monto nunca se parte.
-- Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`.
+- Un título nunca parte una palabra (`TitleText`) y "•• 4521" va siempre en el mismo renglón.
+- En un teléfono acostado (`isShortLandscape`) lo que iba arriba y abajo va lado a lado.
+- Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521". Los componentes ya lo hacen.
 - `test/pantallas/` abre todas las pantallas en siete teléfonos y revisa controles, textos y contraste.
 
 ## Voz
