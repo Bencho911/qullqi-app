@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
+import 'package:inti/features/transactions/domain/plain_words.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
-import 'package:inti/features/transactions/domain/transaction_filter.dart';
 
 /// Categoría probable de un comercio y de dónde sale.
 @immutable
@@ -45,40 +45,80 @@ CategorySuggestion? suggestCategory(
       : CategorySuggestion(known, 'Por el nombre del comercio');
 }
 
+/// Palabras que dicen de qué es un comercio. Se comparan completas: "Pepsi" no
+/// es una EPS, ni "Comida para perro" una tienda Ara. Con * al final también
+/// valen por el comienzo: "farma*" es Farmatodo y farmacias.
 const _words = {
   'mercado': [
     'exito',
     'carulla',
     'jumbo',
     'olimpica',
-    'ara ',
+    'ara',
     'd1',
     'makro',
     'mercado',
+    'mercados',
+    'supermercado*',
+    'minimercado*',
+    'hipermercado*',
   ],
   'transporte': [
     'uber',
+    'ubertrip',
+    'uberrides',
     'didi',
     'cabify',
     'terpel',
     'texaco',
     'primax',
-    'peaje',
+    'peaje*',
     'gasolina',
     'transmilenio',
   ],
-  'salidas': ['juan valdez', 'tostao', 'restaurante', 'rappi', 'cafe', 'bar '],
-  'salud': ['drogueria', 'farmacia', 'cruz verde', 'colsubsidio', 'eps'],
-  'hogar': ['arriendo', 'administracion', 'enel', 'codensa', 'epm', 'vanti'],
+  'salidas': [
+    'juan valdez',
+    'tostao',
+    'restaurante*',
+    'rappi',
+    'cafe',
+    'cafes',
+    'cafeteria*',
+    'bar',
+    'bares',
+  ],
+  'salud': ['drogueria*', 'farma*', 'cruz verde', 'colsubsidio', 'eps'],
+  'hogar': ['arriendo*', 'administracion', 'enel', 'codensa', 'epm', 'vanti'],
   'software': ['google', 'microsoft', 'adobe', 'figma', 'aws', 'github'],
-  'suscripciones': ['netflix', 'spotify', 'disney', 'youtube', 'claro', 'tigo'],
+  'suscripciones': [
+    'netflix',
+    'spotify',
+    'disney*',
+    'youtube*',
+    'claro',
+    'tigo',
+  ],
 };
 
+/// Nombres que llevan una de esas palabras y son otra cosa.
+const _notThese = ['mercado libre', 'mercado pago'];
+
 /// Categoría de los comercios más conocidos; `null` si el nombre no dice nada.
+/// Si dice dos cosas, gana la más larga: es la más específica.
 String? categoryByWords(String text) {
-  final padded = ' ${normalizeForSearch(text)} ';
+  final name = ' ${plainWords(text)} ';
+  if (_notThese.any((n) => name.contains(' $n '))) return null;
+  String? found;
+  var longest = 0;
   for (final MapEntry(key: id, value: words) in _words.entries) {
-    if (words.any(padded.contains)) return id;
+    for (final w in words) {
+      final start = w.endsWith('*');
+      final word = start ? w.substring(0, w.length - 1) : w;
+      if (word.length <= longest) continue;
+      if (!name.contains(start ? ' $word' : ' $word ')) continue;
+      longest = word.length;
+      found = id;
+    }
   }
-  return null;
+  return found;
 }
