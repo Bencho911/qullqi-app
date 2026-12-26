@@ -24,6 +24,7 @@ import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
 import 'package:inti/features/widgets/domain/widget_snapshot.dart';
 
@@ -332,6 +333,55 @@ void main() {
       expect(personal.any((r) => r.title.contains('Claro')), isFalse);
       expect(personal.any((r) => r.title.contains('IVA')), isFalse);
       expect(personal.any((r) => r.route == '/cuenta/visa'), isTrue);
+    });
+
+    test('ni de sus cobros que se repiten ni de sus inversiones', () {
+      final charge = Transaction(
+        id: 'a',
+        title: 'Adobe Creative',
+        amount: 142000,
+        kind: TransactionKind.expense,
+        accountId: 'daviplata',
+        categoryId: Categories.software.id,
+        ownership: Ownership.business,
+        date: now.subtract(const Duration(days: 20)),
+      );
+      final cdt = Investment(
+        id: 'cdt',
+        name: 'CDT del negocio',
+        kind: InvestmentKind.cdt,
+        ownership: Ownership.business,
+        invested: 1000000,
+        value: 1000000,
+        openedOn: now.subtract(const Duration(days: 30)),
+        status: ConnectionStatus.manual,
+        lastSync: now,
+        maturity: now.add(const Duration(days: 60)),
+      );
+      List<Reminder> when({required bool hasBusiness}) => buildReminders(
+        now: now,
+        payments: const [],
+        invoices: const [],
+        investments: [cdt],
+        recurring: [
+          RecurringCharge(
+            key: 'adobe creative',
+            title: charge.title,
+            categoryId: charge.categoryId,
+            ownership: charge.ownership,
+            accountId: charge.accountId,
+            amount: charge.amount,
+            lastDate: charge.date,
+            nextDate: now.add(const Duration(days: 10)),
+            history: [charge],
+          ),
+        ],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: hasBusiness,
+      );
+      expect(when(hasBusiness: true), hasLength(2));
+      expect(when(hasBusiness: false), isEmpty);
     });
 
     test('lo que guarda cada notificación se puede leer', () {

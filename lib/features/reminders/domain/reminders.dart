@@ -184,6 +184,7 @@ List<Reminder> buildReminders({
 
   if (enabled.contains(NoticeKind.investments)) {
     for (final i in investments) {
+      if (i.ownership == Ownership.business && !hasBusiness) continue;
       final m = i.maturity;
       if (m == null || dismissed.contains(maturityNoticeId(i))) continue;
       add(
@@ -205,6 +206,7 @@ List<Reminder> buildReminders({
 
   if (enabled.contains(NoticeKind.recurring)) {
     for (final r in recurring) {
+      if (r.ownership == Ownership.business && !hasBusiness) continue;
       add(
         key: 'recurrente:${r.key}',
         kind: NoticeKind.recurring,

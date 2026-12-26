@@ -88,16 +88,21 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
         ].join(',');
         if (signature == _lastPlan) return;
         _lastPlan = signature;
-        unawaited(_program(plan, signature));
+        _programming = _programming.then((_) => _program(plan, signature));
       }, fireImmediately: true);
 
     _scheduleMidnight();
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootNative());
   }
 
+  /// Uno a la vez: dos cambios seguidos dejarían programados unos de cada plan.
+  Future<void> _programming = Future.value();
+
   /// Deja programados los recordatorios. Si el teléfono no pudo, se intenta
   /// otra vez al volver a la app: sin olvidarlos, parecerían ya programados.
   Future<void> _program(List<Reminder> plan, String signature) async {
+    // Mientras esperaba llegó otro plan: solo vale el último.
+    if (!mounted || _lastPlan != signature) return;
     try {
       await ref.read(localNotifierProvider).replaceAll(plan);
     } on Object catch (e, s) {
