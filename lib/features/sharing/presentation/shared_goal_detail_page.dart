@@ -58,7 +58,7 @@ class _SharedGoalDetailPageState extends ConsumerState<SharedGoalDetailPage>
     if (!mounted) return;
     if (!done) return setState(() => _leaving = false);
     showToast(context, 'Eliminamos ${g.name}');
-    context.pop();
+    context.leave();
   }
 
   void _putAside(SharedGoal g) => Navigator.of(context).push<void>(

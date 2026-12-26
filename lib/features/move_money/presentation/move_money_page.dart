@@ -23,7 +23,6 @@ import 'package:inti/features/move_money/presentation/widgets/move_form.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_result_view.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_review.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
-import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
 enum _Step { form, review, sending, result }
 

@@ -80,7 +80,7 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
       i.isManual ? 'Eliminamos ${i.name}' : 'Quitamos ${i.name}',
     );
     setState(() => _removed = i);
-    context.pop();
+    context.leave();
   }
 
   @override

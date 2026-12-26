@@ -41,7 +41,9 @@ class AccountView extends ConsumerWidget {
         a.kind == AccountKind.cash && a.institution == a.kind.label;
     return AppPage.sky(
       title: a.shortName,
-      onRefresh: a.isManual ? null : () => refreshAccounts(context, ref),
+      onRefresh: a.isManual
+          ? null
+          : () => refreshAccounts(context, ref, sources: accountSources),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

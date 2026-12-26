@@ -43,7 +43,9 @@ class CardView extends ConsumerWidget {
     final minimum = minimumOnly(a);
     return AppPage.sky(
       title: a.shortName,
-      onRefresh: a.isManual ? null : () => refreshAccounts(context, ref),
+      onRefresh: a.isManual
+          ? null
+          : () => refreshAccounts(context, ref, sources: accountSources),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

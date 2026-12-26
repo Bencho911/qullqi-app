@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
@@ -344,13 +345,13 @@ void main() {
       await tapText(tester, 'Elegir archivo');
       // El botón está a la vista sin bajar 400 renglones.
       expect(find.text('Importar 400'), findsOneWidget);
-      expect(find.byType(Checkbox).evaluate().length, lessThan(30));
+      expect(find.byType(CheckMark).evaluate().length, lessThan(30));
       var rows = 0;
       debugOnRebuildDirtyWidget = (e, _) {
-        if (e.widget is Checkbox) rows++;
+        if (e.widget is CheckMark) rows++;
       };
       try {
-        await tester.tap(find.byType(Checkbox).first, warnIfMissed: false);
+        await tester.tap(find.byType(CheckMark).first, warnIfMissed: false);
         await tester.pumpAndSettle();
       } finally {
         debugOnRebuildDirtyWidget = null;

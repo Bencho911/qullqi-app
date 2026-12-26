@@ -8,6 +8,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart'
     show ConnectionFailure;
 import 'package:inti/features/accounts/domain/account.dart';
@@ -577,8 +578,8 @@ void main() {
 
   group('Agregar y conectar', () {
     Future<void> accept(WidgetTester tester) async {
-      await tester.ensureVisible(find.byType(Checkbox));
-      await tester.tap(find.byType(Checkbox));
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
       await tester.pumpAndSettle();
     }
 

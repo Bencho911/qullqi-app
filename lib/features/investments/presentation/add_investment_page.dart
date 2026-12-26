@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -135,14 +134,15 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Agregamos ${added!.name}');
-    context.pushReplacement(Routes.investment(added!.id));
+    context.finishTo(Routes.investment(added!.id));
   }
 
   @override
   Widget build(BuildContext context) {
     final now = ref.watch(nowProvider);
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar esta inversión?',
       confirmLabel: 'Descartar inversión',
       child: AppPage(

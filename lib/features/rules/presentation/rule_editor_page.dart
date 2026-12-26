@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -95,7 +94,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
         }, failed: 'No pudimos deshacerlo todo. Revisa tus movimientos.'),
       ),
     );
-    context.pop();
+    context.finish();
   }
 
   void _delete(CategoryRule rule) {
@@ -109,7 +108,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
       onAction: () => unawaited(notifier.restore(before)),
     );
     // Sin pasar por "¿Descartar?": ya se decidió.
-    context.pop();
+    context.finish();
   }
 
   /// Qué va a cambiar entre lo que ya hay.
@@ -137,10 +136,10 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     final editing = _editing;
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_keyword.text.trim() != (widget.keyword ?? '') ||
-              _categoryId != widget.categoryId ||
-              !_applyToPast),
+          _keyword.text.trim() != (widget.keyword ?? '') ||
+          _categoryId != widget.categoryId ||
+          !_applyToPast,
+      busy: busy,
       title: editing == null
           ? '¿Descartar esta regla?'
           : '¿Descartar los cambios?',

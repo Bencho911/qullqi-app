@@ -152,7 +152,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     final q = _quote;
     final repo = ref.read(quotesRepositoryProvider);
     final root = lastingContext(context);
-    context.pop();
+    context.leave();
     await removeWithUndo(
       root,
       what: 'la cotización ${q.number}',

@@ -36,7 +36,9 @@ class TransactionsPage extends ConsumerWidget {
     final filters = ref.read(transactionFilterProvider.notifier);
     return TabPage(
       title: 'Movimientos',
-      onRefresh: view.hasValue ? () => refreshAccounts(context, ref) : null,
+      onRefresh: view.hasValue
+          ? () => refreshAccounts(context, ref, sources: accountSources)
+          : null,
       header: switch (view) {
         AsyncValue(:final value?) when !value.isEmpty => PeriodHeader(
           // Al cambiar de vista es otra cifra.

@@ -132,7 +132,7 @@ Future<ProviderContainer> openAccess(
 
 Future<void> acceptAll(WidgetTester tester) async {
   for (final i in [0, 1]) {
-    final box = find.byType(Checkbox).at(i);
+    final box = find.byType(CheckMark).at(i);
     await tester.ensureVisible(box);
     await tester.tap(box);
     await tester.pumpAndSettle();

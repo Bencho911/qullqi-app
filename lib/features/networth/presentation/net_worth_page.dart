@@ -37,7 +37,9 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
     return AppPage.sky(
       title: 'Patrimonio',
       actions: const [ScopeAction()],
-      onRefresh: worth.hasValue ? () => refreshAccounts(context, ref) : null,
+      onRefresh: worth.hasValue
+          ? () => refreshAccounts(context, ref, sources: netWorthSources)
+          : null,
       header: switch (worth) {
         AsyncData(:final value) when value.incomplete || history == null =>
           Padding(

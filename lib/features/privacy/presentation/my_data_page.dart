@@ -205,22 +205,26 @@ class _CopyRow extends ConsumerStatefulWidget {
 }
 
 class _CopyRowState extends ConsumerState<_CopyRow> with BusyAction {
-  Future<void> _share() => runBusy(() async {
-    final ok = await confirmIdentity(
-      context,
-      reason: 'Para sacar una copia de tu información.',
-    );
-    if (!ok || !mounted) return;
-    final w = widget;
-    await shareFile(
-      context,
-      ref,
-      w.content!(),
-      name: w.fileName,
-      mimeType: w.mimeType,
-      copied: w.copied,
-    );
-  }, failed: 'No pudimos preparar el archivo. Intenta de nuevo.');
+  Future<void> _share() => runBusy(
+    () async {
+      final ok = await confirmIdentity(
+        context,
+        reason: 'Para sacar una copia de tu información.',
+      );
+      if (!ok || !mounted) return;
+      final w = widget;
+      await shareFile(
+        context,
+        ref,
+        w.content!(),
+        name: w.fileName,
+        mimeType: w.mimeType,
+        copied: w.copied,
+      );
+    },
+    failed: 'No pudimos preparar el archivo. Intenta de nuevo.',
+    limit: null,
+  );
 
   @override
   Widget build(BuildContext context) {

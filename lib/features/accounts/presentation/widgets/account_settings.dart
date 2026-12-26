@@ -237,7 +237,7 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
                 // Si falla, `refreshAccounts` ya lo explica.
                 onTap: () => _run(
                   _Doing.refresh,
-                  () => refreshAccounts(context, ref),
+                  () => refreshAccounts(context, ref, sources: accountSources),
                   failed: 'No pudimos actualizar. Ves los últimos saldos.',
                 ),
               ),

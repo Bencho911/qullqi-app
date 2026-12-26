@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -54,17 +53,17 @@ class _NewGroupPageState extends ConsumerState<NewGroupPage>
     }, failed: 'No pudimos crear el grupo. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;
     showToast(context, 'Creamos ${group.name}');
-    context.pushReplacement(Routes.group(group.id));
+    context.finishTo(Routes.group(group.id));
   }
 
   @override
   Widget build(BuildContext context) {
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_name.text.trim().isNotEmpty ||
-              !_people.isEmpty ||
-              _kind != GroupKind.home),
+          _name.text.trim().isNotEmpty ||
+          !_people.isEmpty ||
+          _kind != GroupKind.home,
+      busy: busy,
       title: '¿Descartar este grupo?',
       confirmLabel: 'Descartar grupo',
       child: AppPage(

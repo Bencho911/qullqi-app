@@ -212,7 +212,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     if (!mounted) return;
     if (!ok) return setState(() => _leaving = false);
     showToast(context, 'Eliminamos $name');
-    context.pop();
+    context.leave();
   }
 
   @override

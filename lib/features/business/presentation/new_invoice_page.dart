@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
@@ -76,13 +75,14 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
       context,
       'Registramos ${saved.number} por ${Cop.format(saved.total)}',
     );
-    context.pop();
+    context.finish();
   }
 
   @override
   Widget build(BuildContext context) {
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar esta factura?',
       confirmLabel: 'Descartar factura',
       child: AppPage(

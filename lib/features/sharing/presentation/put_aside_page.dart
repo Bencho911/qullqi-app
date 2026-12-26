@@ -55,7 +55,7 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       return;
     }
     showToast(context, putLine(who, amount));
-    Navigator.of(context).pop();
+    context.finish();
   }
 
   void _use(int amount) {
@@ -77,7 +77,8 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     // Lo que falta de su parte, si todas fueran iguales.
     final part = g.fairShare - (g.byMember[who.id] ?? 0);
     return DiscardGuard(
-      dirty: !busy && (_amount > 0 || _who != meId),
+      dirty: _amount > 0 || _who != meId,
+      busy: busy,
       title: '¿Salir sin separar?',
       message: 'No anotamos nada para ${g.name}.',
       confirmLabel: 'Salir sin separar',

@@ -15,7 +15,6 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
-import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
@@ -48,6 +47,7 @@ class _AccountantPageState extends ConsumerState<AccountantPage>
       copied: 'Copiamos el archivo para que lo pegues en Excel',
     ),
     failed: 'No pudimos preparar el archivo. Intenta de nuevo.',
+    limit: null,
   );
 
   @override

@@ -91,9 +91,7 @@ class _LineRow extends StatelessWidget {
             maxWidth: AppSize.touch,
             maxHeight: AppSize.touch,
             // La fila entera se toca; la casilla solo muestra el estado.
-            child: IgnorePointer(
-              child: Checkbox(value: selected, onChanged: (_) {}),
-            ),
+            child: IgnorePointer(child: CheckMark(value: selected)),
           ),
         ),
         title: l.description,

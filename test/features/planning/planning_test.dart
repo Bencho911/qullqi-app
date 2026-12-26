@@ -472,8 +472,8 @@ void main() {
       expect(find.text('Después'), findsOneWidget);
       expect(
         find.bySemanticsLabel(
-          'Tarjeta Visa ••\u00A04521. Vence en 3 días. 1.320.000 pesos. '
-          'Pago mínimo 180.000 pesos. Te quedan 6.300.000 pesos después de '
+          'Tarjeta Visa terminada en 4521. Vence en 3 días. 1.320.000 pesos. '
+          'Mínimo 180.000 pesos. Te quedan 6.300.000 pesos después de '
           'pagarlo',
         ),
         findsOneWidget,

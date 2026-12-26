@@ -90,7 +90,7 @@ class _GoalRow extends StatelessWidget {
         'Llevan ${Cop.spoken(g.saved)} de ${Cop.spoken(g.target)}',
         if (g.done) 'La completaron' else '$percent por ciento',
       ].join('. '),
-      child: InkWell(
+      child: RowInk(
         onTap: () => unawaited(context.push(Routes.sharedGoal(g.id))),
         child: ExcludeSemantics(
           child: Padding(

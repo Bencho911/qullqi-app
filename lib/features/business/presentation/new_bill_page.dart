@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
@@ -88,14 +87,15 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
       context,
       'Le debes ${Cop.format(_amount)} a ${_supplier.text.trim()}',
     );
-    context.pop();
+    context.finish();
   }
 
   @override
   Widget build(BuildContext context) {
     final category = Categories.byId(_categoryId);
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar este pago pendiente?',
       confirmLabel: 'Descartar pago pendiente',
       child: AppPage(

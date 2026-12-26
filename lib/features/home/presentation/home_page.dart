@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/async/combine.dart';
@@ -47,7 +48,9 @@ class HomePage extends ConsumerWidget {
         .fold<int>(0, (sum, g) => sum + g.saved);
     return TabPage(
       title: 'Inicio',
-      onRefresh: data.hasValue ? () => refreshAccounts(context, ref) : null,
+      onRefresh: data.hasValue
+          ? () => refreshAccounts(context, ref, sources: homeSources)
+          : null,
       header: switch (data) {
         AsyncData(:final value) when value.hasAnyAccount => HorizonHeader(
           // Al cambiar de vista es otra cifra: aparece, no cuenta desde la
@@ -106,17 +109,7 @@ class HomePage extends ConsumerWidget {
               )
             : null,
       ),
-      if (d.stale)
-        const Padding(
-          padding: EdgeInsets.only(top: AppSpace.md),
-          child: InlineNotice(
-            icon: AppIcons.offline,
-            title: 'No pudimos actualizar tus cuentas',
-            message:
-                'Ves lo último que guardamos. Desliza hacia abajo para '
-                'intentar de nuevo.',
-          ),
-        ),
+      FreshnessNotice(homeSources),
       const PendingSection(),
       Section(
         title: 'Lo que viene',
@@ -267,7 +260,11 @@ class _Split extends ConsumerWidget {
           button: true,
           label: '${o.label}: ${Cop.spoken(value)}',
           hint: 'Ver solo ${o.label.toLowerCase()}',
-          child: InkWell(
+          child: RowInk(
+            // El suelo es oscuro de día y claro de noche: el tono y el aro
+            // salen del color de su texto.
+            tone: color.withValues(alpha: 0.16),
+            ring: color,
             onTap: () =>
                 unawaited(ref.read(scopeProvider.notifier).select(scope)),
             child: ExcludeSemantics(

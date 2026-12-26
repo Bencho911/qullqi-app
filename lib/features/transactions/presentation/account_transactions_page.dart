@@ -32,7 +32,9 @@ class AccountTransactionsPage extends ConsumerWidget {
     final account = value?.accounts.where((a) => a.id == id).firstOrNull;
     return AppPage.sky(
       title: account?.shortName ?? 'Movimientos',
-      onRefresh: value == null ? null : () => refreshAccounts(context, ref),
+      onRefresh: value == null
+          ? null
+          : () => refreshAccounts(context, ref, sources: accountSources),
       header: switch (view) {
         AsyncValue(:final value?) when !value.isEmpty => PeriodHeader(
           view: value,

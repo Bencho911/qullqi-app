@@ -126,7 +126,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     );
     if (!ok || !mounted) return;
     showToast(context, '$name: tope de ${Cop.format(_amount!)} al mes');
-    Navigator.of(context).pop();
+    context.finish();
   }
 
   @override
@@ -177,7 +177,8 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final suggested = habit?.suggestedLimit;
 
     return DiscardGuard(
-      dirty: !busy && (_categoryId, _ownership, _amount) != _initial,
+      dirty: (_categoryId, _ownership, _amount) != _initial,
+      busy: busy,
       title: _isNew
           ? '¿Descartar este presupuesto?'
           : '¿Descartar el tope nuevo?',

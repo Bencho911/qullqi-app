@@ -6,6 +6,7 @@ import 'package:inti/app/shell/tab_page.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
+import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/planning/presentation/budgets_section.dart';
 import 'package:inti/features/planning/presentation/goals_section.dart';
 import 'package:inti/features/planning/presentation/payments_section.dart';
@@ -55,7 +56,11 @@ class _PlanningPageState extends ConsumerState<PlanningPage> {
     return TabPage(
       title: 'Planes',
       compactScope: true,
-      onRefresh: () => refreshAccounts(context, ref),
+      onRefresh: () => refreshAccounts(
+        context,
+        ref,
+        sources: {...homeSources, ...budgetSources, ...goalSources}.toList(),
+      ),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -72,7 +72,7 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
         ),
       ),
     );
-    context.pop();
+    context.leave();
   }
 
   @override

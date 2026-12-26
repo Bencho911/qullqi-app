@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -79,7 +78,7 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
     }, failed: 'No pudimos crear la meta. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;
     showToast(context, 'Creamos tu meta ${_name.text.trim()}');
-    context.pushReplacement(Routes.goal(id));
+    context.finishTo(Routes.goal(id));
   }
 
   @override
@@ -90,11 +89,11 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
         : (_amount! / _months!).ceil();
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_name.text.trim().isNotEmpty ||
-              _amount != null ||
-              _months != _defaultTerm ||
-              _ownership != _startsAs),
+          _name.text.trim().isNotEmpty ||
+          _amount != null ||
+          _months != _defaultTerm ||
+          _ownership != _startsAs,
+      busy: busy,
       title: '¿Descartar esta meta?',
       confirmLabel: 'Descartar meta',
       child: AppPage(

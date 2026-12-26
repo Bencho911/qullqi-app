@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
@@ -210,7 +209,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
       failed: 'No pudimos guardar el $noun. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    context.pop();
+    context.finish();
     if (!lasting.mounted) return;
     showUndo(
       lasting,
@@ -225,7 +224,8 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
   Widget build(BuildContext context) {
     final accounts = ref.watch(accountsProvider);
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar este $_noun?',
       confirmLabel: 'Descartar $_noun',
       child: accounts.value?.isEmpty ?? false

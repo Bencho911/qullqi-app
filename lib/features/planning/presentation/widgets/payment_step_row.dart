@@ -63,11 +63,11 @@ class PaymentStepRow extends StatelessWidget {
         p.title,
         due,
         Cop.spoken(p.amount),
-        if (p.minimum != null) 'Pago mínimo ${Cop.spoken(p.minimum!)}',
+        ?minimumLine(p, Cop.spoken),
         if (business) 'Negocio',
         '${left(Cop.spoken)} después de pagarlo',
-      ].join('. '),
-      child: InkWell(
+      ].map((s) => Cop.spokenIn(s) ?? s).join('. '),
+      child: RowInk(
         onTap: () => openPayment(context, p),
         child: ExcludeSemantics(
           child: Padding(

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/feel/haptics.dart';
@@ -122,7 +121,7 @@ class _SplitBillPageState extends ConsumerState<SplitBillPage>
           ? 'Anotamos que ${names.first} te debe ${Cop.format(each)}'
           : 'Anotamos ${names.length} deudas de ${Cop.format(each)}',
     );
-    context.pushReplacement(Routes.personDebts);
+    context.finishTo(Routes.personDebts);
   }
 
   @override
@@ -138,13 +137,13 @@ class _SplitBillPageState extends ConsumerState<SplitBillPage>
 
     return DiscardGuard(
       dirty:
-          !busy &&
           (_amount > 0 ||
               _tip != 0 ||
               _people != 2 ||
               named.isNotEmpty ||
               _concept.text.trim().isNotEmpty) &&
           _shared != _message,
+      busy: busy,
       title: '¿Salir sin anotar nada?',
       message: 'No queda guardado cuánto pone cada persona.',
       confirmLabel: 'Salir sin anotar',

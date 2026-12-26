@@ -11,7 +11,6 @@ import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/presentation/invoices_page.dart';
 import 'package:inti/features/business/presentation/widgets/business_summary.dart';
 import 'package:inti/features/business/presentation/widgets/figure_skeleton.dart';
-import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 

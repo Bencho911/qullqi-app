@@ -260,7 +260,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     final t = _t;
     final ledger = ref.read(ledgerProvider);
     final lasting = lastingContext(context);
-    context.pop();
+    context.leave();
     unawaited(
       changeAndTell(
         lasting,
@@ -286,7 +286,8 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     // Lo que se movió desde Inti se sabe de seguro: no hay nada que corregir.
     final sure = t.source == TransactionSource.inti;
     return DiscardGuard(
-      dirty: _noteChanged && !busy,
+      dirty: _noteChanged,
+      busy: busy,
       title: '¿Descartar la nota?',
       confirmLabel: 'Descartar nota',
       message: 'Lo que escribiste no se ha guardado.',

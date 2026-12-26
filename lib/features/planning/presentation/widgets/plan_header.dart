@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:inti/core/money/money.dart';
-import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -57,23 +56,6 @@ class PlanRowsSkeleton extends StatelessWidget {
     child: const Padding(
       padding: EdgeInsets.only(top: AppSpace.lg),
       child: SkeletonRows(count: 5),
-    ),
-  );
-}
-
-/// La última actualización falló: se ve lo anterior.
-class StaleNotice extends StatelessWidget {
-  const StaleNotice({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(top: AppSpace.md),
-    child: InlineNotice(
-      icon: AppIcons.offline,
-      title: 'No pudimos actualizar tu información',
-      message:
-          'Ves lo último que guardamos. Desliza hacia abajo para intentar de '
-          'nuevo.',
     ),
   );
 }

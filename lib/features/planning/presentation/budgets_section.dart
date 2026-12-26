@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -114,7 +115,7 @@ class _BudgetsList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (v.stale) const StaleNotice(),
+        FreshnessNotice(budgetSources),
         const SizedBox(height: AppSpace.md),
         TodayLegend(
           'Hoy va el ${Cop.percent(v.items.first.elapsed * 100)} de '

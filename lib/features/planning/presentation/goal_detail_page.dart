@@ -56,7 +56,7 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
     _leaving = done;
     if (!done || !mounted) return;
     showToast(context, 'Eliminamos ${g.name}');
-    context.pop();
+    context.leave();
   }
 
   @override

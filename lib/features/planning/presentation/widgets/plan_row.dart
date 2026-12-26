@@ -48,7 +48,7 @@ class PlanRow extends StatelessWidget {
       container: true,
       button: true,
       label: semanticLabel,
-      child: InkWell(
+      child: RowInk(
         onTap: onTap,
         child: ExcludeSemantics(
           child: Padding(

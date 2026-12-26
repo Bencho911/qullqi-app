@@ -18,7 +18,6 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/domain/transfer_guess.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
-import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 import 'package:inti/features/transactions/presentation/widgets/transfer_question.dart';
 
 /// Traslados que detectamos: de a uno, con una sola pregunta. Lo que se

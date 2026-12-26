@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -117,7 +118,7 @@ class _PaymentsList extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (data.stale) const StaleNotice(),
+              FreshnessNotice(homeSources),
               if (plan.horizon.steps.isNotEmpty) _Start(plan.horizon),
             ],
           ),

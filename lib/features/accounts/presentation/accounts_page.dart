@@ -2,15 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/tab_page.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -19,6 +20,16 @@ import 'package:inti/features/accounts/presentation/widgets/account_row.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_header.dart';
 import 'package:inti/features/accounts/presentation/widgets/accounts_sections.dart';
 import 'package:inti/features/accounts/presentation/widgets/sky_skeleton.dart';
+import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
+
+final List<ProviderBase<Object?>> _sources = [
+  accountsProvider,
+  investmentsProvider,
+  groupsProvider,
+  personDebtsProvider,
+  sharedGoalsProvider,
+];
 
 /// Cuentas: qué tienes, qué debes y dónde está.
 class AccountsPage extends ConsumerWidget {
@@ -31,18 +42,15 @@ class AccountsPage extends ConsumerWidget {
       title: 'Cuentas',
       onRefresh: (accounts.value ?? const []).isEmpty
           ? null
-          : () => refreshAccounts(context, ref),
+          : () => refreshAccounts(context, ref, sources: _sources),
       header: const AccountsHeader(),
-      slivers: switch (accounts) {
-        AsyncValue(:final value?) => _content(
-          ref,
-          value,
-          stale: accounts.hasError,
-        ),
-        AsyncError() => [
+      slivers: switch (accounts.settled) {
+        AsyncValue(:final value?) => _content(ref, value),
+        AsyncError(:final isLoading) => [
           SliverToBoxAdapter(
             child: LoadError(
               what: 'tus cuentas',
+              retrying: isLoading,
               onRetry: () => ref.invalidate(accountsProvider),
             ),
           ),
@@ -54,11 +62,7 @@ class AccountsPage extends ConsumerWidget {
     );
   }
 
-  List<Widget> _content(
-    WidgetRef ref,
-    List<Account> all, {
-    required bool stale,
-  }) {
+  List<Widget> _content(WidgetRef ref, List<Account> all) {
     final scope = ref.watch(scopeProvider);
     final now = ref.watch(nowProvider);
     // De mayor a menor, como en el Inicio: cada cuenta sale en el mismo lugar.
@@ -82,19 +86,7 @@ class AccountsPage extends ConsumerWidget {
     ];
 
     return [
-      if (stale)
-        const SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.only(top: AppSpace.md),
-            child: InlineNotice(
-              icon: AppIcons.offline,
-              title: 'No pudimos actualizar tus cuentas',
-              message:
-                  'Ves lo último que guardamos. Desliza hacia abajo para '
-                  'intentar de nuevo.',
-            ),
-          ),
-        ),
+      SliverToBoxAdapter(child: FreshnessNotice(_sources)),
       if (mine.isEmpty)
         SliverToBoxAdapter(
           child: all.isEmpty

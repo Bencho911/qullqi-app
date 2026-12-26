@@ -23,7 +23,6 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
-import 'package:inti/features/transactions/presentation/widgets/step_switcher.dart';
 
 enum _Stage { choose, reading, review, done }
 
@@ -184,7 +183,8 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
       // Mientras se guardan no se puede salir a medias.
       canPop: !busy,
       child: DiscardGuard(
-        dirty: _stage == _Stage.review && !busy,
+        dirty: _stage == _Stage.review,
+        busy: busy,
         title: '¿Dejar la importación?',
         confirmLabel: 'Dejar la importación',
         message: 'No se trae ningún movimiento de este extracto.',

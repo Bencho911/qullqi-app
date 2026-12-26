@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
@@ -41,7 +40,7 @@ class _UpdateInvestmentValuePageState
     );
     if (!ok || !mounted) return;
     showToast(context, 'Actualizamos ${i.name}');
-    context.pop();
+    context.finish();
   }
 
   @override
@@ -63,7 +62,8 @@ class _UpdateInvestmentValuePageState
     };
     final gain = _amount - i.invested;
     return DiscardGuard(
-      dirty: _digits.isNotEmpty && !busy,
+      dirty: _digits.isNotEmpty,
+      busy: busy,
       title: '¿Descartar este valor?',
       confirmLabel: 'Descartar valor',
       child: KeypadPage(

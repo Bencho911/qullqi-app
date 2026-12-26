@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -95,13 +94,14 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
     );
     if (!ok || !mounted) return;
     showToast(context, 'Creamos la cotización ${quote.number}');
-    context.pushReplacement(Routes.quote(quote.id));
+    context.finishTo(Routes.quote(quote.id));
   }
 
   @override
   Widget build(BuildContext context) {
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar esta cotización?',
       confirmLabel: 'Descartar cotización',
       child: AppPage(

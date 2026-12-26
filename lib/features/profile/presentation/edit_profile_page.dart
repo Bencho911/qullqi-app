@@ -58,14 +58,15 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage>
     );
     if (!saved || !mounted) return;
     showToast(context, 'Guardamos tus datos');
-    Navigator.of(context).pop();
+    context.finish();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return DiscardGuard(
-      dirty: !busy && _changed,
+      dirty: _changed,
+      busy: busy,
       title: '¿Descartar los cambios?',
       confirmLabel: 'Descartar cambios',
       message: 'Tu nombre y tu celular quedan como estaban.',

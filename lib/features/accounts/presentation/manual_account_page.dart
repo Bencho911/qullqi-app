@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/currency.dart';
@@ -119,13 +118,14 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Agregamos ${account!.shortName}');
-    context.pushReplacement(Routes.account(account!.id));
+    context.finishTo(Routes.account(account!.id));
   }
 
   @override
   Widget build(BuildContext context) {
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar esta cuenta?',
       confirmLabel: 'Descartar cuenta',
       child: AppPage(

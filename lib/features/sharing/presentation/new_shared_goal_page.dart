@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
@@ -62,7 +61,7 @@ class _NewSharedGoalPageState extends ConsumerState<NewSharedGoalPage>
     }, failed: 'No pudimos crear la meta. Lo que escribiste sigue aquí.');
     if (!ok || !mounted) return;
     showToast(context, 'Creamos ${goal.name}');
-    context.pushReplacement(Routes.sharedGoal(goal.id));
+    context.finishTo(Routes.sharedGoal(goal.id));
   }
 
   @override
@@ -73,8 +72,8 @@ class _NewSharedGoalPageState extends ConsumerState<NewSharedGoalPage>
         : (_target! / people).ceil();
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_name.text.trim().isNotEmpty || _target != null || !_people.isEmpty),
+          _name.text.trim().isNotEmpty || _target != null || !_people.isEmpty,
+      busy: busy,
       title: '¿Descartar esta meta?',
       confirmLabel: 'Descartar meta',
       child: AppPage(

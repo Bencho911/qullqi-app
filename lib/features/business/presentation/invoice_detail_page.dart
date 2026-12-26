@@ -158,7 +158,7 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     final i = _invoice;
     final repo = ref.read(invoicesRepositoryProvider);
     final root = lastingContext(context);
-    context.pop();
+    context.leave();
     await removeWithUndo(
       root,
       what: 'la factura ${i.number}',

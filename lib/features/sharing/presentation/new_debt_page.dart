@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/money/money.dart';
@@ -102,7 +101,7 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
           ? 'Anotamos que $_person te debe $amount'
           : 'Anotamos que le debes $amount a $_person',
     );
-    context.pop();
+    context.finish();
   }
 
   @override
@@ -126,12 +125,12 @@ class _NewDebtPageState extends ConsumerState<NewDebtPage>
     );
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_amount > 0 ||
-              _person.isNotEmpty ||
-              _concept.isNotEmpty ||
-              _date != null ||
-              !_mine),
+          _amount > 0 ||
+          _person.isNotEmpty ||
+          _concept.isNotEmpty ||
+          _date != null ||
+          !_mine,
+      busy: busy,
       title: '¿Descartar esta deuda?',
       confirmLabel: 'Descartar deuda',
       child: KeypadPage(

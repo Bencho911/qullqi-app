@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -75,13 +74,14 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Creamos la factura mensual de ${_client.text.trim()}');
-    context.pop();
+    context.finish();
   }
 
   @override
   Widget build(BuildContext context) {
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar esta factura mensual?',
       confirmLabel: 'Descartar factura mensual',
       child: AppPage(

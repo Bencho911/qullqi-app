@@ -58,7 +58,7 @@ class _ContributePageState extends ConsumerState<ContributePage>
       return;
     }
     showToast(context, 'Separaste ${Cop.format(amount)} para ${g.name}');
-    Navigator.of(context).pop();
+    context.finish();
   }
 
   void _use(int amount) {
@@ -109,7 +109,8 @@ class _ContributePageState extends ConsumerState<ContributePage>
         ? 'en tu disponible para gastar'
         : 'dentro de los ${Cop.format(available)} que tienes para gastar';
     return DiscardGuard(
-      dirty: !busy && _amount > 0,
+      dirty: _amount > 0,
+      busy: busy,
       title: '¿Salir sin separar?',
       message: 'No anotamos nada para ${goal.name}.',
       confirmLabel: 'Salir sin separar',

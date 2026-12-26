@@ -82,7 +82,7 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
     );
     if (!ok || !mounted) return;
     showToast(context, 'Anotamos $_title en ${g.name}');
-    context.pop();
+    context.finish();
   }
 
   Future<void> _askTitle(SharedGroup g) => askInSheet(
@@ -126,12 +126,12 @@ class _AddSharedExpensePageState extends ConsumerState<AddSharedExpensePage>
     final split = _split(g);
     return DiscardGuard(
       dirty:
-          !busy &&
-          (_amount > 0 ||
-              _title.isNotEmpty ||
-              _paidBy != meId ||
-              _out.isNotEmpty ||
-              _fixed.isNotEmpty),
+          _amount > 0 ||
+          _title.isNotEmpty ||
+          _paidBy != meId ||
+          _out.isNotEmpty ||
+          _fixed.isNotEmpty,
+      busy: busy,
       title: '¿Descartar este gasto?',
       confirmLabel: 'Descartar gasto',
       child: KeypadPage(

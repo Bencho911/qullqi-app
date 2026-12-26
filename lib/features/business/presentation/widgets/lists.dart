@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/theme/app_colors.dart';
-import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
 /// Desde cuántas filas vale la pena un buscador.
@@ -88,35 +84,4 @@ class DueDay extends StatelessWidget {
           : null,
     );
   }
-}
-
-/// La última actualización falló y se ve lo anterior: lo dice y deja
-/// reintentar.
-class StaleNotice extends StatelessWidget {
-  const StaleNotice({
-    required this.sources,
-    required this.what,
-    required this.onRetry,
-    super.key,
-  });
-
-  final List<AsyncValue<Object?>> sources;
-
-  /// "tus facturas".
-  final String what;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => !anyStale(sources)
-      ? const SizedBox.shrink()
-      : Padding(
-          padding: const EdgeInsets.only(top: AppSpace.md),
-          child: InlineNotice(
-            icon: AppIcons.offline,
-            title: 'No pudimos actualizar $what',
-            message: 'Ves lo último que guardamos.',
-            actionLabel: 'Reintentar',
-            onAction: onRetry,
-          ),
-        );
 }

@@ -10,6 +10,7 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// Las tres partes de Planes. Cada una tiene su dirección: así un enlace desde
@@ -116,6 +117,11 @@ class GoalsView {
   /// Se separó más de lo que hay: parte de esa plata ya se gastó.
   bool get overcommitted => inAccounts != null && saved > inAccounts!;
 }
+
+final List<ProviderBase<Object?>> goalSources = [
+  goalsProvider,
+  sharedGoalsProvider,
+];
 
 final goalsViewProvider = Provider<AsyncValue<GoalsView>>((ref) {
   final goals = ref.watch(goalsProvider);

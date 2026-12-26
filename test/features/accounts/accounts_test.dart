@@ -8,6 +8,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
@@ -490,7 +491,7 @@ void main() {
       await openRoute(tester, Routes.account('davivienda'));
       expect(find.text('Venció el permiso de Davivienda'), findsOneWidget);
       await tapText(tester, 'Reconectar Davivienda');
-      expect(find.byType(Checkbox), findsNothing);
+      expect(find.byType(CheckMark), findsNothing);
       await tester.tap(find.text('Reconectar Davivienda').last);
       await tester.pumpAndSettle();
       expect(find.text('Reconectamos Davivienda'), findsWidgets);
@@ -689,8 +690,8 @@ void main() {
 
   group('Conectar un banco', () {
     Future<void> accept(WidgetTester tester) async {
-      await tester.ensureVisible(find.byType(Checkbox));
-      await tester.tap(find.byType(Checkbox));
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
       await tester.pumpAndSettle();
     }
 

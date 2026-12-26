@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/share/share_service.dart';
@@ -111,14 +110,15 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
       paymentLinkText(link),
       copied: 'Creamos el enlace y lo copiamos',
     );
-    if (mounted) context.pop();
+    if (mounted) context.finish();
   }
 
   @override
   Widget build(BuildContext context) {
     final i = _invoice;
     return DiscardGuard(
-      dirty: _dirty && !busy,
+      dirty: _dirty,
+      busy: busy,
       title: '¿Descartar este enlace?',
       confirmLabel: 'Descartar enlace',
       child: AppPage(

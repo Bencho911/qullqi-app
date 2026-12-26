@@ -27,7 +27,7 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage> {
 
   void _leave(Account account) {
     setState(() => _removed = account);
-    context.pop();
+    context.leave();
   }
 
   @override
