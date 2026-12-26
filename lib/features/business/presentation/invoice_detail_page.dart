@@ -156,6 +156,25 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     copied: 'Copiamos el recordatorio para que lo pegues en un mensaje',
   );
 
+  /// Se marcó por error, o el pago se devolvió.
+  Future<void> _stillOwed() async {
+    final i = _invoice;
+    final ledger = ref.read(businessLedgerProvider);
+    late final Reopened reopened;
+    final ok = await runBusy(
+      () async => reopened = await ledger.stillOwed(i),
+      failed: 'No pudimos cambiarla. La factura sigue pagada.',
+    );
+    if (!ok || !mounted) return;
+    showUndo(
+      context,
+      'La factura ${i.number} vuelve a quedar pendiente',
+      undo: reopened.undo,
+      undone: 'La factura ${i.number} quedó pagada otra vez',
+      failed: 'No pudimos deshacerlo. La factura sigue sin pagar.',
+    );
+  }
+
   Future<void> _delete() async {
     final i = _invoice;
     final billing = ref.read(billingProvider);
@@ -298,7 +317,16 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
           children: [
             RowGroup(
               children: [
-                if (status != InvoiceStatus.paid) _LinkRow(i, now: now),
+                if (status != InvoiceStatus.paid)
+                  _LinkRow(i, now: now)
+                else
+                  RowTile(
+                    leading: const LeadingIcon(AppIcons.undo),
+                    title: 'Todavía no me pagan',
+                    subtitle: 'Vuelve a contar en lo que te deben',
+                    showChevron: false,
+                    onTap: busy ? null : _stillOwed,
+                  ),
                 RowTile(
                   leading: LeadingIcon(
                     AppIcons.delete,

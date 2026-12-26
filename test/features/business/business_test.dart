@@ -283,6 +283,33 @@ void main() {
       expect(txs.where((t) => t.amount == 1785000), isEmpty);
     });
 
+    testWidgets('si se marcó por error, se devuelve aunque pase el tiempo', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.invoice('f-42'));
+      Future<int> income() async => (await read(
+        tester,
+        container.read(transactionsRepositoryProvider).watch(),
+      )).where((t) => t.amount == 1785000).length;
+      await tapText(tester, 'Ya me pagaron');
+      await tapText(tester, 'Daviplata');
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+      expect(find.text('Deshacer'), findsNothing);
+
+      await tapText(tester, 'Todavía no me pagan');
+      expect(
+        find.text('La factura F-0042 vuelve a quedar pendiente'),
+        findsOneWidget,
+      );
+      expect(find.text('Ya me pagaron'), findsOneWidget);
+      expect(await income(), 0);
+
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Pagada el 24 de octubre.'), findsOneWidget);
+      expect(await income(), 1);
+    });
+
     testWidgets('mientras se guarda lo dice, y otro toque no hace nada', (
       tester,
     ) async {

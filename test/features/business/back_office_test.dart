@@ -531,6 +531,31 @@ void main() {
       expect(find.text('Vencidos  1'), findsOneWidget);
     });
 
+    testWidgets('si se marcó por error, se devuelve aunque pase el tiempo', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.bills);
+      await tapText(tester, paper);
+      await tapText(tester, 'Ya le pagué');
+      await tapText(tester, 'Davivienda');
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+      expect(find.text('Pagados  2'), findsOneWidget);
+
+      await tapText(tester, paper);
+      await tapText(tester, 'Todavía no le he pagado');
+      expect(
+        find.text('El pago a Papelería El Norte vuelve a quedar pendiente'),
+        findsOneWidget,
+      );
+      expect(semanticsLabel('630.000 pesos'), findsOneWidget);
+      expect(find.text('Vencidos  1'), findsOneWidget);
+
+      await tapText(tester, 'Deshacer');
+      expect(headline('450.000 pesos'), findsOneWidget);
+      expect(find.text('Pagados  2'), findsOneWidget);
+    });
+
     testWidgets('mientras se guarda, la fila lo dice y no se puede repetir', (
       tester,
     ) async {

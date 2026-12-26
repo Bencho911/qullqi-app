@@ -6,7 +6,12 @@ import 'package:inti/features/commitments/domain/commitment.dart';
 
 /// Id del gasto que se anota al decir "ya le pagué". Sale de la compra:
 /// repetirlo no lo duplica, y con él se llega de uno a la otra.
-String billPaymentId(String billId) => 'pago-proveedor-$billId';
+String billPaymentId(String billId) => '$_paidBill$billId';
+
+const _paidBill = 'pago-proveedor-';
+
+/// Si un movimiento con ese [id] salió de "ya le pagué".
+bool isBillPayment(String id) => id.startsWith(_paidBill);
 
 enum BillStatus { pending, overdue, paid }
 

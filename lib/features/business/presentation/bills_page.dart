@@ -26,7 +26,7 @@ import 'package:inti/features/home/presentation/widgets/payment_row.dart'
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Lo que se puede hacer con un pago desde su hoja.
-enum _BillAction { pay, delete }
+enum _BillAction { pay, stillOwed, delete }
 
 /// Pagos a proveedores: cuánto debe el negocio y qué se venció.
 class BillsPage extends ConsumerStatefulWidget {
@@ -52,6 +52,8 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
     switch (action) {
       case _BillAction.pay:
         await _pay(b);
+      case _BillAction.stillOwed:
+        await _stillOwed(b);
       case _BillAction.delete:
         final repo = ref.read(billsRepositoryProvider);
         await removeWithUndo(
@@ -87,6 +89,25 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       undo: () => ledger.undoPay(b.id),
       undone: 'El pago a ${b.supplier} sigue pendiente',
       failed: 'No pudimos deshacerlo. El pago sigue registrado.',
+    );
+  }
+
+  /// Se marcó por error, o el pago se devolvió.
+  Future<void> _stillOwed(Bill b) async {
+    if (busy) return;
+    final ledger = ref.read(businessLedgerProvider);
+    late final Reopened reopened;
+    final ok = await runBusy(
+      () async => reopened = await ledger.stillOwedTo(b),
+      failed: 'No pudimos cambiarlo. El pago sigue registrado.',
+    );
+    if (!ok || !mounted) return;
+    showUndo(
+      context,
+      'El pago a ${b.supplier} vuelve a quedar pendiente',
+      undo: reopened.undo,
+      undone: 'El pago a ${b.supplier} quedó registrado otra vez',
+      failed: 'No pudimos deshacerlo. El pago sigue pendiente.',
     );
   }
 
@@ -308,6 +329,11 @@ class _BillSheet extends StatelessWidget {
                 AppButton(
                   label: 'Ya le pagué',
                   onPressed: () => choose(_BillAction.pay),
+                )
+              else
+                AppButton.secondary(
+                  label: 'Todavía no le he pagado',
+                  onPressed: () => choose(_BillAction.stillOwed),
                 ),
               AppButton.text(
                 label: paid ? 'Eliminar este registro' : 'Eliminar este pago',

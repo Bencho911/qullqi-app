@@ -6,9 +6,17 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+
+/// Lo que vuelve a deberse, y cómo dejarlo pagado otra vez.
+typedef Reopened = ({
+  List<Invoice> invoices,
+  Bill? bill,
+  Future<void> Function() undo,
+});
 
 /// Lo que pasa cuando entra o sale plata del negocio: la factura o el pago
 /// pendiente queda pagado, se anota el movimiento y cambia el saldo.
@@ -114,6 +122,112 @@ class BusinessLedger {
         await _forget(billPaymentId(billId));
         await bills.reopen(billId);
       });
+
+  /// Borra [tx]. Lo que se pagó con él vuelve a deberse: si no, borrar un pago
+  /// que se marcó por error borraría también la deuda.
+  Future<Reopened> removeMovement(Transaction tx) => _once.run(
+    'movimiento:${tx.id}',
+    'eliminar',
+    () async {
+      final collected = tx.isIncome
+          ? invoicesPaidBy(
+              tx,
+              (await currentOf(invoices.watch())).where(_isPaidInvoice),
+            )
+          : const <Invoice>[];
+      final bill = isBillPayment(tx.id)
+          ? (await currentOf(bills.watch()))
+                .where((b) => b.paidOn != null && tx.id == billPaymentId(b.id))
+                .firstOrNull
+          : null;
+      return await _reopen(
+        collected,
+        bill,
+        release: () => ledger.remove(tx),
+        hold: () => ledger.restore(tx),
+      );
+    },
+  );
+
+  /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
+  /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota
+  /// que la nombra.
+  Future<Reopened> stillOwed(Invoice i) =>
+      _once.run('factura:${i.id}', 'todavía sin pagar', () async {
+        final payments = [
+          for (final t in await currentOf(ledger.transactions.watch()))
+            if (invoicesPaidBy(t, [i]).isNotEmpty) t,
+        ];
+        final movements = ledger.transactions;
+        bool noted(Transaction t) => t.id == invoicePaymentId(i.id);
+        return await _reopen(
+          [i],
+          null,
+          release: () async {
+            for (final t in payments) {
+              noted(t)
+                  ? await ledger.remove(t)
+                  : await movements.update(
+                      t.copyWith(note: withoutPaymentNote(t.note ?? '', i)),
+                    );
+            }
+          },
+          hold: () async {
+            for (final t in payments) {
+              noted(t) ? await ledger.restore(t) : await movements.update(t);
+            }
+          },
+        );
+      });
+
+  /// La compra [b] se dio por pagada y no lo estaba.
+  Future<Reopened> stillOwedTo(Bill b) =>
+      _once.run('proveedor:${b.id}', 'todavía sin pagar', () async {
+        final payment = (await currentOf(ledger.transactions.watch()))
+            .where((t) => t.id == billPaymentId(b.id))
+            .firstOrNull;
+        return await _reopen(
+          const [],
+          b,
+          release: () async {
+            if (payment != null) await ledger.remove(payment);
+          },
+          hold: () async {
+            if (payment != null) await ledger.restore(payment);
+          },
+        );
+      });
+
+  static bool _isPaidInvoice(Invoice i) => i.paidOn != null;
+
+  /// Suelta la plata con [release] y deja pendiente lo que se pagó con ella. Si
+  /// algo falla, [hold] y las mismas fechas dejan todo como estaba.
+  Future<Reopened> _reopen(
+    List<Invoice> collected,
+    Bill? bill, {
+    required Future<void> Function() release,
+    required Future<void> Function() hold,
+  }) async {
+    Future<void> undo() async {
+      await hold();
+      for (final i in collected) {
+        await invoices.markPaid(i.id, on: i.paidOn);
+      }
+      if (bill != null) await bills.markPaid(bill.id, on: bill.paidOn);
+    }
+
+    try {
+      await release();
+      for (final i in collected) {
+        await invoices.reopen(i.id);
+      }
+      if (bill != null) await bills.reopen(bill.id);
+    } on Object {
+      await undo();
+      rethrow;
+    }
+    return (invoices: collected, bill: bill, undo: undo);
+  }
 
   /// Anota [tx], mueve el saldo y cierra el documento. Si algo falla, deshace
   /// lo anterior: o queda todo, o no queda nada.

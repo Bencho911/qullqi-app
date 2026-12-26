@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/core/data/one_step.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
@@ -35,11 +36,18 @@ class _FlakyBills extends MockBillsRepository {
   _FlakyBills({this.failures = 0}) : super(now: _now, latency: _latency);
 
   int failures;
+  bool reopens = true;
 
   @override
-  Future<void> markPaid(String id) async {
+  Future<void> reopen(String id) async {
+    if (!reopens) throw Exception('sin red');
+    await super.reopen(id);
+  }
+
+  @override
+  Future<void> markPaid(String id, {DateTime? on}) async {
     if (failures-- > 0) throw Exception('sin red');
-    await super.markPaid(id);
+    await super.markPaid(id, on: on);
   }
 }
 
@@ -277,6 +285,152 @@ void main() {
       expect((await w.bill(_bill)).paidOn, isNull);
       expect(await w.movementsOf(_billAmount), isEmpty);
       expect(await w.balance(_account), before);
+    });
+  });
+
+  group('Borrar el movimiento con que se pagó algo', () {
+    test('la factura vuelve a deberse, y deshacer la deja igual', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.collect(_invoice, accountId: _account);
+      final paidOn = (await w.invoice(_invoice)).paidOn;
+      final income = (await w.movementsOf(_invoiceTotal)).single;
+
+      final gone = await w.ledger.removeMovement(income);
+      expect(gone.invoices.single.id, _invoice);
+      expect(gone.bill, isNull);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+      expect(await w.movementsOf(_invoiceTotal), isEmpty);
+      expect(await w.balance(_account), before);
+
+      await gone.undo();
+      expect((await w.invoice(_invoice)).paidOn, paidOn);
+      expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+      expect(await w.balance(_account), before + _invoiceTotal);
+    });
+
+    test('al proveedor se le sigue debiendo, con la misma fecha', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.pay(_bill, accountId: _account);
+      final paidOn = (await w.bill(_bill)).paidOn;
+      final expense = (await w.movementsOf(_billAmount)).single;
+
+      final gone = await w.ledger.removeMovement(expense);
+      expect(gone.bill?.id, _bill);
+      expect((await w.bill(_bill)).paidOn, isNull);
+      expect(await w.balance(_account), before);
+
+      await gone.undo();
+      expect((await w.bill(_bill)).paidOn, paidOn);
+      expect(await w.balance(_account), before - _billAmount);
+    });
+
+    test('uno que no pagó nada solo se borra', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      final tx = await w.ledger.ledger.record(
+        kind: TransactionKind.expense,
+        amount: 12345,
+        accountId: _account,
+        categoryId: Categories.other.id,
+        ownership: Ownership.business,
+      );
+      final gone = await w.ledger.removeMovement(tx);
+      expect(gone.invoices, isEmpty);
+      expect(gone.bill, isNull);
+      expect(await w.movementsOf(12345), isEmpty);
+      await gone.undo();
+      expect(await w.movementsOf(12345), hasLength(1));
+      expect(await w.balance(_account), before - 12345);
+    });
+
+    test('si no se puede volver a dejar pendiente, no se borra', () async {
+      final w = _World();
+      await w.ledger.pay(_bill, accountId: _account);
+      final after = await w.balance(_account);
+      final paidOn = (await w.bill(_bill)).paidOn;
+      w.bills.reopens = false;
+      await expectLater(
+        w.ledger.removeMovement((await w.movementsOf(_billAmount)).single),
+        throwsException,
+      );
+      expect((await w.bill(_bill)).paidOn, paidOn);
+      expect(await w.movementsOf(_billAmount), hasLength(1));
+      expect(await w.balance(_account), after);
+    });
+  });
+
+  group('Lo que se dio por pagado y no lo estaba', () {
+    test('la factura que se marcó a mano pierde su ingreso', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      await w.ledger.collect(_invoice, accountId: _account);
+      final paid = await w.invoice(_invoice);
+
+      final again = await w.ledger.stillOwed(paid);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+      expect(await w.movementsOf(_invoiceTotal), isEmpty);
+      expect(await w.balance(_account), before);
+
+      await again.undo();
+      expect((await w.invoice(_invoice)).paidOn, paid.paidOn);
+      expect(await w.movementsOf(_invoiceTotal), hasLength(1));
+      expect(await w.balance(_account), before + _invoiceTotal);
+    });
+
+    test(
+      'el depósito del banco se queda, sin el nombre de la factura',
+      () async {
+        final w = _World();
+        final before = await w.balance(_account);
+        final s = suggestMatches(
+          invoices: await currentOf(w.invoices.watch()),
+          transactions: await currentOf(w.transactions.watch()),
+          now: _now(),
+        ).single;
+        await w.ledger.confirm(s);
+
+        final again = await w.ledger.stillOwed(await w.invoice('f-41'));
+        expect((await w.invoice('f-41')).paidOn, isNull);
+        expect((await w.movementsOf(1071000)).single.note, isNull);
+        expect(await w.balance(_account), before);
+
+        await again.undo();
+        expect((await w.invoice('f-41')).paidOn, s.deposit.date);
+        expect((await w.movementsOf(1071000)).single.note, 'Factura F-0041');
+      },
+    );
+
+    test('la que se pagó sin movimiento también vuelve', () async {
+      final w = _World();
+      final paid = await w.bill('b-0');
+      final again = await w.ledger.stillOwedTo(paid);
+      expect((await w.bill('b-0')).paidOn, isNull);
+      await again.undo();
+      expect((await w.bill('b-0')).paidOn, paid.paidOn);
+    });
+
+    test('al quitar la nota, lo demás que decía se queda', () {
+      Invoice i(String number) => Invoice(
+        id: number,
+        client: 'Tienda Ruda',
+        number: number,
+        base: 1,
+        chargesIva: false,
+        issued: _now(),
+        due: _now(),
+      );
+      expect(withoutPaymentNote('Factura FE-12', i('FE-12')), '');
+      expect(withoutPaymentNote('Abono. Factura FE-12', i('FE-12')), 'Abono.');
+      expect(
+        withoutPaymentNote('Factura FE-12. Factura FE-123', i('FE-12')),
+        'Factura FE-123',
+      );
+      expect(
+        withoutPaymentNote('Factura FE-123', i('FE-12')),
+        'Factura FE-123',
+      );
     });
   });
 

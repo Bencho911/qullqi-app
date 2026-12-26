@@ -21,7 +21,8 @@ String paymentNote(Invoice i) => '$_noted${i.number}';
 
 /// Lo que sigue es parte del mismo número: "Factura FE-12" no está en
 /// "Factura FE-123" ni en "Factura FE-12-3".
-final _goesOn = RegExp(r'^[-/.]?[\p{L}\d]', unicode: true);
+const _sameNumber = r'[-/.]?[\p{L}\d]';
+final _goesOn = RegExp('^$_sameNumber', unicode: true);
 
 bool _mentions(String note, String mark) {
   for (var at = note.indexOf(mark); at >= 0; at = note.indexOf(mark, at + 1)) {
@@ -29,6 +30,17 @@ bool _mentions(String note, String mark) {
   }
   return false;
 }
+
+/// [note] sin lo que dice que pagó [i]: ese depósito era de otra cosa.
+String withoutPaymentNote(String note, Invoice i) => note
+    .replaceAll(
+      RegExp(
+        '${RegExp.escape(paymentNote(i))}(?!$_sameNumber)[.]?\\s*',
+        unicode: true,
+      ),
+      '',
+    )
+    .trim();
 
 /// Las facturas de [invoices] que pagó [t].
 ///

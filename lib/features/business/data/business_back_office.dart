@@ -32,8 +32,8 @@ abstract interface class BillsRepository {
     String? requestId,
   });
 
-  /// Lo deja pagado. Si ya lo estaba, no cambia nada.
-  Future<void> markPaid(String id);
+  /// Lo deja pagado (hoy, o el día [on]). Si ya lo estaba, no cambia nada.
+  Future<void> markPaid(String id, {DateTime? on});
 
   /// Vuelve a dejarlo pendiente.
   Future<void> reopen(String id);
@@ -99,9 +99,9 @@ class MockBillsRepository implements BillsRepository {
   }
 
   @override
-  Future<void> markPaid(String id) async {
+  Future<void> markPaid(String id, {DateTime? on}) async {
     await _store.roundTrip();
-    final t = now();
+    final t = on ?? now();
     _store.update((b) => b.id == id && b.paidOn == null, (b) => b.paid(t));
   }
 

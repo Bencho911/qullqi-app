@@ -14,6 +14,10 @@ import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/business/domain/reconcile.dart';
+import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -977,6 +981,66 @@ void main() {
       await tapText(tester, 'Deshacer');
       expect(find.text('Tienda de la esquina'), findsOneWidget);
       expect(nequi(), 830000);
+    });
+
+    testWidgets('borrar el pago de una factura dice que vuelve a deberse', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      int owed() =>
+          container.read(homeDataProvider).requireValue.business.receivable;
+      final before = owed();
+      final saving = container
+          .read(businessLedgerProvider)
+          .collect('f-42', accountId: 'daviplata');
+      await tester.pumpAndSettle();
+      await saving;
+      expect(owed(), before - 1785000);
+
+      await open(
+        tester,
+        container,
+        Routes.transaction(invoicePaymentId('f-42')),
+      );
+      await tapText(tester, 'Eliminar movimiento');
+      expect(
+        find.text(
+          'Eliminamos el pago. La factura F-0042 vuelve a quedar pendiente',
+        ),
+        findsOneWidget,
+      );
+      expect(owed(), before);
+      await tapText(tester, 'Deshacer');
+      expect(owed(), before - 1785000);
+    });
+
+    testWidgets('borrar el pago a un proveedor dice que le sigues debiendo', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      int available() =>
+          container.read(homeDataProvider).requireValue.summary.available;
+      final before = available();
+      final saving = container
+          .read(businessLedgerProvider)
+          .pay('b-2', accountId: 'daviplata');
+      await tester.pumpAndSettle();
+      await saving;
+      await open(tester, container, Routes.transaction(billPaymentId('b-2')));
+      await tapText(tester, 'Eliminar movimiento');
+      expect(
+        find.text(
+          'Eliminamos el pago. Le sigues debiendo a Papelería El Norte',
+        ),
+        findsOneWidget,
+      );
+      expect(available(), before);
     });
 
     testWidgets('pasa un movimiento a Negocio', (tester) async {

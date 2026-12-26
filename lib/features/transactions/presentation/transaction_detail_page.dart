@@ -9,6 +9,7 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -21,9 +22,9 @@ import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
 import 'package:inti/features/anomalies/presentation/anomaly_notice.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/merchant_history.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -91,6 +92,19 @@ class TransactionDetailPage extends ConsumerWidget {
       ),
     };
   }
+}
+
+/// Cómo quedó todo al eliminar [t]. Si con él se cobró o se pagó algo, se dice
+/// que otra vez se debe.
+String _removed(Transaction t, Reopened reopened) {
+  final (:invoices, :bill, undo: _) = reopened;
+  if (invoices.isEmpty && bill == null) return 'Eliminamos ${t.title}';
+  return sentences([
+    'Eliminamos el pago',
+    for (final i in invoices)
+      'La factura ${i.number} vuelve a quedar pendiente',
+    if (bill != null) 'Le sigues debiendo a ${bill.supplier}',
+  ]);
 }
 
 class _Detail extends ConsumerStatefulWidget {
@@ -253,7 +267,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   }
 
   Future<void> _saveNote() async {
-    FocusScope.of(context).unfocus();
+    hideKeyboard();
     final note = _note.text.trim();
     final ok = await runBusy(
       () => ref
@@ -265,20 +279,23 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     showToast(context, note.isEmpty ? 'Quitamos la nota' : 'Guardamos la nota');
   }
 
-  void _delete() {
+  Future<void> _delete() async {
     final t = _t;
-    final ledger = ref.read(ledgerProvider);
+    final ledger = ref.read(businessLedgerProvider);
     final lasting = lastingContext(context);
     context.leave();
-    unawaited(
-      changeAndTell(
-        lasting,
-        () => ledger.remove(t),
-        done: 'Eliminamos ${t.title}',
-        undo: () => ledger.restore(t),
-        undone: '${t.title} volvió a tus movimientos',
-        failed: 'No pudimos eliminar ${t.title}. Sigue en tus movimientos.',
-      ),
+    late final Reopened reopened;
+    final ok = await runOrExplain(
+      lasting,
+      () async => reopened = await ledger.removeMovement(t),
+      failed: 'No pudimos eliminar ${t.title}. Sigue en tus movimientos.',
+    );
+    if (!ok || !lasting.mounted) return;
+    showUndo(
+      lasting,
+      _removed(t, reopened),
+      undo: reopened.undo,
+      undone: '${t.title} volvió a tus movimientos',
     );
   }
 
