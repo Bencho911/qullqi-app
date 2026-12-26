@@ -2,13 +2,13 @@
 
 Dirección **Terrazas**. Inti significa "sol" en quechua y las terrazas son las de los Andes. La app dibuja la regla que la hace distinta, *lo que tienes menos lo que vence en 30 días*, como un paisaje: cada pago es un bloque, la tierra es lo que queda libre y el sol se apoya en esa línea. El tema claro es el día y el oscuro es la noche del mismo paisaje.
 
-Todo se puede ver junto en la galería (`/galeria`, solo en desarrollo). El código está en `lib/core/theme`, `lib/core/widgets` y `lib/core/feel`.
+Todo se puede ver junto en la galería (`/dev/galeria`, solo en desarrollo). El código está en `lib/core/theme`, `lib/core/widgets` y `lib/core/feel`.
 
 ## Las siete reglas
 
 1. **Una cifra por pantalla, sobre el cielo.** Lo que la persona vino a saber va arriba, grande, con una frase que dice qué significa. Lo demás son filas.
 2. **Lo redondo se toca, lo recto se lee.** Botones, chips e íconos de fila son cápsulas o círculos. Barras, gráficas, etiquetas y avisos tienen esquinas rectas. Solo los objetos que se sostienen (una cuenta, una hoja) llevan esquina curva.
-3. **El sol marca dónde estás.** Hoy, el cursor, la pestaña activa. Uno por pantalla. Nunca es un botón ni una alerta.
+3. **El sol marca lo que estás leyendo.** El día en la gráfica, el cursor del monto. Uno por pantalla, siempre sobre el cielo; nunca es un botón ni una alerta. En filas y leyendas, "hoy" es una raya de tinta, y la pestaña activa, una pastilla.
 4. **Lo elegido se rellena.** La opción activa va con el color de acción y el texto invertido, no con un tono apenas distinto.
 5. **Filas con aire, no tarjetas.** Las secciones se separan con espacio y un título; dentro, una línea fina.
 6. **Verde solo para la plata que entra.** Los gastos van en tinta. El rojo es para lo vencido o lo que se pierde. Todo estado lleva además texto o ícono.
@@ -33,13 +33,15 @@ Los pares de color cumplen WCAG 2.2 AA en los dos temas: 4,5:1 en texto y 3:1 en
 | La pantalla es… | Se arma con |
 |---|---|
 | Una pestaña | `TabPage` (`lib/app/shell/tab_page.dart`) |
-| Un detalle o resumen con una cifra | `AppPage.sky` con `Figure` en `header` |
+| Un detalle o resumen con una cifra | `AppPage.sky` con `Figure` en `header`. Si falta plata, `short: true` la pone en rojo y con ícono |
 | Una lista, un ajuste, un centro | `AppPage` con `RowGroup` y `RowTile` |
 | Un formulario | `AppPage(modal: true)` con `footer: ActionBar(...)`, dentro de `DiscardGuard` |
 | Escribir un monto | `KeypadPage` con `AmountDisplay` y `AmountKeypad` |
 | Elegir de una lista | `pickFromSheet` |
 | Elegir una fecha | `pickDate`: calendario en Android, ruedas en iOS |
 | Explicar un cálculo | `showAppSheet` con `FactList` |
+| Escribir algo corto en una hoja | `showAppSheet(guarded: true)` con `DiscardGuard` adentro: cerrarla arrastrando no pregunta |
+| Una tarea por pasos | `StepSwitcher`: funde un paso con el otro y el lector dice el título del nuevo |
 | Confirmar algo que no se deshace | `confirmDestructive`; si se puede deshacer, `showToast` con "Deshacer" |
 | Celebrar algo grande (una meta completa) | `Celebration`: el sol sube una vez y se puede saltar |
 
@@ -47,7 +49,8 @@ Si la cifra depende de Todo, Personal o Negocio y no es una pestaña, la barra l
 
 ```dart
 return DiscardGuard(
-  dirty: _dirty && !busy,
+  dirty: _dirty,
+  busy: busy, // mientras guarda no se puede salir a medias
   title: '¿Descartar esta meta?',
   confirmLabel: 'Descartar meta',
   child: AppPage(
@@ -68,10 +71,12 @@ return DiscardGuard(
 
 ## Estados
 
-- **Carga, error y contenido** se resuelven en un solo lugar con `AsyncView`. Si la pantalla depende de varias fuentes, `combineAsync`: no se muestra una cifra calculada con lo que alcanzó a llegar.
+- **Carga, error y contenido** se resuelven en un solo lugar con `AsyncView` (con `section: true` si es solo una parte de la pantalla). Si la pantalla depende de varias fuentes, `combineAsync`: no se muestra una cifra calculada con lo que alcanzó a llegar. En un `switch` a mano se usa `value.settled`: sin eso, una falla se ve como carga mientras se reintenta sola.
+- **La carga tiene la forma de lo que llega**: `SkySkeleton` arriba y `LoadingRows` debajo. Nada salta cuando aparecen los datos.
+- **No se pudo actualizar**: `FreshnessNotice` con las fuentes de la pantalla. Lo de ayer nunca se muestra como si fuera de hoy.
 - **Vacío**: `StateView` con lo que se gana y un botón para empezar. No es lo mismo "aún no hay nada", "nada con este filtro" y "nada en Negocio": cada uno ofrece su salida.
-- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón y dice qué no se hizo.
-- **Sin internet**: franja sobre la barra (`onlineProvider`); lo guardado sigue a la vista.
+- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces.
+- **Sin internet**: franja al pie (`onlineProvider`), también en los formularios; lo guardado sigue a la vista.
 - **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube.
 - **Botón que aún no se puede usar**: se deja activo y, al tocarlo, `revealErrors` lleva al primer dato que falta.
 
@@ -92,12 +97,14 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 - El texto crece hasta 200 % sin cortarse: con `isLargeText` las filas bajan el monto a su propia línea. Un monto nunca se parte.
 - Un título nunca parte una palabra (`TitleText`) y "•• 4521" va siempre en el mismo renglón.
 - En un teléfono acostado (`isShortLandscape`) lo que iba arriba y abajo va lado a lado.
-- Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521". Los componentes ya lo hacen.
-- `test/pantallas/` abre todas las pantallas en siete teléfonos y revisa controles, textos y contraste.
+- Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521"; una fila completa se arma con `Cop.spokenRow`.
+- Lo que cambia sin que nadie lo toque se dice solo: la cifra al cambiar de mes o de vista, el paso nuevo, un error. Se hace con regiones vivas, no con anuncios, que Android puede ignorar.
+- Todo se usa con teclado físico, y se ve dónde está el foco: las filas propias van sobre `RowInk`, los controles sobre `Pressable` o `TapTarget`.
+- `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector y contraste. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
 
 ## Voz
 
-De tú, corto y con la palabra de la calle. Cada texto cumple:
+De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` agrega el año cuando no es este) y dos frases se unen con `sentences`. Cada texto cumple:
 
 1. Promete solo lo que la app hace.
 2. Una cosa, una palabra (tabla de abajo).
