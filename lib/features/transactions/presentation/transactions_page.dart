@@ -249,6 +249,17 @@ class _NeverAny extends ConsumerWidget {
         onSecondary: () => context.push(Routes.addExpense),
       );
     }
+    final banks = ref.watch(visibleAccountsProvider).value ?? const [];
+    if (banks.any((a) => !a.isManual)) {
+      return StateView(
+        title: 'Aquí verás en qué se va tu plata',
+        message:
+            'En cuanto tu banco mande los movimientos, los ves aquí. También '
+            'puedes anotar el primero a mano.',
+        actionLabel: 'Registrar gasto',
+        onAction: () => context.push(Routes.addExpense),
+      );
+    }
     return StateView(
       title: 'Aquí verás en qué se va tu plata',
       message:

@@ -388,6 +388,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                   ? 'Llegó a'
                   : 'Pagaste con',
               account: account,
+              known: ref.watch(accountsProvider).hasValue,
             ),
           ],
           const SizedBox(height: AppSpace.md),
@@ -520,11 +521,18 @@ class _Header extends ConsumerWidget {
 
 /// La cuenta de donde salió (o a donde llegó). Tocarla la abre.
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.verb, required this.account});
+  const _AccountRow({
+    required this.verb,
+    required this.account,
+    required this.known,
+  });
 
   /// "Pagaste con", "Llegó a".
   final String verb;
   final Account? account;
+
+  /// Ya llegaron las cuentas: si no está, es que ya no está en Inti.
+  final bool known;
 
   @override
   Widget build(BuildContext context) {
@@ -532,7 +540,10 @@ class _AccountRow extends StatelessWidget {
     if (a == null) {
       return RowTile(
         leading: const LeadingIcon(AppIcons.wallet),
-        title: '$verb una cuenta que ya no está en Inti',
+        title: known
+            ? '$verb una cuenta que ya no está en Inti'
+            : '$verb una de tus cuentas',
+        subtitle: known ? null : 'Todavía no sabemos cuál',
       );
     }
     return RowTile(

@@ -487,6 +487,8 @@ void main() {
         overrides: [using(FakeTransactions(items: const []))],
       );
       expect(find.text('Aquí verás en qué se va tu plata'), findsOneWidget);
+      // Ya tiene bancos: no le pide conectar uno.
+      expect(find.text('Conectar un banco'), findsNothing);
       await tapText(tester, 'Registrar gasto');
       expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
     });
@@ -880,6 +882,23 @@ void main() {
       // Las otras veces en el mismo sitio, a la vista.
       expect(find.text('Tus 4 pagos aquí'), findsOneWidget);
       expect(find.text('Más alto de lo normal'), findsOneWidget);
+    });
+
+    testWidgets('sin las cuentas no dice que la cuenta ya no está', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+        overrides: [
+          accountsProvider.overrideWith(
+            (_) => const Stream<List<Account>>.empty(),
+          ),
+        ],
+      );
+      await open(tester, container, Routes.transaction('t1'));
+      expect(find.text('Pagaste con una de tus cuentas'), findsOneWidget);
+      expect(find.textContaining('ya no está en Inti'), findsNothing);
     });
 
     testWidgets('un cobro doble lleva al otro', (tester) async {
