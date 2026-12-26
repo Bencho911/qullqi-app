@@ -134,6 +134,10 @@ class _PasswordHints extends StatelessWidget {
 
 /// Celular colombiano: se agrupa mientras se escribe y acepta que lo peguen
 /// con el 57.
+///
+/// Se ve entero mientras se escribe. Un campo de una línea esconde el comienzo
+/// de lo que no cabe, y un número a medias no se puede revisar: con letra muy
+/// grande en una pantalla angosta, baja lo justo.
 class PhoneField extends StatelessWidget {
   const PhoneField({
     required this.controller,
@@ -154,21 +158,48 @@ class PhoneField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
+  static const String _prefix = '+57';
+  static const String _example = '310 555 0142';
+
+  /// La escala de letra con la que el número completo cabe en [room].
+  static TextScaler _fitted(BuildContext context, double room) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final painter = TextPainter(
+      text: const TextSpan(
+        text: '$_prefix $_example',
+        style: AppTypography.heading,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+    )..layout();
+    // Un poco más, para el cursor.
+    final fit = room / (painter.width + AppSpace.xs);
+    painter.dispose();
+    return fit >= 1 ? scaler : TextScaler.linear(scaler.scale(10) / 10 * fit);
+  }
+
   @override
-  Widget build(BuildContext context) => AppField(
-    label: 'Celular',
-    controller: controller,
-    prefix: '+57',
-    hint: '310 555 0142',
-    help: help,
-    error: error,
-    autofocus: autofocus,
-    keyboardType: TextInputType.phone,
-    textInputAction: textInputAction,
-    autofillHints: const [AutofillHints.telephoneNumberNational],
-    inputFormatters: const [PhoneInputFormatter()],
-    onChanged: onChanged,
-    onSubmitted: onSubmitted,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: _fitted(context, box.maxWidth - AppSpace.side.horizontal),
+      ),
+      child: AppField(
+        label: 'Celular',
+        controller: controller,
+        prefix: _prefix,
+        hint: _example,
+        help: help,
+        error: error,
+        autofocus: autofocus,
+        keyboardType: TextInputType.phone,
+        textInputAction: textInputAction,
+        autofillHints: const [AutofillHints.telephoneNumberNational],
+        inputFormatters: const [PhoneInputFormatter()],
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+      ),
+    ),
   );
 }
 

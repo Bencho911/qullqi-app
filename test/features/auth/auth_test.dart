@@ -443,6 +443,34 @@ void main() {
       }
     });
 
+    testWidgets('el celular se ve entero aunque la letra sea enorme', (
+      tester,
+    ) async {
+      for (final (size, scale) in const [
+        (Size(320, 640), 2.0),
+        (Size(320, 640), 1.0),
+        (Size(390, 844), 2.0),
+      ]) {
+        await openAccess(
+          tester,
+          Routes.signUpPhone,
+          size: size,
+          textScale: scale,
+        );
+        await writeIn(tester, 'Celular', '3105550142');
+        final field = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        // Lo escrito no es más ancho que el campo: no hay nada escondido.
+        expect(
+          field.renderEditable.maxScrollExtent,
+          0,
+          reason: '$size a $scale',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('"siguiente" en el teclado pasa al campo que sigue', (
       tester,
     ) async {
