@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -21,6 +23,12 @@ import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+
+/// De donde salen las propuestas.
+final List<ProviderBase<Object?>> _sources = [
+  invoicesProvider,
+  transactionsProvider,
+];
 
 /// Pagos por confirmar: de a uno, si este depósito es el pago de esa factura.
 /// Así no se cobra dos veces ni quedan "sin pagar" facturas que ya llegaron.
@@ -102,10 +110,11 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           AsyncView(
             value: suggestions,
             what: 'tus pagos por confirmar',
-            onRetry: () =>
-                retryAll(ref, [invoicesProvider, transactionsProvider]),
+            onRetry: () => retryAll(ref, _sources),
+            loading: const LoadingRows(count: 3),
             builder: (_) => _Done(paid: _answers.values.toList()),
           ),
+          FreshnessNotice(_sources),
         ],
       );
     }
@@ -137,7 +146,10 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           onPressed: busy ? null : () => _answer(current, yes: false),
         ),
       ),
-      children: [_Turn(id: current.id, child: _Evidence(current))],
+      children: [
+        FreshnessNotice(_sources),
+        _Turn(id: current.id, child: _Evidence(current)),
+      ],
     );
   }
 }

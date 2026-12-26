@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -171,6 +172,7 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
           value: templates,
           what: 'tus facturas mensuales',
           onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (value) => value.isEmpty
               ? StateView(
                   title: 'Escríbela una vez',
@@ -181,12 +183,9 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
                   actionLabel: 'Crear factura mensual',
                   onAction: _create,
                 )
-              : StaleNotice(
-                  sources: [templates],
-                  what: 'tus facturas mensuales',
-                  onRetry: retry,
-                ),
+              : const SizedBox.shrink(),
         ),
+        FreshnessNotice([invoiceTemplatesProvider]),
       ],
     );
   }

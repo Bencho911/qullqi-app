@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/share/share_service.dart';
@@ -16,6 +17,8 @@ import 'package:inti/features/business/presentation/widgets/due_field.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/payment_link_sheet.dart';
+
+const _title = 'Crear enlace de pago';
 
 /// Vigencias a un toque, en días.
 const _terms = [3, 8, 15, 30];
@@ -33,18 +36,25 @@ class NewPaymentLinkPage extends ConsumerWidget {
     if (invoiceId == null) return const _LinkForm();
     final invoices = ref.watch(invoicesProvider);
     // El valor viene de la factura: sin ella no hay con qué llenarlo.
-    if (!invoices.hasValue) {
-      return AppPage(
-        title: 'Crear enlace de pago',
+    if (invoices.failed) {
+      return AppPage.sky(
+        title: _title,
         modal: true,
+        header: const SizedBox.shrink(),
         children: [
-          AsyncView(
-            value: invoices,
+          LoadError(
             what: 'la factura',
+            retrying: invoices.isLoading,
             onRetry: () => ref.invalidate(invoicesProvider),
-            builder: (_) => const SizedBox.shrink(),
           ),
         ],
+      );
+    }
+    if (!invoices.hasValue) {
+      return const AppPage(
+        title: _title,
+        modal: true,
+        children: [LoadingRows(what: 'la factura', count: 2)],
       );
     }
     return _LinkForm(
@@ -130,7 +140,7 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
       title: '¿Descartar este enlace?',
       confirmLabel: 'Descartar enlace',
       child: AppPage(
-        title: 'Crear enlace de pago',
+        title: _title,
         subtitle: i == null
             ? 'Para que tu cliente tenga a la mano qué te paga y cuánto.'
             : 'Con el valor de la factura ${i.number} de ${i.client}',

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -57,7 +58,7 @@ class QuotesPage extends ConsumerWidget {
           waiting,
           now,
         ),
-        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => dueSkeleton,
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty
@@ -83,6 +84,7 @@ class QuotesPage extends ConsumerWidget {
           value: quotes,
           what: 'tus cotizaciones',
           onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (value) => value.isEmpty
               ? StateView(
                   title: 'Propón un precio',
@@ -92,12 +94,9 @@ class QuotesPage extends ConsumerWidget {
                   actionLabel: 'Crear cotización',
                   onAction: create,
                 )
-              : StaleNotice(
-                  sources: [quotes],
-                  what: 'tus cotizaciones',
-                  onRetry: retry,
-                ),
+              : const SizedBox.shrink(),
         ),
+        FreshnessNotice([quotesProvider]),
       ],
     );
   }

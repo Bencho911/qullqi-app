@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -19,6 +20,7 @@ import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/widgets/due_landscape.dart';
 import 'package:inti/features/business/presentation/widgets/lists.dart';
 import 'package:inti/features/business/presentation/widgets/totals.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show normalizeForSearch;
 
@@ -66,7 +68,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
       title: 'Facturas',
       header: switch (invoices) {
         AsyncValue(:final value?) when value.isNotEmpty => _Owed(value, now),
-        AsyncValue(hasValue: false, hasError: false) => const SkySkeleton(),
+        AsyncValue(hasValue: false, hasError: false) => dueSkeleton,
         _ => const SizedBox.shrink(),
       },
       footer: all.isEmpty
@@ -92,6 +94,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
           value: invoices,
           what: 'tus facturas',
           onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (value) => value.isEmpty
               ? StateView(
                   title: 'Anota lo que te deben',
@@ -105,11 +108,8 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    StaleNotice(
-                      sources: [invoices],
-                      what: 'tus facturas',
-                      onRetry: retry,
-                    ),
+                    // Los pagos por confirmar salen de los movimientos.
+                    FreshnessNotice([invoicesProvider, transactionsProvider]),
                     const _MatchNotice(),
                     if (value.length >= searchFrom)
                       Padding(
@@ -149,7 +149,7 @@ class _Owed extends StatelessWidget {
         Figure(
           label: 'Te deben',
           value: open.fold(0, (s, i) => s + i.total),
-          caption: owedCaption(open, now),
+          caption: owedCaption(all, now),
         ),
         if (open.isEmpty)
           const SizedBox(height: AppSpace.lg)
@@ -166,8 +166,11 @@ class _Owed extends StatelessWidget {
   }
 }
 
-/// "1 de 2 facturas ya se venció", o cuándo vence la próxima.
-String owedCaption(List<Invoice> open, DateTime now) {
+/// "1 de 2 facturas ya se venció", o cuándo vence la próxima. Recibe [all], no
+/// solo las que se deben: que nadie deba no es lo mismo que no tener ninguna.
+String owedCaption(List<Invoice> all, DateTime now) {
+  if (all.isEmpty) return 'Aún no registras facturas.';
+  final open = all.where((i) => i.paidOn == null).toList();
   if (open.isEmpty) return 'Nadie te debe: tus facturas están pagadas.';
   final n = open.length;
   final late = open

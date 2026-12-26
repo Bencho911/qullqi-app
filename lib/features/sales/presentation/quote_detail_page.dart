@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -40,6 +41,7 @@ class QuoteDetailPage extends ConsumerWidget {
           value: quotes,
           what: 'la cotización',
           onRetry: () => ref.invalidate(quotesProvider),
+          loading: const LoadingRows(),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta cotización ya no está',
@@ -238,6 +240,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
         _ => null,
       },
       children: [
+        FreshnessNotice([quotesProvider]),
         Section(
           title: 'Lo que le cotizas',
           first: true,

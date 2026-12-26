@@ -32,6 +32,13 @@ const int _maxDays = 45;
 /// Más bloques que estos no se distinguen: se juntan por semana.
 const int _maxBlocks = 12;
 
+/// Una lista con su paisaje de vencimientos, mientras carga: las medidas de dos
+/// bloques, que es lo usual.
+const Widget dueSkeleton = SkySkeleton(
+  chart: AppSpace.xs + 84 + _sunRadius,
+  ground: AppSpace.xl,
+);
+
 /// Lo que se debe, dibujado en el tiempo. Cada bloque es una factura (o un
 /// pago): su alto es el valor y llega hasta el día en que vence. El sol marca
 /// hoy, así que lo que se quedó antes del sol ya se venció, y va en rojo.

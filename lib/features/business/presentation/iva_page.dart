@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -52,7 +53,7 @@ class IvaPage extends ConsumerWidget {
           ? _IvaHeader(iva, now: now)
           : open.hasError
           ? const SizedBox.shrink()
-          : const SkySkeleton(),
+          : termSkeleton,
       footer: !payable
           ? null
           : ActionBar(
@@ -77,14 +78,11 @@ class IvaPage extends ConsumerWidget {
           value: open,
           what: 'tu IVA',
           onRetry: retry,
+          loading: const LoadingRows(),
           builder: (open) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StaleNotice(
-                sources: [invoices, txs],
-                what: 'tu IVA',
-                onRetry: retry,
-              ),
+              FreshnessNotice([invoicesProvider, transactionsProvider]),
               _Calculation(open.first),
               if (running != null)
                 Section(

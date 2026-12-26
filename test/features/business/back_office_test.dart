@@ -713,6 +713,8 @@ void main() {
         find.text('No pudimos cargar todo lo del negocio'),
         findsOneWidget,
       );
+      // Un aviso como los demás, no uno rojo: no se perdió nada.
+      expect(find.byType(SectionError), findsOneWidget);
       await tester.tap(find.text('Exportar a Excel'));
       await tester.pumpAndSettle();
       expect(shared.files, isEmpty);
@@ -819,6 +821,31 @@ void main() {
       }
       await tapText(tester, 'Cotizaciones');
       expect(find.text('Esperando respuesta'), findsOneWidget);
+    });
+
+    testWidgets('sin facturas no dice que están pagadas', (tester) async {
+      await openRoute(
+        tester,
+        Routes.businessHub,
+        overrides: [FixedInvoices(() => Stream.value(const [])).asOverride],
+      );
+      expect(find.text('Aún no registras facturas.'), findsOneWidget);
+      expect(find.textContaining('Nadie te debe'), findsNothing);
+    });
+
+    testWidgets('con todas pagadas, sí', (tester) async {
+      final paid = invoice('7', 'Tienda Ruda', 100000, now).paid(now);
+      await openRoute(
+        tester,
+        Routes.businessHub,
+        overrides: [
+          FixedInvoices(() => Stream.value([paid])).asOverride,
+        ],
+      );
+      expect(
+        find.text('Nadie te debe: tus facturas están pagadas.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('mientras carga no afirma que no hay nada pendiente', (

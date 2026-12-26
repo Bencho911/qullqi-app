@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/quote_detail_page.dart';
@@ -565,6 +567,31 @@ void main() {
       await tapText(tester, 'Desactivar enlace');
       expect(find.text('Desactivamos el enlace'), findsOneWidget);
       expect(find.text('Boutique Chapinero. Desactivado'), findsOneWidget);
+    });
+
+    testWidgets('si la factura no carga, lo dice con el cielo arriba', (
+      tester,
+    ) async {
+      var works = false;
+      final repo = MockInvoicesRepository(
+        now: () => now,
+        latency: Duration.zero,
+      );
+      await openRoute(
+        tester,
+        Routes.newPaymentLinkFor('f-42'),
+        overrides: [
+          FixedInvoices(
+            () => works ? repo.watch() : Stream.error(Exception('sin red')),
+          ).asOverride,
+        ],
+      );
+      expect(find.text('No pudimos cargar la factura'), findsOneWidget);
+      // Sin una franja blanca con título encima del paisaje.
+      expect(tester.widget<AppPage>(find.byType(AppPage).last).sky, isTrue);
+      works = true;
+      await tapText(tester, 'Reintentar');
+      expect(find.text('1.785.000'), findsOneWidget);
     });
 
     testWidgets('desde una factura parte con su valor y se comparte', (

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
+import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -11,12 +12,14 @@ import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/presentation/invoices_page.dart';
 import 'package:inti/features/business/presentation/widgets/business_summary.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
+import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 final List<ProviderBase<Object?>> _sources = [
   invoicesProvider,
   billsProvider,
   transactionsProvider,
+  invoiceTemplatesProvider,
 ];
 
 /// Tu negocio en una pantalla: lo que te deben, lo que debes y todas las
@@ -51,10 +54,7 @@ class BusinessHubPage extends ConsumerWidget {
           child: Figure(
             label: 'Te deben',
             value: value.receivable,
-            caption: owedCaption([
-              for (final i in invoices.requireValue)
-                if (i.paidOn == null) i,
-            ], now),
+            caption: owedCaption(invoices.requireValue, now),
           ),
         ),
         AsyncError() => const SizedBox.shrink(),
@@ -72,11 +72,7 @@ class BusinessHubPage extends ConsumerWidget {
           builder: (month) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StaleNotice(
-                sources: [invoices, txs, bills],
-                what: 'las cuentas del negocio',
-                onRetry: retry,
-              ),
+              FreshnessNotice(_sources),
               const SizedBox(height: AppSpace.xs),
               BusinessFigures(month: month, now: now, showReceivable: false),
             ],

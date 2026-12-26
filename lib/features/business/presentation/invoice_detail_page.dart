@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
@@ -44,12 +45,13 @@ class InvoiceDetailPage extends ConsumerWidget {
       title: 'Factura',
       header: invoices.hasValue || invoices.hasError
           ? const SizedBox.shrink()
-          : const SkySkeleton(),
+          : termSkeleton,
       children: [
         AsyncView(
           value: invoices,
           what: 'la factura',
           onRetry: () => ref.invalidate(invoicesProvider),
+          loading: const LoadingRows(),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta factura ya no está',
@@ -253,6 +255,11 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
               ),
             ),
       children: [
+        FreshnessNotice([
+          invoicesProvider,
+          transactionsProvider,
+          paymentLinksProvider,
+        ]),
         if (match != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
