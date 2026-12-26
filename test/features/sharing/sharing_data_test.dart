@@ -299,7 +299,9 @@ void main() {
       );
       addTearDown(container.dispose);
       container.listen(knownPeopleProvider, (_, _) {});
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await container.read(groupsProvider.future);
+      await container.read(personDebtsProvider.future);
+      await container.read(sharedGoalsProvider.future);
       expect(container.read(knownPeopleProvider), ['Inés', 'Andres', 'Raúl']);
     });
   });
@@ -362,7 +364,10 @@ void main() {
       );
       addTearDown(container.dispose);
       final sub = container.listen(sharingOverviewProvider, (_, _) {});
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Con el equipo cargado puede tardar: espera la falla, no un rato fijo.
+      for (var i = 0; i < 200 && !sub.read().hasError; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(sub.read().hasError, isTrue);
       expect(sub.read().hasValue, isFalse);
     });
