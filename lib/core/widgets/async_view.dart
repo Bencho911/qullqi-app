@@ -125,17 +125,22 @@ class SectionError extends StatelessWidget {
     required this.what,
     required this.onRetry,
     super.key,
+    this.title,
     this.retrying = false,
   });
 
   final String what;
+
+  /// En lugar de "No pudimos cargar [what]", cuando otra frase dice mejor qué
+  /// falta.
+  final String? title;
   final VoidCallback onRetry;
   final bool retrying;
 
   @override
   Widget build(BuildContext context) => InlineNotice(
     icon: AppIcons.offline,
-    title: 'No pudimos cargar $what',
+    title: title ?? 'No pudimos cargar $what',
     actionLabel: 'Reintentar',
     busyLabel: retrying ? 'Cargando…' : null,
     onAction: onRetry,

@@ -107,27 +107,22 @@ Uint8List _rgbPng(Uint8List rgba, int side) {
 }
 
 void main() {
+  // Una sola imagen por apariencia: Xcode saca de ahí los demás tamaños. Los
+  // nombres están en `AppIcon.appiconset/Contents.json`.
   testWidgets('ícono de iOS', (tester) async {
-    const dir = '$_ios/AppIcon.appiconset';
-    final contents = jsonDecode(
-      File('$dir/Contents.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    final done = <String>{};
-    for (final item
-        in (contents['images'] as List).cast<Map<String, dynamic>>()) {
-      final name = item['filename'] as String?;
-      if (name == null || !done.add(name)) continue;
-      final points = double.parse((item['size'] as String).split('x').first);
-      final scale = double.parse((item['scale'] as String).replaceAll('x', ''));
+    for (final (name, style) in [
+      ('AppIcon', MarkStyle.full),
+      ('AppIcon-Night', MarkStyle.night),
+      ('AppIcon-Tinted', MarkStyle.tinted),
+    ]) {
       await _write(
         tester,
-        '$dir/$name',
-        points * scale,
-        const IntiMarkPainter(MarkStyle.full).paint,
+        '$_ios/AppIcon.appiconset/$name.png',
+        1024,
+        IntiMarkPainter(style).paint,
         opaque: true,
       );
     }
-    expect(done, isNotEmpty);
   });
 
   testWidgets('imagen de arranque de iOS', (tester) async {
@@ -171,7 +166,7 @@ void main() {
         tester,
         '$_android/drawable-$name/ic_stat_inti.png',
         24 * k,
-        _centered(const IntiMarkPainter(MarkStyle.glyph), 22, 24),
+        const IntiMarkPainter(MarkStyle.glyph).paint,
       );
       // Arranque: Android 12 recorta un círculo de 192 de los 288 dp. De día
       // el cielo del símbolo es más profundo que el del fondo.

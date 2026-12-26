@@ -1,5 +1,6 @@
 package co.inti.app
 
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -35,16 +36,33 @@ class MainActivity : FlutterFragmentActivity() {
         if (!hidesRecents) window.clearFlags(FLAG_SECURE)
     }
 
-    // Abre los ajustes de Inti en el teléfono (ver phone_settings.dart).
+    // Lo que la app le pide al teléfono (ver lib/core/phone).
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "co.inti.app/telefono")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "ajustes" -> result.success(openSettings(call.arguments == "avisos"))
+                    "tema" -> {
+                        rememberTheme(call.arguments as? String)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // Android 12 o posterior: la pantalla de arranque sale de día o de noche
+    // según lo que la persona eligió en Inti.
+    private fun rememberTheme(mode: String?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                "dark" -> UiModeManager.MODE_NIGHT_YES
+                "light" -> UiModeManager.MODE_NIGHT_NO
+                else -> UiModeManager.MODE_NIGHT_AUTO
+            },
+        )
     }
 
     private fun openSettings(notifications: Boolean): Boolean {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/phone/phone_theme.dart';
 import 'package:inti/core/storage/prefs.dart';
 
 /// Tema elegido por la persona (día, noche o el del teléfono). Se recuerda.
@@ -26,5 +27,6 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
   Future<void> select(ThemeMode mode) async {
     state = mode;
     await ref.read(sharedPreferencesProvider).setString(_key, mode.name);
+    await ref.read(phoneThemeProvider).remember(mode);
   }
 }
