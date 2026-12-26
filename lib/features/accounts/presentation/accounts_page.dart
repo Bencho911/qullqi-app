@@ -14,6 +14,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/data/people_balance.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_row.dart';
@@ -25,8 +26,7 @@ import 'package:inti/features/sharing/data/sharing_repositories.dart';
 final List<ProviderBase<Object?>> _sources = [
   accountsProvider,
   investmentsProvider,
-  groupsProvider,
-  personDebtsProvider,
+  ...peopleSources,
   sharedGoalsProvider,
 ];
 
@@ -36,7 +36,8 @@ class AccountsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final accounts = ref.watch(accountsProvider);
+    // Sin negocio, solo lo personal: lo demás no se ve en ninguna parte.
+    final accounts = ref.watch(visibleAccountsProvider);
     return TabPage(
       title: 'Cuentas',
       onRefresh: (accounts.value ?? const []).isEmpty
@@ -54,8 +55,14 @@ class AccountsPage extends ConsumerWidget {
             ),
           ),
         ],
-        _ => const [
-          SliverToBoxAdapter(child: LoadingRows(what: 'tus cuentas', count: 5)),
+        _ => [
+          SliverToBoxAdapter(
+            child: LoadingRows(
+              what: 'tus cuentas',
+              count: 5,
+              onRetry: () => ref.invalidate(accountsProvider),
+            ),
+          ),
         ],
       },
     );

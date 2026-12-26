@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -31,8 +32,9 @@ class GroupTotal extends StatelessWidget {
         ? 'Debes ${Cop.spoken(value)}'
         : 'En total ${Cop.spoken(value)}',
     excludeSemantics: true,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
+    // Con letra muy grande, la cifra baja entera a su propia línea.
+    child: Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (owed)
           Text(
@@ -72,27 +74,24 @@ class InvestmentsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scope = ref.watch(scopeProvider);
     void open() => context.push(Routes.investments);
-    return switch (ref.watch(investmentsProvider)) {
+    return switch (ref.watch(investmentsProvider).settled) {
       AsyncValue(:final value?) => _loaded(
         Portfolio.of(value.where((i) => i.ownership.visibleIn(scope))),
         scope,
         open,
       ),
-      AsyncError() => Section(
+      AsyncError(:final isLoading) => Section(
+        title: 'Inversiones',
+        children: [MissingInvestments(retrying: isLoading)],
+      ),
+      _ => Section(
         title: 'Inversiones',
         children: [
-          InlineNotice(
-            icon: AppIcons.offline,
-            title: 'No pudimos cargar tus inversiones',
-            message: 'Por eso tu patrimonio está incompleto.',
-            actionLabel: 'Reintentar',
-            onAction: () => ref.invalidate(investmentsProvider),
+          SkeletonRows(
+            count: 1,
+            onRetry: () => ref.invalidate(investmentsProvider),
           ),
         ],
-      ),
-      _ => const Section(
-        title: 'Inversiones',
-        children: [SkeletonRows(count: 1)],
       ),
     };
   }
@@ -134,32 +133,57 @@ class InvestmentsSection extends ConsumerWidget {
   }
 }
 
-/// Grupos, deudas y metas con otras personas, con cómo van las cuentas si se
-/// sabe.
+/// Las inversiones no cargaron: el patrimonio está incompleto por eso.
+class MissingInvestments extends ConsumerWidget {
+  const MissingInvestments({required this.retrying, super.key});
+
+  /// Se están volviendo a pedir.
+  final bool retrying;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => InlineNotice(
+    icon: AppIcons.offline,
+    title: 'No pudimos cargar tus inversiones',
+    message: 'Por eso tu patrimonio está incompleto.',
+    actionLabel: 'Reintentar',
+    busyLabel: retrying ? 'Cargando…' : null,
+    onAction: () => ref.invalidate(investmentsProvider),
+  );
+}
+
+/// Grupos, deudas y metas con otras personas, con cómo van las cuentas.
+///
+/// Si no se pudo saber, lo dice: con el texto de quien no tiene nada parecería
+/// que sus deudas se borraron.
 class PeopleSection extends ConsumerWidget {
   const PeopleSection({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final balance = ref.watch(peopleBalanceProvider);
     // Es plata personal: en Negocio queda el acceso, sin cifras.
     final personal = ref.watch(scopeProvider) != Scope.business;
+    final subtitle = !personal
+        ? 'La casa, un viaje, un préstamo'
+        : switch (ref.watch(peopleBalanceProvider)) {
+            AsyncValue(:final value?) => _phrase(value),
+            AsyncError() => 'No pudimos cargar cómo van las cuentas',
+            _ => 'Cargando cómo van las cuentas…',
+          };
     return Section(
       title: 'Con otras personas',
       children: [
         RowTile(
           leading: const LeadingIcon(AppIcons.people),
           title: 'Grupos, deudas y metas',
-          subtitle: _phrase(personal ? balance : null),
+          subtitle: subtitle,
           onTap: () => context.push(Routes.sharingHub),
         ),
       ],
     );
   }
 
-  static String _phrase(DebtTotals? t) {
-    if (t == null) return 'La casa, un viaje, un préstamo';
-    if (t.owedToMe == 0 && t.iOwe == 0) return 'Nadie te debe y no debes nada';
+  static String _phrase(DebtTotals t) {
+    if (t.even) return 'Nadie te debe y no debes nada';
     if (t.iOwe == 0) return 'Te deben ${Cop.format(t.owedToMe)}';
     if (t.owedToMe == 0) return 'Debes ${Cop.format(t.iOwe)}';
     return 'Te deben ${Cop.format(t.owedToMe)} y debes '

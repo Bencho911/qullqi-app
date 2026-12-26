@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/widgets.dart';
 
 /// Tamaño del círculo que va con [IdentityHeader].
 const double identityBadgeSize = 48;
@@ -48,13 +50,14 @@ class IdentityHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  TitleText(
                     title,
                     style: AppTypography.heading.copyWith(color: c.ink),
                   ),
                   if (subtitle != null)
                     Text(
                       subtitle!,
+                      semanticsLabel: Cop.spokenIn(subtitle!),
                       style: AppTypography.small.copyWith(color: c.onSkyMuted),
                     ),
                 ],

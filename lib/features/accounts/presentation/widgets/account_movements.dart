@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -29,7 +30,7 @@ class AccountMovements extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(nowProvider);
-    final all = ref.watch(transactionsProvider);
+    final all = ref.watch(transactionsProvider).settled;
     final mine = all.value
         ?.where((t) => t.touches(account.id))
         .take(_shown)
@@ -69,13 +70,17 @@ class AccountMovements extends ConsumerWidget {
             title: 'No pudimos cargar los movimientos',
             message: 'La cifra de arriba no depende de ellos.',
             actionLabel: 'Reintentar',
+            busyLabel: all.isLoading ? 'Cargando…' : null,
             onAction: () => ref.invalidate(transactionsProvider),
           )
         else
           Semantics(
             label: 'Cargando los movimientos',
             liveRegion: true,
-            child: const SkeletonRows(count: 3),
+            child: SkeletonRows(
+              count: 3,
+              onRetry: () => ref.invalidate(transactionsProvider),
+            ),
           ),
       ],
     );

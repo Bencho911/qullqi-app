@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -41,19 +42,19 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage> {
     }
     return AppPage.sky(
       title: 'Cuenta',
-      header: accounts.isLoading && !accounts.hasValue
-          ? const SkySkeleton(identity: true, caption: false)
-          : const SizedBox.shrink(),
+      header: accounts.hasValue || accounts.failed
+          ? const SizedBox.shrink()
+          : const SkySkeleton(identity: true, caption: false),
       children: [
         AsyncView(
           value: accounts,
           what: 'esta cuenta',
           onRetry: () => ref.invalidate(accountsProvider),
-          loading: const LoadingRows(),
+          loading: LoadingRows(onRetry: () => ref.invalidate(accountsProvider)),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta cuenta ya no está en Inti',
-            message: 'Puede que la hayas desconectado o eliminado.',
+            message: 'Puede que la hayas quitado.',
             actionLabel: 'Ver tus cuentas',
             onAction: () => context.go(Routes.accounts),
           ),
