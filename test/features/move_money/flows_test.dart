@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/net/connection.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/move_money/data/money_mover.dart';
@@ -13,6 +18,14 @@ import 'package:inti/features/move_money/domain/move_preset.dart';
 import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
+import '../../helpers/screens/app_screen.dart' show accountsAre;
+
+/// Las pantallas abiertas, de abajo hacia arriba.
+List<String> _openRoutes(ProviderContainer c) => [
+  for (final m
+      in c.read(routerProvider).routerDelegate.currentConfiguration.matches)
+    m.matchedLocation,
+];
 
 /// Un banco que responde lo que diga la prueba y anota cada orden.
 class FakeBank implements MoneyMover {
@@ -33,9 +46,49 @@ class FakeBank implements MoneyMover {
   }
 }
 
-class _Offline implements ConnectionMonitor {
+/// La red del teléfono, que se va y vuelve cuando diga la prueba.
+class _Network implements ConnectionMonitor {
+  _Network({required this.online});
+
+  bool online;
+  final _changes = StreamController<bool>.broadcast();
+
+  void change({required bool online}) {
+    this.online = online;
+    _changes.add(online);
+  }
+
   @override
-  Stream<bool> watch() => Stream.value(false);
+  Stream<bool> watch() async* {
+    yield online;
+    yield* _changes.stream;
+  }
+}
+
+/// Las cuentas de prueba, ya leídas.
+Future<List<Account>> _seeded(WidgetTester tester) async =>
+    (await tester.runAsync(
+      () => MockAccountsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      ).watch().first,
+    ))!;
+
+/// Las cuentas de prueba más el efectivo (`manual-0`), que se lleva a mano.
+MockAccountsRepository _withCash() {
+  final repo = MockAccountsRepository(
+    now: () => testNow,
+    latency: Duration.zero,
+  );
+  unawaited(
+    repo.addManual(
+      name: 'Efectivo',
+      kind: AccountKind.cash,
+      balance: 20000,
+      ownership: Ownership.personal,
+    ),
+  );
+  return repo;
 }
 
 void main() {
@@ -131,15 +184,42 @@ void main() {
       expect(find.text('Reconectar Davivienda'), findsOneWidget);
     });
 
-    testWidgets('mover todo pone el saldo, y otra tecla empieza de nuevo', (
-      tester,
-    ) async {
-      await openAt(tester, Routes.moveMoney);
-      await tapText(tester, 'Mover todo el saldo');
-      expect(find.text(r'$3.200.000'), findsOneWidget);
-      await typeAmount(tester, '50000');
-      expect(find.text(r'$50.000'), findsOneWidget);
-    });
+    testWidgets(
+      'mover todo deja lo del 4x1000, y otra tecla empieza de nuevo',
+      (tester) async {
+        await openAt(tester, Routes.moveMoney);
+        expect(find.text('Moverlo completo'), findsNothing);
+        await tapText(tester, 'Mover todo el saldo');
+        expect(find.text(r'$3.187.251'), findsOneWidget);
+        expect(find.text(r'Dejamos $12.749 para el 4x1000.'), findsOneWidget);
+        // La cuenta puede estar exenta: también se puede mover hasta el último
+        // peso.
+        await tapText(tester, 'Moverlo completo');
+        expect(find.text(r'$3.200.000'), findsOneWidget);
+        expect(find.textContaining('no quedaría con qué pagarlo'), findsOne);
+        await typeAmount(tester, '50000');
+        expect(find.text(r'$50.000'), findsOneWidget);
+        expect(find.text('Moverlo completo'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'si no queda para el 4x1000, la revisión lo dice y lo arregla',
+      (tester) async {
+        await openAt(tester, Routes.moveMoney);
+        await review(tester, '3195000');
+        expect(
+          find.text('Puede que no alcance para el 4x1000'),
+          findsOneWidget,
+        );
+        await tapText(tester, r'Mover $3.187.251');
+        expect(find.text('Puede que no alcance para el 4x1000'), findsNothing);
+        expect(find.text(r'Quedan $12.749'), findsOneWidget);
+        // Lo mismo se ve al volver a cambiar algo.
+        await tapText(tester, 'Cambiar algo');
+        expect(find.text(r'$3.187.251'), findsOneWidget);
+      },
+    );
 
     testWidgets('volver desde la revisión conserva lo elegido', (tester) async {
       await openAt(tester, Routes.moveMoney);
@@ -270,21 +350,100 @@ void main() {
       expect(find.text('No sabemos si se movió'), findsWidgets);
     });
 
-    testWidgets('sin internet no manda la orden', (tester) async {
+    testWidgets('sin internet lo dice desde el comienzo y no pide el PIN', (
+      tester,
+    ) async {
       final bank = FakeBank(() async => answer(MoveStatus.done));
+      final network = _Network(online: false);
       await openAt(
         tester,
         Routes.moveMoney,
         overrides: [
           moneyMoverProvider.overrideWithValue(bank),
-          connectionMonitorProvider.overrideWithValue(_Offline()),
+          connectionMonitorProvider.overrideWithValue(network),
+        ],
+      );
+      expect(find.textContaining('Sin internet.'), findsOneWidget);
+      // Lo que se escribe no se pierde.
+      await review(tester, '300000');
+      expect(find.textContaining('Sin internet no se puede mover'), findsOne);
+      await tapText(tester, r'Mover $300.000');
+      expect(find.text('Confirma que eres tú'), findsNothing);
+      expect(
+        find.text('Sigues sin internet. No se ha movido plata.'),
+        findsOneWidget,
+      );
+      expect(bank.requests, isEmpty);
+      // Vuelve la red: sigue desde donde iba.
+      network.change(online: true);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sin internet no se puede'), findsNothing);
+      await confirm(tester, r'Mover $300.000');
+      expect(find.text('Plata movida'), findsWidgets);
+      expect(bank.requests, hasLength(1));
+    });
+
+    testWidgets('si la red se va después del PIN, tampoco manda la orden', (
+      tester,
+    ) async {
+      final bank = FakeBank(() async => answer(MoveStatus.done));
+      final network = _Network(online: true);
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [
+          moneyMoverProvider.overrideWithValue(bank),
+          connectionMonitorProvider.overrideWithValue(network),
         ],
       );
       await review(tester, '300000');
-      await confirm(tester, r'Mover $300.000');
+      await tapText(tester, r'Mover $300.000');
+      network.change(online: false);
+      await tester.pumpAndSettle();
+      await tapText(tester, useSensor);
       expect(find.textContaining('No tienes internet'), findsOneWidget);
       expect(find.text('Intentar de nuevo'), findsOneWidget);
       expect(bank.requests, isEmpty);
+    });
+
+    testWidgets('mientras cargan las cuentas ya se puede escribir', (
+      tester,
+    ) async {
+      final accounts = StreamController<List<Account>>();
+      addTearDown(accounts.close);
+      final container = await pumpApp(
+        tester,
+        overrides: [accountsAre(() => accounts.stream)],
+      );
+      await push(tester, container, Routes.moveMoney);
+      // La forma de la pantalla, no la de una lista.
+      expect(find.byType(AmountKeypad), findsOneWidget);
+      expect(find.byType(SkeletonRows), findsOneWidget);
+      final figure = tester.getTopLeft(find.text(r'$0'));
+      await typeAmount(tester, '300000');
+      await tapText(tester, 'Revisar');
+      expect(find.textContaining('aún no cargan'), findsOneWidget);
+      accounts.add(await _seeded(tester));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$300.000'), findsOneWidget);
+      expect(tester.getTopLeft(find.text(r'$300.000')), figure);
+      expect(find.text('Desde'), findsOneWidget);
+      await tapText(tester, 'Revisar');
+      expect(find.text('Vas a mover'), findsOneWidget);
+    });
+
+    testWidgets('si las cuentas no cargan, lo dice y deja reintentar', (
+      tester,
+    ) async {
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [
+          accountsAre(() => Stream.error(Exception('sin respuesta'))),
+        ],
+      );
+      expect(find.text('No pudimos cargar tus cuentas'), findsWidgets);
+      expect(find.text('Reintentar'), findsOneWidget);
     });
 
     testWidgets('no se puede cerrar ni volver mientras se mueve', (
@@ -334,8 +493,232 @@ void main() {
     });
   });
 
+  group('Entre qué cuentas', () {
+    testWidgets('el efectivo no se ofrece como destino, y se dice por qué', (
+      tester,
+    ) async {
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [
+          accountsRepositoryProvider.overrideWith((_) => _withCash()),
+        ],
+      );
+      for (final field in ['Hacia', 'Desde']) {
+        await tapText(tester, field);
+        expect(find.widgetWithText(RowTile, 'Efectivo'), findsNothing);
+        expect(
+          find.textContaining('Efectivo no sale aquí porque se lleva a mano'),
+          findsOneWidget,
+        );
+        await closeSheet(tester);
+      }
+    });
+
+    testWidgets('con un solo banco y efectivo, no propone el efectivo', (
+      tester,
+    ) async {
+      final repo = _withCash();
+      for (final id in ['nequi', 'davivienda', 'daviplata', 'visa', 'nu']) {
+        unawaited(repo.remove(id));
+      }
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [accountsRepositoryProvider.overrideWith((_) => repo)],
+      );
+      expect(find.text('Bancolombia'), findsOneWidget);
+      expect(find.text('Efectivo'), findsNothing);
+      expect(find.text('Elige una cuenta'), findsOneWidget);
+    });
+
+    testWidgets('quien llega con el efectivo elegido entiende qué hacer', (
+      tester,
+    ) async {
+      final container = await openAt(
+        tester,
+        Routes.moveMoney,
+        extra: const MovePreset(toId: 'manual-0'),
+        overrides: [
+          accountsRepositoryProvider.overrideWith((_) => _withCash()),
+        ],
+      );
+      expect(
+        find.textContaining('Desde aquí no se manda plata a Efectivo.'),
+        findsOneWidget,
+      );
+      await typeAmount(tester, '100000');
+      await tapText(tester, 'Revisar');
+      expect(find.text('Vas a mover'), findsNothing);
+      expect(accountOf(container, 'manual-0').balance, 20000);
+      expect(accountOf(container, 'bancolombia').balance, 3200000);
+    });
+
+    testWidgets('solo con efectivo no hay nada que mover', (tester) async {
+      final repo = _withCash();
+      for (final id in [
+        'bancolombia',
+        'nequi',
+        'davivienda',
+        'daviplata',
+        'visa',
+        'nu',
+      ]) {
+        unawaited(repo.remove(id));
+      }
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [accountsRepositoryProvider.overrideWith((_) => repo)],
+      );
+      expect(find.text('Conecta un banco para mover plata'), findsOneWidget);
+    });
+
+    testWidgets('las del negocio llevan su etiqueta', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openAt(tester, Routes.moveMoney);
+      await tapText(tester, 'Hacia');
+      // Davivienda y Daviplata.
+      expect(find.widgetWithText(Tag, 'Negocio'), findsNWidgets(2));
+      expect(
+        find.bySemanticsLabel(
+          'Daviplata. Billetera terminada en 3320. Tienes 1.450.000 pesos. '
+          'Negocio',
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('con el negocio oculto no se ofrecen sus cuentas', (
+      tester,
+    ) async {
+      await openAt(
+        tester,
+        Routes.moveMoney,
+        // El destino que venía puesto era del negocio.
+        extra: const MovePreset(toId: 'daviplata'),
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: false).toJson(),
+          ),
+        },
+      );
+      expect(find.text('Nequi'), findsOneWidget);
+      expect(find.text('Daviplata'), findsNothing);
+      for (final field in ['Hacia', 'Desde']) {
+        await tapText(tester, field);
+        expect(find.text('Davivienda'), findsNothing);
+        expect(find.text('Daviplata'), findsNothing);
+        await closeSheet(tester);
+      }
+    });
+
+    testWidgets('una con el permiso vencido lo dice, y tocarla lo renueva', (
+      tester,
+    ) async {
+      final container = await openAt(tester, Routes.moveMoney);
+      await typeAmount(tester, '300000');
+      await tapText(tester, 'Desde');
+      expect(
+        find.text('Venció el permiso. Saldo del 22 de octubre'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Davivienda');
+      expect(find.text('Es el mismo permiso de antes'), findsOneWidget);
+      await tester.tap(find.text('Reconectar Davivienda').last);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Usar esta cuenta');
+      // De vuelta en el mismo traslado, con ella y con lo escrito.
+      expect(find.text('¿Cuánto vas a mover?'), findsOneWidget);
+      expect(find.text(r'$300.000'), findsOneWidget);
+      expect(
+        find.textContaining('Aún no permites mover plata desde Davivienda'),
+        findsOneWidget,
+      );
+      expect(
+        accountOf(container, 'davivienda').status,
+        ConnectionStatus.connected,
+      );
+    });
+
+    testWidgets('como destino no pide reconectarla: solo dice qué tan viejo es '
+        'el saldo', (tester) async {
+      await openAt(tester, Routes.moveMoney);
+      await tapText(tester, 'Hacia');
+      await tapText(tester, 'Davivienda');
+      expect(find.text('Es el mismo permiso de antes'), findsNothing);
+      expect(find.text('Davivienda'), findsOneWidget);
+    });
+
+    testWidgets('agregar un banco a mitad del traslado vuelve a él', (
+      tester,
+    ) async {
+      final container = await openAt(tester, Routes.moveMoney);
+      await typeAmount(tester, '300000');
+      await tapText(tester, 'Hacia');
+      await tapText(tester, 'Agregar una cuenta');
+      await tapText(tester, 'BBVA');
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conectar BBVA').last);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Usar esta cuenta');
+      expect(find.text('BBVA'), findsOneWidget);
+      expect(find.text(r'$300.000'), findsOneWidget);
+      expect(_openRoutes(container), [Routes.home, Routes.moveMoney]);
+      await tapText(tester, 'Revisar');
+      expect(find.text('Vas a mover'), findsOneWidget);
+    });
+  });
+
   group('Pagar una tarjeta', () {
     const visa = MovePreset(toId: 'visa');
+
+    testWidgets('con el mínimo cubierto no lo vuelve a pedir', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await openAt(tester, Routes.account('visa'));
+      await tapText(tester, 'Pagar tarjeta');
+      await tapNamed(tester, RegExp('^Pago mínimo'));
+      await tapText(tester, 'Revisar');
+      await tapText(tester, r'Pagar $180.000');
+      await tapText(tester, useSensor);
+      await tapText(tester, 'Listo');
+      expect(accountOf(container, 'visa').minimumCovered, isTrue);
+      // La tarjeta: qué falta y para qué, sin prisa ni mínimo.
+      expect(find.text('Ya cubriste el mínimo'), findsOneWidget);
+      expect(
+        find.text(
+          r'Paga los $1.140.000 que faltan hasta el 27 de octubre y no te '
+          'cobran intereses.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Pago mínimo'), findsNothing);
+      expect(find.text('Vence en 3 días'), findsNothing);
+      // Al pagar otra vez, el mínimo ya no es una opción.
+      await tapText(tester, 'Pagar tarjeta');
+      expect(find.bySemanticsLabel(RegExp('^Pago mínimo')), findsNothing);
+      expect(
+        find.text(
+          'Ya cubriste el mínimo. El resto, hasta el 27 de octubre sin '
+          'intereses.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(r'$1.140.000'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('si se paga menos que el total, lo que falta cobra intereses', (
+      tester,
+    ) async {
+      await openAt(tester, Routes.moveMoney, extra: visa);
+      expect(find.textContaining('sigue cobrando intereses'), findsNothing);
+      await typeAmount(tester, '250000');
+      expect(find.textContaining('sigue cobrando intereses'), findsOneWidget);
+    });
 
     testWidgets('dice pagar de principio a fin', (tester) async {
       final container = await openAt(tester, Routes.moveMoney, extra: visa);

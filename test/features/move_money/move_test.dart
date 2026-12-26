@@ -67,13 +67,27 @@ void main() {
         moveProblemMessage(MoveProblem.insufficientFunds, from: a['nequi']),
         r'En Nequi hay $850.000. Baja el monto o elige otra cuenta.',
       );
-      expect(
-        moveProblemMessage(MoveProblem.overDailyLimit),
-        contains(r'hasta $5.000.000 al día'),
-      );
     });
 
-    test('el tope diario se respeta', () {
+    test('el tope es por traslado, y así se dice', () async {
+      final a = await snapshot();
+      expect(
+        moveProblemMessage(MoveProblem.overLimit),
+        r'Desde Inti puedes mover hasta $5.000.000 por traslado. Para más, '
+        'usa la app de tu banco.',
+      );
+      // Al pagar una tarjeta, todo dice pagar.
+      expect(
+        moveProblemMessage(MoveProblem.overLimit, to: a['visa']),
+        r'Desde Inti puedes pagar hasta $5.000.000 de una vez. Para más, usa '
+        'la app de tu banco.',
+      );
+      for (final p in MoveProblem.values) {
+        expect(moveProblemMessage(p), isNot(contains('al día')));
+      }
+    });
+
+    test('no deja pasar un traslado de más del tope', () {
       final rich = Account(
         id: 'x',
         institution: 'Banco',
@@ -96,9 +110,73 @@ void main() {
         lastSync: now,
       );
       expect(
-        validateMove(from: rich, to: other, amount: dailyMoveLimit + 1),
-        MoveProblem.overDailyLimit,
+        validateMove(from: rich, to: other, amount: moveLimit + 1),
+        MoveProblem.overLimit,
       );
+      expect(validateMove(from: rich, to: other, amount: moveLimit), isNull);
+    });
+
+    test('a una cuenta que se lleva a mano no llega ningún banco', () async {
+      final cash = await accounts.addManual(
+        name: 'Efectivo',
+        kind: AccountKind.cash,
+        balance: 0,
+        ownership: Ownership.personal,
+      );
+      final coop = await accounts.addManual(
+        name: 'Confiar',
+        kind: AccountKind.savings,
+        balance: 0,
+        ownership: Ownership.personal,
+      );
+      final a = await snapshot();
+      // Se dice sin esperar al monto: con cualquiera es igual.
+      for (final amount in [0, 100000]) {
+        expect(
+          validateMove(from: a['bancolombia'], to: cash, amount: amount),
+          MoveProblem.destinationManual,
+        );
+      }
+      expect(MoveProblem.destinationManual.blocksDestination, isTrue);
+      expect(MoveProblem.destinationManual.blocksSource, isFalse);
+      // El retiro ya queda anotado cuando lo trae el banco: no se promete otra
+      // cosa ni se pide anotarlo dos veces.
+      expect(
+        moveProblemMessage(MoveProblem.destinationManual, to: cash),
+        'Desde aquí no se manda plata a Efectivo. Saca del cajero: el retiro '
+        'llega solo a Movimientos y ahí dices que fue un traslado a Efectivo.',
+      );
+      expect(
+        moveProblemMessage(MoveProblem.destinationManual, to: coop),
+        allOf(contains('app de tu banco'), isNot(contains('cajero'))),
+      );
+    });
+  });
+
+  group('El 4x1000 al mover todo', () {
+    test('lo que se mueve y el impuesto caben justo en el saldo', () {
+      expect(allButGmf(3200000), 3187251);
+      expect(gmfOf(3187251), 12749);
+      for (final balance in [0, 1, 249, 250, 251, 1000, 85400, 850000]) {
+        final amount = allButGmf(balance);
+        expect(amount + gmfOf(amount), lessThanOrEqualTo(balance));
+        // Un peso más ya no cabría.
+        expect(amount + 1 + gmfOf(amount + 1), greaterThan(balance));
+      }
+    });
+
+    test('la orden avisa cuando lo que queda no alcanza', () async {
+      final a = await snapshot();
+      MoveOrder order(int amount) => MoveOrder(
+        from: a['bancolombia']!,
+        to: a['nequi']!,
+        amount: amount,
+        requestId: 'x',
+      );
+      expect(order(3200000).shortForGmf, isTrue);
+      expect(order(3195000).shortForGmf, isTrue);
+      expect(order(allButGmf(3200000)).shortForGmf, isFalse);
+      expect(order(300000).shortForGmf, isFalse);
     });
   });
 
@@ -181,6 +259,27 @@ void main() {
       expect((await snapshot())['nequi']!.balance, 850000);
     });
 
+    test('a Efectivo ni se manda la orden', () async {
+      final cash = await accounts.addManual(
+        name: 'Efectivo',
+        kind: AccountKind.cash,
+        balance: 20000,
+        ownership: Ownership.personal,
+      );
+      final a = await snapshot();
+      await expectLater(
+        mover().move(from: a['nequi']!, to: cash, amount: 100000),
+        throwsA(isA<MoveNotSent>()),
+      );
+      final b = await snapshot();
+      expect(b['nequi']!.balance, 850000);
+      expect(b[cash.id]!.balance, 20000);
+      expect(
+        (await transactions.watch().first).where((t) => t.amount == 100000),
+        isEmpty,
+      );
+    });
+
     test('si el banco rechaza no se mueve nada', () async {
       final a = await snapshot();
       final r = await mover().move(
@@ -232,6 +331,29 @@ void main() {
       expect(cardAmounts(card(statement: 0, minimum: 80000)), {
         CardAmount.everything: 1000000,
       });
+    });
+
+    test('con el mínimo cubierto ya no se ofrece pagarlo otra vez', () {
+      final paid = card(statement: 600000, minimum: 80000).applyDelta(80000);
+      expect(paid.minimumCovered, isTrue);
+      expect(cardAmounts(paid), {
+        CardAmount.total: 520000,
+        CardAmount.everything: 920000,
+      });
+    });
+
+    test('el mínimo de cada mes no baja por pagar el de este', () {
+      final before = card(statement: 600000, minimum: 80000);
+      final part = before.applyDelta(30000);
+      expect(part.minimumPayment, 50000);
+      expect(part.monthlyMinimum, 80000);
+      final all = part.applyDelta(100000);
+      expect(all.minimumPayment, 0);
+      expect(all.monthlyMinimum, 80000);
+      // Deshacer ese pago lo vuelve a pedir.
+      expect(before.applyDelta(80000).revertDelta(80000).minimumPayment, 80000);
+      // Si llegó en cero no se sabe cuánto pide: no se inventa que es cero.
+      expect(card(statement: 600000, minimum: 0).monthlyMinimum, isNull);
     });
 
     test(
