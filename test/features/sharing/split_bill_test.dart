@@ -1,7 +1,9 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/sharing/presentation/split_bill_page.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -33,6 +35,35 @@ void main() {
         ),
       );
       expect(less.onTap, isNull);
+    });
+
+    testWidgets('el lector oye la cuenta y el resultado una sola vez', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.splitBill);
+      await typeAmount(tester, 185300);
+      const said = 'La cuenta: 185.300 pesos. Cada persona pone 92.650 pesos';
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(said)),
+        isSemantics(isLiveRegion: true),
+      );
+      // Antes seguían "Cada persona pone", "92.650 pesos" y "Entre 2 personas".
+      final spoken = <String>[];
+      void walk(SemanticsNode node) {
+        spoken.add(node.label);
+        node.visitChildren((child) {
+          walk(child);
+          return true;
+        });
+      }
+
+      walk(tester.semantics.find(find.byType(SplitBillPage)));
+      expect(
+        spoken.where((s) => s.contains('92.650') || s.contains('Entre 2 ')),
+        [said],
+      );
+      handle.dispose();
     });
 
     testWidgets('comparte el resultado y ya no pregunta al salir', (

@@ -18,10 +18,9 @@ class GroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = account;
     final name = a.group.name;
-    final who = a.group.members.length == 2 ? 'Entre los dos' : 'Entre todos';
     final caption = a.expenses.isEmpty
         ? 'Aún no hay gastos.'
-        : '$who han gastado ${Cop.format(a.spent)}.';
+        : 'Han gastado ${Cop.format(a.spent)} en total.';
     // Quien ya salió solo aparece mientras tenga algo pendiente.
     final standing = [
       ...a.group.members,
@@ -44,11 +43,15 @@ class GroupHeader extends StatelessWidget {
             caption: caption,
           ),
         PeopleTerrain(
-          semanticLabel: Cop.spokenRow([
-            'Cómo va cada persona',
-            for (final p in standing)
-              balanceSentence(p, a.balanceOf(p), pesos: Cop.spoken),
-          ]),
+          // Entre dos, o si están a mano, la cifra y las filas ya cuentan lo
+          // mismo: oírlo otra vez solo alarga.
+          semanticLabel: standing.length < 3 || a.transfers.isEmpty
+              ? null
+              : Cop.spokenRow([
+                  'Cómo va cada persona',
+                  for (final p in standing)
+                    balanceSentence(p, a.balanceOf(p), pesos: Cop.spoken),
+                ]),
           people: [
             for (final p in standing)
               Standing(

@@ -54,26 +54,34 @@ class SharedGoalCelebration extends ConsumerWidget {
         if (!m.isMe) m,
     ];
     final took = _took(g, ref.watch(nowProvider));
-    return Celebration(
-      from: before.ratio,
-      scene: (frame) => _Steps(g, frame),
-      title: 'Completaron ${g.name}',
-      message:
-          'Entre ${namesOf(g.members)} separaron '
-          '${[Cop.format(g.saved), ?took].join(' ')}.',
-      actions: ActionBar(
-        primary: AppButton(
-          label: 'Ver la meta',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        // Nadie más ve la meta en su teléfono: la noticia hay que darla.
-        secondary: AppButton.text(
-          label: others.length == 1
-              ? 'Contarle a ${others.single.name}'
-              : 'Contarles',
-          icon: AppIcons.share,
-          expand: true,
-          onPressed: () => unawaited(_tell(context, ref)),
+    // Reemplaza a "Separar plata" sin cambiar de ruta: la pantalla dice cómo se
+    // llama ahora.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      namesRoute: true,
+      label: 'Meta completa',
+      child: Celebration(
+        from: before.ratio,
+        scene: (frame) => _Steps(g, frame),
+        title: 'Completaron ${g.name}',
+        message:
+            'Entre ${namesOf(g.members)} separaron '
+            '${[Cop.format(g.saved), ?took].join(' ')}.',
+        actions: ActionBar(
+          primary: AppButton(
+            label: 'Ver la meta',
+            onPressed: () => context.finish(),
+          ),
+          // Nadie más ve la meta en su teléfono: la noticia hay que darla.
+          secondary: AppButton.text(
+            label: others.length == 1
+                ? 'Contarle a ${others.single.name}'
+                : 'Contarles',
+            icon: AppIcons.share,
+            expand: true,
+            onPressed: () => unawaited(_tell(context, ref)),
+          ),
         ),
       ),
     );

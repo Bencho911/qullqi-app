@@ -35,6 +35,13 @@ class SplitResult extends StatelessWidget {
   /// `false` en pantallas bajas: el dibujo le quitaría sitio a los datos.
   final bool drawn;
 
+  /// Con cada tecla se oyen el valor y el resultado, en un solo aviso, y no se
+  /// repiten al recorrer la pantalla.
+  String get _spoken => digits.isEmpty
+      ? '¿Cuánto fue la cuenta? Sin monto'
+      : 'La cuenta: ${Cop.spoken(split.bill)}. Cada persona pone '
+            '${Cop.spoken(split.perPerson)}';
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -43,43 +50,60 @@ class SplitResult extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: AppSpace.side,
-          child: _Bill(digits: digits, perPerson: split.perPerson),
-        ),
-        Padding(
-          padding: AppSpace.side,
-          child: FieldMessage(error: error),
-        ),
-        Padding(
-          padding: AppSpace.side.copyWith(top: AppSpace.xs),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: AppSize.touch),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Cada persona pone',
-                    style: AppTypography.strong.copyWith(color: c.ink),
+        Semantics(
+          container: true,
+          explicitChildNodes: true,
+          liveRegion: true,
+          label: _spoken,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: AppSpace.side,
+                child: ExcludeSemantics(child: _Bill(digits: digits)),
+              ),
+              Padding(
+                padding: AppSpace.side,
+                child: FieldMessage(error: error),
+              ),
+              Padding(
+                padding: AppSpace.side.copyWith(top: AppSpace.xs),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: AppSize.touch),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: ExcludeSemantics(
+                          child: Text(
+                            'Cada persona pone',
+                            style: AppTypography.strong.copyWith(color: c.ink),
+                          ),
+                        ),
+                      ),
+                      if (!empty) ShareSplitChip(onTap: onShare, onSky: true),
+                    ],
                   ),
                 ),
-                if (!empty) ShareSplitChip(onTap: onShare, onSky: true),
-              ],
-            ),
-          ),
-        ),
-        Padding(
-          padding: AppSpace.side.copyWith(bottom: drawn ? 0 : AppSpace.md),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            // Sigue a los dedos: no cuenta desde el valor anterior.
-            child: MoneyText(
-              split.perPerson,
-              animate: false,
-              style: AppTypography.display,
-              color: empty ? c.onSkyMuted : c.ink,
-            ),
+              ),
+              Padding(
+                padding: AppSpace.side.copyWith(
+                  bottom: drawn ? 0 : AppSpace.md,
+                ),
+                child: ExcludeSemantics(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    // Sigue a los dedos: no cuenta desde el valor anterior.
+                    child: MoneyText(
+                      split.perPerson,
+                      animate: false,
+                      style: AppTypography.display,
+                      color: empty ? c.onSkyMuted : c.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         if (drawn) ...[
@@ -98,8 +122,9 @@ class SplitResult extends StatelessWidget {
           PeopleTerrain(
             plot: 0,
             showNames: false,
+            // Cuántas son ya lo dice la frase de arriba; quiénes, no.
             semanticLabel: names.isEmpty
-                ? 'Entre ${peopleCount(n)}'
+                ? null
                 : 'Entre ${joinNames([...names, 'tú'])}',
             people: [
               const Standing(
@@ -142,48 +167,36 @@ class ShareSplitChip extends StatelessWidget {
 
 /// El valor que se está escribiendo. El sol es el cursor.
 class _Bill extends StatelessWidget {
-  const _Bill({required this.digits, required this.perPerson});
+  const _Bill({required this.digits});
 
   final String digits;
-  final int perPerson;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final empty = digits.isEmpty;
-    final value = AmountInput.value(digits);
-    return Semantics(
-      liveRegion: true,
-      // Con cada tecla se oyen el valor y el resultado, en un solo aviso.
-      label: empty
-          ? '¿Cuánto fue la cuenta?'
-          : 'La cuenta: ${Cop.spoken(value)}. Cada persona pone '
-                '${Cop.spoken(perPerson)}',
-      excludeSemantics: true,
-      child: Wrap(
-        spacing: AppSpace.xs,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            '¿Cuánto fue la cuenta?',
-            style: AppTypography.body.copyWith(color: c.onSkyMuted),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                Cop.format(value),
-                style: AppTypography.heading.copyWith(
-                  color: empty ? c.onSkyMuted : c.ink,
-                  fontFeatures: AppTypography.tabular,
-                ),
+    return Wrap(
+      spacing: AppSpace.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '¿Cuánto fue la cuenta?',
+          style: AppTypography.body.copyWith(color: c.onSkyMuted),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              Cop.format(AmountInput.value(digits)),
+              style: AppTypography.heading.copyWith(
+                color: digits.isEmpty ? c.onSkyMuted : c.ink,
+                fontFeatures: AppTypography.tabular,
               ),
-              const SizedBox(width: AppSpace.xxs),
-              Container(width: 3, height: 22, color: c.sun),
-            ],
-          ),
-        ],
-      ),
+            ),
+            const SizedBox(width: AppSpace.xxs),
+            Container(width: 3, height: 22, color: c.sun),
+          ],
+        ),
+      ],
     );
   }
 }
