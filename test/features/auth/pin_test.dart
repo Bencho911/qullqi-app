@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,7 @@ import 'package:inti/core/security/pin_attempts.dart';
 import 'package:inti/core/security/pin_rules.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/presentation/lock_page.dart';
 import 'package:local_auth/local_auth.dart';
@@ -69,6 +72,15 @@ class FullVault extends FlutterSecureStorage {
     if (writes-- <= 0) throw Exception('lleno');
     await super.write(key: key, value: value);
   }
+}
+
+/// Cierra la pregunta del teléfono para escribir su PIN.
+class PrefersPin extends MockIdentityVerifier {
+  PrefersPin() : super(latency: Duration.zero);
+
+  @override
+  Future<BiometricResult> verifyBiometrics(String reason) async =>
+      BiometricResult.dismissed;
 }
 
 /// El teléfono no tiene lector.
@@ -293,6 +305,63 @@ void main() {
       expect(find.text('Usar huella o rostro'), findsNothing);
       await typePin(tester, '123456');
       expect(find.text('Confirma que eres tú'), findsNothing);
+    });
+
+    testWidgets('el ícono es el de lo que el teléfono va a pedir', (
+      tester,
+    ) async {
+      for (final (name, platform, bottom, icon, other) in [
+        // El que tiene botón de inicio (no reserva nada abajo) trae Touch ID.
+        (
+          'Face ID',
+          TargetPlatform.iOS,
+          68,
+          AppIcons.face,
+          AppIcons.fingerprint,
+        ),
+        (
+          'Touch ID',
+          TargetPlatform.iOS,
+          0,
+          AppIcons.fingerprint,
+          AppIcons.face,
+        ),
+        (
+          'Android',
+          TargetPlatform.android,
+          48,
+          AppIcons.fingerprint,
+          AppIcons.face,
+        ),
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        tester.view.viewPadding = FakeViewPadding(bottom: bottom.toDouble());
+        try {
+          final container = await pumpApp(
+            tester,
+            lockOnStart: true,
+            identity: PrefersPin(),
+            prefs: {'biometrics_enabled': true},
+          );
+          void expectIcon(String where) {
+            expect(find.byIcon(icon), findsOneWidget, reason: where);
+            expect(find.byIcon(other), findsNothing, reason: where);
+          }
+
+          expectIcon('bloqueo: $name');
+          await typePin(tester, '123456');
+          askIdentity();
+          await tester.pumpAndSettle();
+          expectIcon('confirmar: $name');
+          await closeSheet(tester);
+          unawaited(container.read(routerProvider).push<void>(Routes.profile));
+          await tester.pumpAndSettle();
+          expectIcon('perfil: $name');
+          await tester.pumpWidget(const SizedBox());
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      }
     });
 
     testWidgets('un monto alto pide el PIN aunque esté encendida', (

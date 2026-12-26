@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -155,9 +156,12 @@ class _Identity extends ConsumerWidget {
         child: Semantics(
           container: true,
           button: true,
-          label:
-              '${user.fullName}. ${user.email}. ${user.phone}. '
-              'Cambiar nombre o celular',
+          label: sentences([
+            user.fullName,
+            user.email,
+            user.phone,
+            'Cambiar nombre o celular',
+          ]),
           child: RowInk(
             onTap: onTap,
             child: ExcludeSemantics(
