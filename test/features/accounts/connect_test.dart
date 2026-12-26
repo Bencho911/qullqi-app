@@ -94,6 +94,7 @@ void main() {
 
   group('Si el banco no contesta', () {
     testWidgets('a los segundos ofrece dejar de esperar', (tester) async {
+      final handle = tester.ensureSemantics();
       final bank = _SlowBank();
       await openAt(tester, Routes.connectAccount, overrides: [bankIs(bank)]);
       await _connectBbva(tester);
@@ -101,12 +102,15 @@ void main() {
       expect(find.text('Dejar de esperar'), findsNothing);
       await _wait(tester, slowAfter);
       expect(find.textContaining('más de lo normal'), findsOneWidget);
+      await expectAccessible(tester);
       await tester.tap(find.text('Dejar de esperar'));
       await tester.pumpAndSettle();
       expect(find.text(unknown), findsWidgets);
       // No dice que falló ni que no se guardó nada: no se sabe.
       expect(find.textContaining('No pudimos'), findsNothing);
       expect(find.textContaining('No se guardó nada'), findsNothing);
+      await expectAccessible(tester);
+      handle.dispose();
     });
 
     testWidgets('se acaba el tiempo solo, y deja revisar en Cuentas', (

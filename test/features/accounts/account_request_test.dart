@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
@@ -23,8 +24,12 @@ void main() {
       m.matchedLocation,
   ];
 
-  AccountField field(WidgetTester tester) =>
-      tester.widget<AccountField>(find.byType(AccountField));
+  /// Lo que muestra el campo [label].
+  String chosen(WidgetTester tester, [String label = 'Pagaste con']) => tester
+      .widget<PickField>(
+        find.byWidgetPredicate((w) => w is PickField && w.label == label),
+      )
+      .value;
 
   Future<void> addByHand(WidgetTester tester, String name) async {
     await tapText(tester, 'Agregar una cuenta');
@@ -51,7 +56,7 @@ void main() {
       await tapText(tester, 'Pagaste con');
       await addByHand(tester, 'Alcancía');
       expect(open(container), [Routes.home, Routes.addExpense]);
-      expect(field(tester).account?.institution, 'Alcancía');
+      expect(chosen(tester), 'Alcancía');
       expect(find.text(r'$45.000'), findsOneWidget);
       // Un aviso breve taparía las teclas, y no dice nada que no se vea.
       expect(find.byType(SnackBar), findsNothing);
@@ -67,7 +72,7 @@ void main() {
       await connect(tester, 'BBVA');
       await tapText(tester, 'Usar esta cuenta');
       expect(open(container), [Routes.home, Routes.addExpense]);
-      expect(field(tester).account?.institution, 'BBVA');
+      expect(chosen(tester), 'BBVA');
       expect(find.text(r'$45.000'), findsOneWidget);
 
       await tapText(tester, 'Pagaste con');
@@ -76,18 +81,18 @@ void main() {
       // Ya quedó conectada: cerrar también la entrega.
       await closeTask(tester);
       expect(open(container), [Routes.home, Routes.addExpense]);
-      expect(field(tester).account?.institution, 'Banco de Bogotá');
+      expect(chosen(tester), 'Banco de Bogotá');
     });
 
     testWidgets('arrepentirse deja todo como estaba', (tester) async {
       final container = await openAt(tester, Routes.addExpense);
       await typeAmount(tester, '45000');
-      final before = field(tester).account?.id;
+      final before = chosen(tester);
       await tapText(tester, 'Pagaste con');
       await tapText(tester, 'Agregar una cuenta');
       await closeTask(tester);
       expect(open(container), [Routes.home, Routes.addExpense]);
-      expect(field(tester).account?.id, before);
+      expect(chosen(tester), before);
       expect(find.text(r'$45.000'), findsOneWidget);
     });
 
@@ -118,7 +123,7 @@ void main() {
       await connect(tester, 'BBVA');
       await tapText(tester, 'Usar esta cuenta');
       expect(open(container), [Routes.home, Routes.addExpense]);
-      expect(field(tester).account?.institution, 'BBVA');
+      expect(chosen(tester), 'BBVA');
     });
   });
 
@@ -129,7 +134,7 @@ void main() {
     await tapText(tester, '¿De qué cuenta es?');
     await addByHand(tester, 'Confiar');
     expect(open(container), [Routes.home, Routes.importStatement]);
-    expect(field(tester).account?.institution, 'Confiar');
+    expect(chosen(tester, '¿De qué cuenta es?'), 'Confiar');
     expect(find.text('Elegir archivo'), findsOneWidget);
   });
 
@@ -153,6 +158,29 @@ void main() {
     await tapText(tester, 'Volver a lo que hacías');
     expect(open(container), [Routes.home, Routes.addExpense]);
     expect(find.text(r'$45.000'), findsOneWidget);
+  });
+
+  testWidgets('con el negocio oculto sus cuentas no salen en ningún selector', (
+    tester,
+  ) async {
+    for (final business in [true, false]) {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        prefs: {
+          'session_user': jsonEncode(
+            testUser.copyWith(hasBusiness: business).toJson(),
+          ),
+        },
+      );
+      await tapText(tester, 'Pagaste con');
+      final daviplata = find.widgetWithText(RowTile, 'Daviplata');
+      expect(daviplata, business ? findsOneWidget : findsNothing);
+      expect(find.widgetWithText(RowTile, 'Nequi'), findsOneWidget);
+      await closeSheet(tester);
+      container.read(routerProvider).go(Routes.home);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('con una respuesta que no es una cuenta, no se confunden', (
