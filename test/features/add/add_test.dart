@@ -439,6 +439,33 @@ void main() {
       expect((saved.amount, saved.title), (55000, 'Gasto en efectivo'));
     });
 
+    testWidgets('el lector oye cada pregunta una sola vez', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final scale in [1.0, 2.0]) {
+        await openAt(
+          tester,
+          Routes.addExpense,
+          textScale: scale,
+          size: const Size(390, 1800),
+        );
+        for (final question in [
+          'Categoría',
+          '¿Cuándo fue?',
+          '¿Es personal o del negocio?',
+        ]) {
+          expect(
+            find.semantics.byLabel(question),
+            findsOne,
+            reason: '$question (letra x$scale)',
+          );
+        }
+        // Y ningún nombre corto suelto ("Cuándo", "Es").
+        expect(find.semantics.byLabel('Es'), findsNothing);
+        expect(find.semantics.byLabel('Cuándo'), findsNothing);
+      }
+      handle.dispose();
+    });
+
     testWidgets('en una cuenta en dólares se escribe en dólares, y resta '
         'dólares', (tester) async {
       final container = await openAt(tester, Routes.home);
