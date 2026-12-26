@@ -75,7 +75,7 @@ return DiscardGuard(
 - **La carga tiene la forma de lo que llega**: `SkySkeleton` arriba y `LoadingRows` debajo. Nada salta cuando aparecen los datos.
 - **No se pudo actualizar**: `FreshnessNotice` con las fuentes de la pantalla. Lo de ayer nunca se muestra como si fuera de hoy.
 - **Vacío**: `StateView` con lo que se gana y un botón para empezar. No es lo mismo "aún no hay nada", "nada con este filtro" y "nada en Negocio": cada uno ofrece su salida.
-- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces.
+- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces. Con una hoja abierta, `showToast` dice la falla en la misma hoja: detrás no se vería.
 - **Sin internet**: franja al pie (`onlineProvider`), también en los formularios; lo guardado sigue a la vista.
 - **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube.
 - **Botón que aún no se puede usar**: se deja activo y, al tocarlo, `revealErrors` lleva al primer dato que falta.
@@ -86,6 +86,7 @@ return DiscardGuard(
 - Solo se anima lo que explica un cambio: la entrada del paisaje, una cifra que cambia, el sol que vuelve. Las barras no crecen desde cero.
 - `AppMotion.of(context, …)` da cero si se pidió reducir el movimiento.
 - Una vibración por acción (`Haptics.select`, `commit`, `reject`). Los avisos breves ya vibran solos.
+- Una hoja recién abierta espera 400 ms antes de recibir toques (`sheetArrivalProvider`): el segundo de un doble toque era para el botón que la abrió. `showAppSheet` ya lo hace.
 
 ## iOS y Android
 
@@ -98,8 +99,9 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 - Un título nunca parte una palabra (`TitleText`) y "•• 4521" va siempre en el mismo renglón.
 - En un teléfono acostado (`isShortLandscape`) lo que iba arriba y abajo va lado a lado.
 - Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521"; una fila completa se arma con `Cop.spokenRow`.
-- Lo que cambia sin que nadie lo toque se dice solo: la cifra al cambiar de mes o de vista, el paso nuevo, un error. Se hace con regiones vivas, no con anuncios, que Android puede ignorar.
-- Todo se usa con teclado físico, y se ve dónde está el foco: las filas propias van sobre `RowInk`, los controles sobre `Pressable` o `TapTarget`.
+- Lo que cambia sin que nadie lo toque se dice solo: la cifra al cambiar de mes o de vista, el paso nuevo, un error. Se hace con regiones vivas, no con anuncios, que Android puede ignorar. El texto va en el mismo nodo marcado: un aviso usa `InlineNotice(live: true)`, y una fila o un botón, `MergeSemantics`.
+- Todo se usa con teclado físico, y se ve dónde está el foco: las filas propias van sobre `RowInk`, los controles sobre `Pressable` o `TapTarget`. Para guardar el teclado del teléfono, `hideKeyboard()`: con `unfocus()` a secas el tabulador deja de moverse.
+- Una lista armada por partes va en `OrderedSliverGroup`: con el grupo de Flutter, el lector y el tabulador se saltan filas.
 - `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector y contraste. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
 
 ## Voz
