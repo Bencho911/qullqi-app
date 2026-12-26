@@ -47,7 +47,8 @@ class FakeBridge implements WidgetBridge {
 class FakeNotifier implements LocalNotifier {
   FakeNotifier({this.grant = true});
 
-  final bool grant;
+  /// Si el teléfono los deja. Cambia como cambiaría en sus ajustes.
+  bool grant;
   final plans = <List<Reminder>>[];
   int permissionRequests = 0;
   void Function(String route)? onOpen;
@@ -62,6 +63,9 @@ class FakeNotifier implements LocalNotifier {
     permissionRequests++;
     return grant;
   }
+
+  @override
+  Future<bool> allowed() async => grant;
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async =>
@@ -520,38 +524,25 @@ void main() {
       expect(notifier.plans.last, isEmpty);
     });
 
-    testWidgets('al activar se pide el permiso del teléfono', (tester) async {
+    testWidgets('sin permiso del teléfono no se programa; al darlo, sí', (
+      tester,
+    ) async {
       final notifier = FakeNotifier(grant: false);
-      final container = await pumpApp(
+      await pumpApp(
         tester,
         size: _tall,
+        prefs: {'push_enabled': true},
         overrides: [localNotifierProvider.overrideWithValue(notifier)],
       );
-      unawaited(
-        container.read(routerProvider).push<void>(Routes.notificationSettings),
-      );
+      expect(notifier.plans.last, isEmpty);
+      // Lo permite en los ajustes y vuelve: no puede quedar sin recordatorios
+      // porque "el plan no cambió".
+      notifier.grant = true;
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Permitir avisos'));
-      await tester.pumpAndSettle();
-      expect(notifier.permissionRequests, 1);
-      // El teléfono lo negó: queda apagado y se explica qué hacer, sin que se
-      // vaya solo.
-      expect(container.read(pushPrefsProvider).enabled, isFalse);
-      expect(
-        find.text('Tu teléfono no deja que Inti te avise'),
-        findsOneWidget,
-      );
-      await tester.pump(const Duration(seconds: 30));
-      expect(
-        find.textContaining('Abre los ajustes del teléfono'),
-        findsOneWidget,
-      );
-      // Al volver de los ajustes se comprueba otra vez.
-      await tester.tap(find.text('Ya las permití'));
-      await tester.pumpAndSettle();
-      expect(notifier.permissionRequests, 2);
+      expect(notifier.plans.last, isNotEmpty);
     });
 
     testWidgets('el aviso de prueba no habla de un pago', (tester) async {

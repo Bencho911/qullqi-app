@@ -49,6 +49,23 @@ widgets"), los widgets muestran "Abre Inti". Los montos usan
 `.privacySensitive()`, así que iOS los oculta también en la pantalla de bloqueo
 cuando corresponde.
 
+## Avisos en el teléfono
+
+Son recordatorios que el mismo teléfono guarda y muestra: no hay servidor. Se
+encienden en Perfil → Avisos, o desde la campana ("Recibirlos en el teléfono").
+
+- **Hacen falta dos permisos**: que la persona los encienda en Inti
+  (`pushPrefsProvider`) y que el teléfono los deje (`allowed()` de
+  `LocalNotifier`). En Android también cuenta el canal "Avisos de Inti", que se
+  puede callar aparte.
+- **Para mostrar si llegan se usa `noticesReachPhoneProvider`**, nunca solo lo
+  que la persona eligió: el interruptor no puede aparecer encendido si no van a
+  llegar.
+- **El permiso se cambia afuera**, así que se mira al abrir Inti y cada vez que
+  se vuelve. Si el teléfono no los deja, los ajustes de avisos lo dicen y abren
+  los del teléfono; al volver con el permiso dado quedan encendidos y se
+  programan de nuevo.
+
 ## Atajos de Siri
 
 Frases (di "Oye Siri, …"): "Cuánto puedo gastar en Inti", "Registrar un gasto
