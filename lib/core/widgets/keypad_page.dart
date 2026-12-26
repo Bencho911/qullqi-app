@@ -152,15 +152,22 @@ class _KeypadPageState extends State<KeypadPage> {
               // La cámara corre los datos, pero el cielo llega al borde.
               child: PageBleed(
                 insets: EdgeInsets.only(left: safe.left),
-                child: _FieldList(
-                  padding: EdgeInsets.only(left: safe.left),
-                  onScrolled: (offset) =>
-                      _onScrolled(offset, AppSize.button * 2),
-                  children: [
-                    sky(),
-                    const SizedBox(height: AppSpace.xs),
-                    ...w.fields,
-                  ],
+                // A la derecha está el teclado, no el borde del teléfono: con
+                // el margen de la cámara, la barra de desplazamiento quedaba
+                // encima de los datos y se llevaba los toques.
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeRight: true,
+                  child: _FieldList(
+                    padding: EdgeInsets.only(left: safe.left),
+                    onScrolled: (offset) =>
+                        _onScrolled(offset, AppSize.button * 2),
+                    children: [
+                      sky(),
+                      const SizedBox(height: AppSpace.xs),
+                      ...w.fields,
+                    ],
+                  ),
                 ),
               ),
             ),

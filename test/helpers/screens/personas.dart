@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart' show EditableText, Scrollable;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
@@ -209,7 +208,7 @@ Future<void> _openShare(WidgetTester t, String amount) async {
   final chip = find.widgetWithText(AppChip, amount).first;
   await t.ensureVisible(chip);
   await t.pumpAndSettle();
-  await t.tapAt(t.getRect(chip).centerLeft + const Offset(AppSpace.xs, 0));
+  await t.tap(chip);
   await t.pumpAndSettle();
   expect(find.text('Usar este valor'), findsOneWidget);
 }

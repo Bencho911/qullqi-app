@@ -447,6 +447,7 @@ class CheckTile extends StatelessWidget {
                     children: [
                       Text(
                         label,
+                        semanticsLabel: Cop.spokenIn(label),
                         style: AppTypography.small.copyWith(color: c.ink),
                       ),
                       if (error != null)
