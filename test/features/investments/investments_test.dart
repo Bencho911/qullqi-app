@@ -793,7 +793,10 @@ void main() {
         find.text('CDT Coopcentral vence el 15 de abril de 2027'),
         findsOneWidget,
       );
+      // También después de salir.
+      await goBack(tester);
       await tapText(tester, 'Deshacer');
+      expect(find.text('CDT Coopcentral quedó como estaba'), findsOneWidget);
       expect(_cdtOf(container).maturity, DateTime(2027, 4, 24));
     });
 

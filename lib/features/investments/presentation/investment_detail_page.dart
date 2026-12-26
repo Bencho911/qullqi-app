@@ -65,13 +65,15 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
       initial: i.maturity,
     );
     if (day == null || day == i.maturity || !mounted) return;
+    // "Deshacer" se puede tocar después de salir de aquí.
+    final repo = _repo;
     await changeAndTell(
       context,
-      () => _repo.update(i.copyWith(maturity: day)),
+      () => repo.update(i.copyWith(maturity: day)),
       done:
           '${i.name} ${day.isBefore(dateOnly(now)) ? 'venció' : 'vence'} el '
           '${Dates.day(day, now)}',
-      undo: () => _repo.update(i),
+      undo: () => repo.update(i),
       undone: '${i.name} quedó como estaba',
       failed: 'No pudimos cambiar la fecha. Sigue como estaba.',
     );
@@ -175,7 +177,7 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
             now: now,
             onChange: i.isManual ? () => unawaited(_changeMaturity(i)) : null,
           )
-        else if (i.isManual && i.kind == InvestmentKind.cdt)
+        else if (_asksDate(i))
           _NoMaturity(onSet: () => unawaited(_changeMaturity(i))),
         _Behavior(investment: i, now: now),
         _More(
@@ -187,6 +189,11 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
     );
   }
 }
+
+/// Un CDT a mano sin fecha: hay que preguntarla para poder avisar. En uno
+/// conectado la trae el banco.
+bool _asksDate(Investment i) =>
+    i.isManual && i.kind == InvestmentKind.cdt && i.maturity == null;
 
 /// Qué puede pasar con esta plata, en palabras simples.
 class _Behavior extends StatelessWidget {
@@ -200,7 +207,7 @@ class _Behavior extends StatelessWidget {
     final i = investment;
     return Section(
       title: 'Cómo se comporta',
-      first: i.maturity == null && i.kind != InvestmentKind.cdt,
+      first: i.maturity == null && !_asksDate(i),
       children: [
         SectionNote(i.kind.risk),
         FactList(
