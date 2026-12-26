@@ -23,7 +23,7 @@ Override _withOnly(int total) => accountsAre(
       ),
 );
 
-/// Inicio, Planes y Avisos.
+/// Inicio y Planes.
 final List<AppScreen> homeScreens = [
   const AppScreen('10-inicio-todo', Routes.home),
   AppScreen(
@@ -68,11 +68,6 @@ final List<AppScreen> homeScreens = [
   const AppScreen('17c-planes-presupuestos', Routes.budgets),
   const AppScreen('17d-planes-metas', Routes.goals),
   AppScreen(
-    '20-hoja-agregar',
-    Routes.home,
-    act: (t) => tapOn(t, find.byTooltip('Registrar o mover plata')),
-  ),
-  AppScreen(
     '26-hoja-explicacion',
     Routes.home,
     act: (t) => tapOn(t, find.byTooltip('Cómo lo calculamos')),
@@ -83,6 +78,4 @@ final List<AppScreen> homeScreens = [
   const AppScreen('43-meta-nueva', Routes.newGoal),
   AppScreen('44-meta-aportar', Routes.contribute('g-emergencia')),
   const AppScreen('45-recurrentes', Routes.recurring),
-  const AppScreen('96-avisos-ajustes', Routes.notificationSettings),
-  const AppScreen('97-notificaciones', Routes.notifications),
 ];

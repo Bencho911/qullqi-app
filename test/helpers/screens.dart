@@ -9,6 +9,7 @@ import 'package:inti/app/routes.dart';
 import 'pump.dart';
 import 'screens/acceso.dart';
 import 'screens/app_screen.dart';
+import 'screens/avisos.dart';
 import 'screens/cuentas.dart';
 import 'screens/inicio_planes.dart';
 import 'screens/movimientos.dart';
@@ -23,6 +24,7 @@ export 'screens/app_screen.dart' show AppScreen;
 final List<AppScreen> screens = [
   ...accessScreens,
   ...homeScreens,
+  ...noticeScreens,
   ...transactionScreens,
   ...accountScreens,
   ...peopleScreens,
