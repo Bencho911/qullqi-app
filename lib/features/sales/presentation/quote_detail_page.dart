@@ -64,7 +64,7 @@ String quoteText(Quote q) {
     return '${l.description}$each: ${Cop.format(l.amount)}';
   }
 
-  final until = Dates.dayMonth(q.validUntil);
+  final until = Dates.day(q.validUntil, q.issued);
   return [
     'Hola. Esta es la cotización ${q.number} para ${q.client}:',
     '',
@@ -135,11 +135,11 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     );
   }
 
-  Future<void> _markSent() => _setStatus(
-    QuoteStatus.sent,
-    done: 'Quedó como enviada',
-    failed: 'No pudimos guardarlo. Sigue como borrador.',
-  );
+  static const _sentDone = 'Quedó como enviada';
+  static const _sentFailed = 'No pudimos guardarlo. Sigue como borrador.';
+
+  Future<void> _markSent() =>
+      _setStatus(QuoteStatus.sent, done: _sentDone, failed: _sentFailed);
 
   Future<void> _reject() => _setStatus(
     QuoteStatus.rejected,
@@ -147,13 +147,62 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     failed: 'No pudimos guardarlo. Sigue esperando respuesta.',
   );
 
-  Future<void> _share(BuildContext button) => shareText(
-    button,
-    ref,
-    quoteText(_quote),
-    subject: 'Cotización ${_quote.number}',
-    copied: 'Copiamos la cotización para que la pegues en un mensaje',
-  );
+  Future<void> _share(BuildContext button) => _quote.status == QuoteStatus.draft
+      ? _shareDraft(button)
+      : shareText(
+          button,
+          ref,
+          quoteText(_quote),
+          subject: 'Cotización ${_quote.number}',
+          copied: 'Copiamos la cotización para que la pegues en un mensaje',
+        );
+
+  /// Al volver de compartir un borrador se ofrece marcarlo como enviado, en el
+  /// mismo paso. No se marca solo: abrir las opciones para compartir no prueba
+  /// que se envió.
+  Future<void> _shareDraft(BuildContext button) async {
+    final q = _quote;
+    final repo = ref.read(quotesRepositoryProvider);
+    final root = lastingContext(context);
+    final box = button.findRenderObject()! as RenderBox;
+    final bool shown;
+    try {
+      shown = await ref
+          .read(shareServiceProvider)
+          .text(
+            quoteText(q),
+            subject: 'Cotización ${q.number}',
+            // En iPad las opciones salen del botón.
+            origin: box.localToGlobal(Offset.zero) & box.size,
+          );
+    } on Object {
+      if (!root.mounted) return;
+      return showToast(
+        root,
+        'No pudimos abrir las opciones para compartir. Intenta de nuevo.',
+        kind: ToastKind.failed,
+      );
+    }
+    if (!root.mounted) return;
+    showToast(
+      root,
+      shown
+          ? '¿Ya se la enviaste a ${q.client}?'
+          : 'Copiamos la cotización para que la pegues en un mensaje',
+      kind: ToastKind.info,
+      actionLabel: 'Ya se la envié',
+      onAction: () => unawaited(
+        changeAndTell(
+          root,
+          () => repo.setStatus(q.id, QuoteStatus.sent),
+          done: _sentDone,
+          undo: () => repo.setStatus(q.id, QuoteStatus.draft),
+          undone: 'La cotización ${q.number} quedó como estaba',
+          failed: _sentFailed,
+        ),
+      ),
+    );
+  }
 
   Future<void> _delete() async {
     final q = _quote;
@@ -191,7 +240,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     final q = _quote;
     final now = ref.watch(nowProvider);
     final status = q.statusAt(now);
-    final until = Dates.dayMonth(q.validUntil);
+    final until = Dates.day(q.validUntil, now);
     final open = status == QuoteStatus.sent || status == QuoteStatus.expired;
 
     return AppPage.sky(
@@ -261,6 +310,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
                   RowTile(title: 'IVA del 19 %', value: RowAmount(q.iva))
                 else
                   const RowTile(title: 'Sin IVA'),
+                FactRow('La hiciste el', Dates.day(q.issued, now)),
               ],
             ),
           ],

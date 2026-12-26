@@ -332,6 +332,37 @@ void main() {
       expect(find.text('Estudio Alameda S.A.S.'), findsOneWidget);
     });
 
+    testWidgets('una pagada dice cuándo se hizo y cuándo vencía', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.invoice('f-40'));
+      Finder fact(String label, String value) => find.descendant(
+        of: find.widgetWithText(FactRow, label),
+        matching: find.text(value),
+      );
+      expect(fact('La hiciste el', '20 de septiembre'), findsOneWidget);
+      expect(fact('Vencía el', '5 de octubre'), findsOneWidget);
+    });
+
+    testWidgets('una de otro año dice el año', (tester) async {
+      final old = invoice(
+        '9',
+        'Tienda Ruda',
+        100000,
+        DateTime(2025, 11, 3),
+        due: DateTime(2025, 12, 3),
+      );
+      await openRoute(
+        tester,
+        Routes.invoice('9'),
+        overrides: [
+          FixedInvoices(() => Stream.value([old])).asOverride,
+        ],
+      );
+      expect(find.text('3 de noviembre de 2025'), findsOneWidget);
+      expect(find.text('3 de diciembre de 2025'), findsOneWidget);
+    });
+
     testWidgets('una que ya no existe ofrece volver a la lista', (
       tester,
     ) async {

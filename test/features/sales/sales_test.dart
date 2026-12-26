@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
@@ -10,6 +11,13 @@ import 'package:inti/features/sales/presentation/quote_detail_page.dart';
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 import '../business/support.dart';
+
+/// Un teléfono que no logra abrir las opciones para compartir.
+class _NoShare extends SharedOut {
+  @override
+  Future<bool> text(String text, {String? subject, Rect? origin}) =>
+      Future.error(Exception('sin opciones'));
+}
 
 /// Factura mensual de prueba.
 InvoiceTemplate template({
@@ -329,9 +337,60 @@ void main() {
       await tapText(tester, 'Compartir cotización');
       expect(shared.texts.single, contains('Sitio web de 5 secciones'));
       // Compartir no prueba que la mandó: eso lo dice la persona.
-      await tapText(tester, 'Ya se la envié');
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+      expect(
+        find.text('¿Ya se la enviaste a Boutique Chapinero?'),
+        findsOneWidget,
+      );
+      // La del aviso breve, sin buscar otra vez el botón.
+      await tester.tap(find.widgetWithText(TextButton, 'Ya se la envié'));
+      await tester.pumpAndSettle();
       expect(find.text('Quedó como enviada'), findsOneWidget);
       expect(find.text('El cliente la aceptó'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+    });
+
+    testWidgets('si no se pudo compartir, no pregunta si la envió', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.quote('q-2'),
+        overrides: [shareServiceProvider.overrideWithValue(_NoShare())],
+      );
+      await tapText(tester, 'Compartir cotización');
+      expect(
+        find.textContaining('No pudimos abrir las opciones'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('¿Ya se la enviaste'), findsNothing);
+      expect(find.textContaining('Es un borrador'), findsOneWidget);
+    });
+
+    testWidgets('compartir una que ya se envió no pregunta nada', (
+      tester,
+    ) async {
+      final shared = SharedOut();
+      await openRoute(
+        tester,
+        Routes.quote('q-3'),
+        overrides: [shared.asOverride],
+      );
+      await tapText(tester, 'Compartir cotización');
+      expect(shared.texts, hasLength(1));
+      expect(find.textContaining('¿Ya se la enviaste'), findsNothing);
+    });
+
+    testWidgets('dice cuándo se hizo', (tester) async {
+      await openRoute(tester, Routes.quote('q-3'));
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'La hiciste el'),
+          matching: find.text('19 de octubre'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('rechazarla se puede deshacer', (tester) async {
@@ -416,6 +475,10 @@ void main() {
       expect(headline('952.000 pesos'), findsOneWidget);
       expect(find.text('Registradas en octubre  1'), findsOneWidget);
       expect(find.text('La de octubre ya está registrada.'), findsOneWidget);
+      expect(
+        find.text('Mantenimiento web mensual. La próxima, el 5 de noviembre'),
+        findsOneWidget,
+      );
       expect(find.textContaining('no la emite ante la DIAN'), findsOneWidget);
       expect(find.textContaining('emitid'), findsNothing);
     });
@@ -429,6 +492,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('En pausa  1'), findsOneWidget);
+      // En pausa no toca ninguna.
+      expect(find.textContaining('La próxima'), findsNothing);
       await tapText(tester, 'Studio Norte');
       await tapText(tester, 'Reanudar');
       expect(find.text('Registradas en octubre  1'), findsOneWidget);

@@ -93,8 +93,8 @@ class IvaPage extends ConsumerWidget {
                       title: 'IVA de ${running.label}',
                       subtitle:
                           'Se cierra el '
-                          '${Dates.dayMonth(_lastDay(running.period))}. Se '
-                          'paga hacia el ${Dates.dayMonth(running.due)}',
+                          '${Dates.day(_lastDay(running.period), now)}. Se '
+                          'paga hacia el ${Dates.day(running.due, now)}',
                       value: RowAmount(running.toPay),
                       showChevron: false,
                     ),
@@ -122,7 +122,7 @@ class _IvaHeader extends StatelessWidget {
     final period = iva.period;
     final closed = period.closedOn(now);
     const horizon = MoneySummary.horizonDaysDefault;
-    final day = Dates.dayMonth(iva.due);
+    final day = Dates.day(iva.due, now);
     final left = daysBetween(now, iva.due);
     final when = left < 0
         ? 'La fecha de referencia fue el $day: confirma la tuya. Sigue '

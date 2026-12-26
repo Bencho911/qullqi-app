@@ -259,7 +259,11 @@ class _People extends ConsumerWidget {
                 RowGroup(
                   children: [
                     for (final i in people)
-                      _Person(i, onTap: () => _revoke(context, ref, i)),
+                      _Person(
+                        i,
+                        now: ref.watch(nowProvider),
+                        onTap: () => _revoke(context, ref, i),
+                      ),
                     RowTile(
                       leading: const LeadingIcon(AppIcons.addPerson),
                       title: 'Invitar a tu contador',
@@ -278,9 +282,10 @@ class _People extends ConsumerWidget {
 }
 
 class _Person extends StatelessWidget {
-  const _Person(this.invite, {required this.onTap});
+  const _Person(this.invite, {required this.now, required this.onTap});
 
   final AccountantInvite invite;
+  final DateTime now;
   final VoidCallback onTap;
 
   @override
@@ -289,7 +294,7 @@ class _Person extends StatelessWidget {
     final pending = i.status == InviteStatus.pending;
     final since =
         '${pending ? 'Invitación pendiente desde' : 'Con acceso desde'} el '
-        '${Dates.dayMonth(i.createdAt)}';
+        '${Dates.day(i.createdAt, now)}';
     final action = pending ? 'Quitar invitación' : 'Quitar acceso';
     return RowTile(
       leading: const LeadingIcon(AppIcons.person),

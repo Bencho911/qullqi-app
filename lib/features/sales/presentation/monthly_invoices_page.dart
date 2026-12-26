@@ -235,11 +235,14 @@ class _MonthlyRow extends StatelessWidget {
   final bool working;
   final VoidCallback onTap;
 
-  /// Cuándo toca la de este mes; `null` si ya se registró o está en pausa (el
-  /// título del grupo lo dice).
+  /// Cuándo toca la de este mes o, si ya se registró, la próxima. `null` en
+  /// pausa: no toca ninguna.
   String? _when() {
     if (working) return 'Registrando…';
-    if (!template.pendingThisMonth(now)) return null;
+    if (!template.active) return null;
+    if (!template.pendingThisMonth(now)) {
+      return 'La próxima, el ${Dates.day(template.nextIssue(now), now)}';
+    }
     final day = template.dayThisMonth(now);
     return switch (daysBetween(now, day)) {
       < 0 => 'Tocaba el ${Dates.dayMonth(day)}',
