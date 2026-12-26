@@ -45,12 +45,19 @@ class Ledger {
   /// Lo que se borró y no ha vuelto.
   final _removed = <String>{};
 
+  /// Los envíos que ya se pidieron, y los que van en camino.
+  final _asked = <String>{};
+  final _sending = OneAtATime();
+
   /// Id único local (el backend asignará el definitivo).
   String newId(String prefix) =>
       '$prefix-${now().microsecondsSinceEpoch}-${_seq++}';
 
   /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo. Sin [date]
   /// fue ahora mismo.
+  ///
+  /// [requestId] es el número del envío (ver `RequestKey`): si la respuesta se
+  /// perdió y la persona vuelve a intentarlo, no queda dos veces.
   Future<Transaction> record({
     required TransactionKind kind,
     required int amount,
@@ -60,25 +67,35 @@ class Ledger {
     String? title,
     String? note,
     DateTime? date,
-  }) async {
+    String? requestId,
+  }) {
     assert(kind != TransactionKind.transfer, 'Los traslados usan move()');
     assert(amount > 0, 'El monto debe ser positivo');
-    final tx = Transaction(
-      id: newId('m'),
-      title: (title?.trim().isNotEmpty ?? false)
-          ? title!.trim()
-          : Categories.byId(categoryId).name,
-      amount: amount,
-      kind: kind,
-      accountId: accountId,
-      categoryId: categoryId,
-      ownership: ownership,
-      date: date ?? now(),
-      note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
-      source: TransactionSource.manual,
-    );
-    await post(tx);
-    return tx;
+    final id = requestId == null ? newId('m') : 'm-$requestId';
+    return _sending.run(id, 'record', () async {
+      if (!_asked.add(id)) {
+        final done = (await currentOf(transactions.watch()))
+            .where((t) => t.id == id)
+            .firstOrNull;
+        if (done != null) return done;
+      }
+      final tx = Transaction(
+        id: id,
+        title: (title?.trim().isNotEmpty ?? false)
+            ? title!.trim()
+            : Categories.byId(categoryId).name,
+        amount: amount,
+        kind: kind,
+        accountId: accountId,
+        categoryId: categoryId,
+        ownership: ownership,
+        date: date ?? now(),
+        note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
+        source: TransactionSource.manual,
+      );
+      await post(tx);
+      return tx;
+    });
   }
 
   /// Anota [tx] y mueve los saldos que le tocan. Si algo falla no queda nada:
@@ -108,6 +125,37 @@ class Ledger {
       }
     } on Object {
       _removed.remove(tx.id);
+      rethrow;
+    }
+  }
+
+  /// Borra muchos de una sola vez (lo que trajo un extracto). Quedan borrados
+  /// todos o ninguno.
+  ///
+  /// Se borran como están ahora: si uno se marcó después como traslado a una
+  /// cuenta que se lleva a mano, el saldo de esa cuenta también vuelve.
+  Future<void> removeAll(Iterable<String> ids) async {
+    final wanted = {
+      for (final id in ids)
+        if (!_removed.contains(id)) id,
+    };
+    if (wanted.isEmpty) return;
+    final gone = [
+      for (final t in await currentOf(transactions.watch()))
+        if (wanted.contains(t.id)) t,
+    ];
+    final effects = [for (final t in gone) ...await _effectsOf(t)];
+    _removed.addAll(wanted);
+    try {
+      await transactions.deleteAll(wanted);
+      try {
+        await _move(revert: effects);
+      } on Object {
+        await transactions.addAll(gone);
+        rethrow;
+      }
+    } on Object {
+      _removed.removeAll(wanted);
       rethrow;
     }
   }
