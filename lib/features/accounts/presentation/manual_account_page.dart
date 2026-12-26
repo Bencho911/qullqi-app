@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/ownership_field.dart';
@@ -12,6 +14,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/presentation/account_request.dart';
 
 /// Tipos que se pueden llevar a mano, del más común al menos.
 const List<AccountKind> _kinds = [
@@ -23,13 +26,11 @@ const List<AccountKind> _kinds = [
 
 /// Agregar una cuenta a mano: efectivo, una cooperativa o un banco que no se
 /// conecta. Su saldo cambia con lo que la persona registra.
+///
+/// Si quien la abrió espera la cuenta ([AccountRequest]), empieza con lo que ya
+/// se sabe de ella y al guardar vuelve ahí; si no, abre su detalle.
 class ManualAccountPage extends ConsumerStatefulWidget {
-  const ManualAccountPage({super.key, this.name, this.kind, this.ownership});
-
-  /// Lo que ya se sabe al llegar desde "Conectar un banco".
-  final String? name;
-  final AccountKind? kind;
-  final Ownership? ownership;
+  const ManualAccountPage({super.key});
 
   @override
   ConsumerState<ManualAccountPage> createState() => _ManualAccountPageState();
@@ -37,19 +38,22 @@ class ManualAccountPage extends ConsumerStatefulWidget {
 
 class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
     with BusyAction {
+  late final AccountRequest? _request = AccountRequest.of(context);
+  final _key = RequestKey();
+
   /// La primera cuenta a mano casi siempre es el efectivo.
   late final AccountKind _firstKind =
-      widget.kind ??
+      _request?.kind ??
       ((ref.read(accountsProvider).value ?? const <Account>[]).any(
             (a) => a.kind == AccountKind.cash,
           )
           ? AccountKind.savings
           : AccountKind.cash);
   late final String _firstName =
-      widget.name ??
+      _request?.name ??
       (_firstKind == AccountKind.cash ? AccountKind.cash.label : '');
   late final Ownership _firstOwnership =
-      widget.ownership ??
+      _request?.ownership ??
       (ref.read(scopeProvider) == Scope.business
           ? Ownership.business
           : Ownership.personal);
@@ -76,7 +80,7 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
   }
 
   String? get _nameError => _name.text.trim().length < 2
-      ? 'Escribe cómo la llamas, por ejemplo "Confiar".'
+      ? 'Escribe cómo la llamas, por ejemplo «Confiar».'
       : null;
 
   /// El saldo se guarda en pesos, al cambio de referencia.
@@ -102,7 +106,8 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
   Future<void> _save() async {
     setState(() => _tried = true);
     if (_nameError != null) return revealErrors(context);
-    Account? account;
+    final last4 = _isCash ? '' : _last4.text;
+    late final Account account;
     final ok = await runBusy(
       () async => account = await ref
           .read(accountsRepositoryProvider)
@@ -111,14 +116,29 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
             kind: _kind,
             balance: _inPesos,
             ownership: _ownership,
-            last4: _isCash ? '' : _last4.text,
+            last4: last4,
             currency: _currency,
+            requestId: _key.of((
+              _name.text,
+              _kind,
+              _inPesos,
+              _ownership,
+              last4,
+              _currency,
+            )),
           ),
       failed: 'No pudimos agregar la cuenta. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    showToast(context, 'Agregamos ${account!.shortName}');
-    context.finishTo(Routes.account(account!.id));
+    final request = _request;
+    if (request?.quiet ?? false) {
+      Haptics.commit();
+    } else {
+      showToast(context, 'Agregamos ${account.shortName}');
+    }
+    request == null
+        ? context.finishTo(Routes.account(account.id))
+        : context.finish(account.id);
   }
 
   @override

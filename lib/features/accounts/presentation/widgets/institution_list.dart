@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -19,6 +17,7 @@ class InstitutionList extends ConsumerWidget {
     required this.query,
     required this.onQuery,
     required this.onPick,
+    required this.onReconnect,
     required this.onByHand,
     super.key,
   });
@@ -26,6 +25,9 @@ class InstitutionList extends ConsumerWidget {
   final String query;
   final ValueChanged<String> onQuery;
   final ValueChanged<Institution> onPick;
+
+  /// Renovar el permiso de una que ya está: conectarla otra vez la duplicaría.
+  final ValueChanged<Account> onReconnect;
 
   /// Agregar a mano un banco de la lista, o uno que solo se sabe cómo se
   /// llama.
@@ -71,11 +73,7 @@ class InstitutionList extends ConsumerWidget {
           RowGroup(
             children: [
               for (final i in ready)
-                _bank(
-                  context,
-                  i,
-                  linked.where((a) => a.institution == i.name).toList(),
-                ),
+                _bank(i, linked.where((a) => a.institution == i.name).toList()),
             ],
           ),
         if (later.isNotEmpty)
@@ -111,7 +109,7 @@ class InstitutionList extends ConsumerWidget {
     );
   }
 
-  Widget _bank(BuildContext context, Institution i, List<Account> mine) {
+  Widget _bank(Institution i, List<Account> mine) {
     final expired = mine
         .where((a) => a.status == ConnectionStatus.needsReconnect)
         .firstOrNull;
@@ -124,10 +122,7 @@ class InstitutionList extends ConsumerWidget {
           : mine.isNotEmpty
           ? const Tag('Ya conectado', tone: TagTone.info)
           : null,
-      // Con el permiso vencido se renueva: conectar otra vez la duplicaría.
-      onTap: expired != null
-          ? () => context.pushReplacement(Routes.reconnect(expired.id))
-          : () => onPick(i),
+      onTap: expired != null ? () => onReconnect(expired) : () => onPick(i),
     );
   }
 }

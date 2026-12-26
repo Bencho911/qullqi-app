@@ -1,43 +1,27 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
-import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
-
-/// En cuántos meses vence un CDT; 0 es "no sé".
-const List<int> _terms = [0, 1, 3, 6, 12];
-
-String _termLabel(int months) => months == 0 ? 'No sé' : Dates.span(months);
-
-/// El mismo día, [months] meses después; si ese mes es más corto, su último
-/// día.
-DateTime _inMonths(DateTime from, int months) {
-  final last = DateTime(from.year, from.month + months + 1, 0);
-  return DateTime(last.year, last.month, math.min(from.day, last.day));
-}
+import 'package:inti/features/investments/presentation/investment_request.dart';
+import 'package:inti/features/investments/presentation/widgets/maturity_field.dart';
+import 'package:inti/features/investments/presentation/widgets/rate_field.dart';
 
 /// Agregar una inversión a mano: cripto, una cooperativa o lo que no se
 /// conecta. Su valor cambia cuando la persona lo actualiza.
+///
+/// Desde "Conectar un banco o fondo" ([InvestmentRequest]) empieza con lo que
+/// ya se sabe y al guardar vuelve allá.
 class AddInvestmentPage extends ConsumerStatefulWidget {
-  const AddInvestmentPage({super.key, this.place, this.kind, this.ownership});
-
-  /// Lo que ya se sabe al llegar desde "Conectar un banco o fondo".
-  final String? place;
-  final InvestmentKind? kind;
-  final Ownership? ownership;
+  const AddInvestmentPage({super.key});
 
   @override
   ConsumerState<AddInvestmentPage> createState() => _AddInvestmentPageState();
@@ -45,15 +29,17 @@ class AddInvestmentPage extends ConsumerStatefulWidget {
 
 class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
     with BusyAction {
-  late final InvestmentKind _firstKind = widget.kind ?? InvestmentKind.cdt;
+  late final InvestmentRequest? _request = InvestmentRequest.of(context);
+  final _key = RequestKey();
+  late final InvestmentKind _firstKind = _request?.kind ?? InvestmentKind.cdt;
   late final Ownership _firstOwnership =
-      widget.ownership ??
+      _request?.ownership ??
       (ref.read(scopeProvider) == Scope.business
           ? Ownership.business
           : Ownership.personal);
 
   final _name = TextEditingController();
-  late final _place = TextEditingController(text: widget.place);
+  late final _place = TextEditingController(text: _request?.place);
   final _rate = TextEditingController();
   final _placeFocus = FocusNode();
   final _investedFocus = FocusNode();
@@ -63,7 +49,7 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
   late Ownership _ownership = _firstOwnership;
   int? _invested;
   int? _value;
-  int _months = 0;
+  DateTime? _maturity;
   bool _tried = false;
 
   bool get _isCdt => _kind == InvestmentKind.cdt;
@@ -80,31 +66,22 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
     super.dispose();
   }
 
-  /// La tasa como fracción (9,8 -> 0.098); `null` si no hay o no se entiende.
-  double? get _rateValue {
-    final v = double.tryParse(_rate.text.trim().replaceAll(',', '.'));
-    return v == null || v <= 0 || v > 100 ? null : v / 100;
-  }
-
   String? get _nameError => _name.text.trim().length < 2
-      ? 'Ponle un nombre para reconocerla, por ejemplo "Bitcoin".'
+      ? 'Ponle un nombre para reconocerla, por ejemplo «Bitcoin».'
       : null;
 
   String? get _investedError =>
       (_invested ?? 0) <= 0 ? 'Escribe cuánto pusiste.' : null;
 
-  String? get _rateError =>
-      _isCdt && _rate.text.trim().isNotEmpty && _rateValue == null
-      ? 'Escribe un porcentaje entre 0 y 100, como 9,8.'
-      : null;
+  String? get _rateError => _isCdt ? rateError(_rate.text) : null;
 
   bool get _dirty =>
       _name.text.isNotEmpty ||
-      _place.text != (widget.place ?? '') ||
+      _place.text != (_request?.place ?? '') ||
       _rate.text.isNotEmpty ||
       (_invested ?? 0) > 0 ||
       (_value ?? 0) > 0 ||
-      _months != 0 ||
+      _maturity != null ||
       _kind != _firstKind ||
       _ownership != _firstOwnership;
 
@@ -113,8 +90,12 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
     if (_nameError != null || _investedError != null || _rateError != null) {
       return revealErrors(context);
     }
-    final now = ref.read(clockProvider)();
-    Investment? added;
+    final invested = _invested!;
+    // Sin valor de hoy, se parte de lo que pusiste.
+    final value = (_value ?? 0) > 0 ? _value! : invested;
+    final maturity = _isCdt ? _maturity : null;
+    final rate = _isCdt ? rateFrom(_rate.text) : null;
+    late final Investment added;
     final ok = await runBusy(
       () async => added = await ref
           .read(investmentsRepositoryProvider)
@@ -122,18 +103,29 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
             name: _name.text,
             kind: _kind,
             institution: _place.text,
-            invested: _invested!,
-            // Sin valor de hoy, se parte de lo que pusiste.
-            value: (_value ?? 0) > 0 ? _value! : _invested!,
+            invested: invested,
+            value: value,
             ownership: _ownership,
-            maturity: _isCdt && _months > 0 ? _inMonths(now, _months) : null,
-            annualRate: _isCdt ? _rateValue : null,
+            maturity: maturity,
+            annualRate: rate,
+            requestId: _key.of((
+              _name.text,
+              _kind,
+              _place.text,
+              invested,
+              value,
+              _ownership,
+              maturity,
+              rate,
+            )),
           ),
       failed: 'No pudimos agregar la inversión. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
-    showToast(context, 'Agregamos ${added!.name}');
-    context.finishTo(Routes.investment(added!.id));
+    showToast(context, 'Agregamos ${added.name}');
+    // La lista de bancos la abrió: ella se cierra y lleva al detalle.
+    if (_request != null) return context.finish(added.id);
+    context.finishTo(Routes.investment(added.id));
   }
 
   @override
@@ -219,38 +211,18 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
           ),
           if (_isCdt) ...[
             const SizedBox(height: AppSpace.lg),
-            AppField(
-              label: '¿Qué porcentaje te paga al año? (opcional)',
+            RateField(
               controller: _rate,
               focusNode: _rateFocus,
-              hint: '9,8',
-              suffix: const _PercentSign(),
               error: _tried ? _rateError : null,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
-                LengthLimitingTextInputFormatter(5),
-              ],
-              onChanged: (_) => setState(() {}),
+              onChanged: () => setState(() {}),
             ),
             const SizedBox(height: AppSpace.lg),
-            const FieldLabel('¿En cuánto tiempo vence?'),
-            ChoiceChips<int>(
-              label: '¿En cuánto tiempo vence?',
-              options: [for (final m in _terms) Choice(m, _termLabel(m))],
-              selected: _months,
-              onSelected: (m) => setState(() => _months = m),
+            MaturityField(
+              value: _maturity,
+              now: now,
+              onChanged: (d) => setState(() => _maturity = d),
             ),
-            if (_months > 0)
-              Padding(
-                padding: AppSpace.side,
-                child: FieldMessage(
-                  help: 'Vence el ${Dates.day(_inMonths(now, _months), now)}.',
-                ),
-              ),
           ],
           const SizedBox(height: AppSpace.lg),
           OwnershipField(
@@ -261,21 +233,4 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
       ),
     );
   }
-}
-
-/// La pregunta ya dice "porcentaje": el signo es solo para la vista.
-class _PercentSign extends StatelessWidget {
-  const _PercentSign();
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Center(
-      widthFactor: 1,
-      heightFactor: 1,
-      child: Text(
-        '%',
-        style: AppTypography.heading.copyWith(color: context.colors.inkMuted),
-      ),
-    ),
-  );
 }

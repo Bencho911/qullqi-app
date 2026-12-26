@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -25,7 +24,7 @@ class SourceList extends ConsumerWidget {
   final String query;
   final ValueChanged<String> onQuery;
   final ValueChanged<InvestmentSource> onPick;
-  final void Function([String? place]) onByHand;
+  final void Function([String? place, InvestmentSource? source]) onByHand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,7 +85,7 @@ class SourceList extends ConsumerWidget {
                       name: s.name,
                       badge: s.badge,
                       detail: 'Agrégala a mano',
-                      onTap: () => onByHand(s.name),
+                      onTap: () => onByHand(s.name, s),
                     ),
                 ],
               ),
@@ -125,7 +124,7 @@ class SourceList extends ConsumerWidget {
           : null,
       onTap: expired != null
           // Ahí mismo se reconecta.
-          ? () => context.pushReplacement(Routes.investment(expired.id))
+          ? () => context.finishTo(Routes.investment(expired.id))
           : mine.isNotEmpty
           ? null
           : () => onPick(s),

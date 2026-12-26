@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
@@ -31,16 +32,21 @@ abstract interface class AccountsRepository {
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
   /// [ownership] dice si la plata es personal o del negocio.
+  ///
+  /// Si se pierde la respuesta, no se sabe si quedó. Repetir la misma solicitud
+  /// con su [requestId] devuelve la cuenta que ya se creó en vez de otra igual.
   Future<Account> connect(
     Institution institution, {
     required bool payments,
     Ownership ownership = Ownership.personal,
+    String? requestId,
   });
 
   /// Renueva el permiso de una cuenta cuyo acceso venció.
   Future<void> reconnect(String accountId);
 
-  /// Agrega una cuenta registrada a mano (efectivo, cooperativas…).
+  /// Agrega una cuenta registrada a mano (efectivo, cooperativas…). Con el
+  /// mismo [requestId] devuelve la que ya se agregó.
   Future<Account> addManual({
     required String name,
     required AccountKind kind,
@@ -48,6 +54,7 @@ abstract interface class AccountsRepository {
     required Ownership ownership,
     String last4,
     Currency currency,
+    String? requestId,
   });
 
   /// Quita la cuenta de Inti y revoca el permiso con el banco.
@@ -94,9 +101,11 @@ final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
   final business = ref.watch(currentUserProvider.select((u) => u.hasBusiness));
   final accounts = ref.watch(accountsProvider);
   if (business) return accounts;
-  return accounts.whenData(
-    (all) => [
-      for (final a in all)
+  // Conserva lo que ya se veía si una actualización falla.
+  return combineAsync(
+    [accounts],
+    () => [
+      for (final a in accounts.requireValue)
         if (a.ownership == Ownership.personal) a,
     ],
   );
@@ -153,15 +162,32 @@ class MockAccountsRepository implements AccountsRepository {
 
   int _seq = 0;
 
+  /// Lo que se creó con cada `requestId`: repetir el envío no crea otra igual.
+  final Map<String, String> _byRequest = {};
+
   void _emit() => _changes.add(List.unmodifiable(_items));
+
+  Account? _made(String? requestId) {
+    final id = _byRequest[requestId];
+    return _items.where((a) => a.id == id).firstOrNull;
+  }
+
+  Account _create(Account account, String? requestId) {
+    if (requestId != null) _byRequest[requestId] = account.id;
+    _items = [..._items, account];
+    _emit();
+    return account;
+  }
 
   @override
   Future<Account> connect(
     Institution institution, {
     required bool payments,
     Ownership ownership = Ownership.personal,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency * 3);
+    if (_made(requestId) case final made?) return made;
     if (!institution.available) {
       throw ConnectionFailure(
         '${institution.name} todavía no se conecta a Inti.',
@@ -173,21 +199,21 @@ class MockAccountsRepository implements AccountsRepository {
         'Lulo Bank no respondió. Puede ser algo temporal de su lado.',
       );
     }
-    final account = Account(
-      id: '${institution.id}-${_seq++}',
-      institution: institution.name,
-      badge: institution.badge,
-      kind: institution.kind,
-      last4: (1000 + institution.name.length * 731 % 9000).toString(),
-      ownership: ownership,
-      balance: 640000 + institution.name.length * 15000,
-      status: ConnectionStatus.connected,
-      lastSync: now(),
-      paymentsEnabled: payments && institution.supportsPayments,
+    return _create(
+      Account(
+        id: '${institution.id}-${_seq++}',
+        institution: institution.name,
+        badge: institution.badge,
+        kind: institution.kind,
+        last4: (1000 + institution.name.length * 731 % 9000).toString(),
+        ownership: ownership,
+        balance: 640000 + institution.name.length * 15000,
+        status: ConnectionStatus.connected,
+        lastSync: now(),
+        paymentsEnabled: payments && institution.supportsPayments,
+      ),
+      requestId,
     );
-    _items = [..._items, account];
-    _emit();
-    return account;
   }
 
   @override
@@ -211,23 +237,25 @@ class MockAccountsRepository implements AccountsRepository {
     required Ownership ownership,
     String last4 = '',
     Currency currency = Currency.cop,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency);
-    final account = Account(
-      id: 'manual-${_seq++}',
-      institution: name.trim(),
-      kind: kind,
-      last4: last4,
-      ownership: ownership,
-      balance: balance,
-      status: ConnectionStatus.manual,
-      lastSync: now(),
-      currency: currency,
-      rate: ExchangeRates.of(currency),
+    if (_made(requestId) case final made?) return made;
+    return _create(
+      Account(
+        id: 'manual-${_seq++}',
+        institution: name.trim(),
+        kind: kind,
+        last4: last4,
+        ownership: ownership,
+        balance: balance,
+        status: ConnectionStatus.manual,
+        lastSync: now(),
+        currency: currency,
+        rate: ExchangeRates.of(currency),
+      ),
+      requestId,
     );
-    _items = [..._items, account];
-    _emit();
-    return account;
   }
 
   @override

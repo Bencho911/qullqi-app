@@ -8,6 +8,7 @@ import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/accounts/domain/initials.dart';
 
 /// Tipos de inversión que la persona puede registrar o conectar.
 ///
@@ -117,35 +118,65 @@ class Investment {
   /// "Bancolombia" o el nombre si no hay entidad.
   String get place => institution ?? name;
 
-  String get initials {
-    if (badge != null) return badge!;
-    final words = place.split(' ').where((w) => w.isNotEmpty).toList();
-    if (words.length == 1) {
-      final w = words.first;
-      return (w.length < 2 ? w : w.substring(0, 2)).toUpperCase();
-    }
-    return '${words[0][0]}${words[1][0]}'.toUpperCase();
+  String get initials => badge ?? initialsOf(place, orElse: kind.label);
+
+  /// Vencía y se renovó: empieza otro plazo, hasta [until], el mismo día en que
+  /// se acababa el anterior.
+  ///
+  /// [value] es con cuánto se renovó y [added], cuánto de eso es plata nueva.
+  /// Lo que pusiste solo cambia por la plata que entra o sale: sin eso, una
+  /// renovación con más plata se vería como una ganancia, y sacar una parte,
+  /// como una pérdida. [annualRate] es la del plazo nuevo; `null` si no se
+  /// sabe.
+  Investment renewed({
+    required DateTime until,
+    required int value,
+    required DateTime now,
+    int added = 0,
+    double? annualRate,
+  }) {
+    final today = dateOnly(now);
+    final start = maturity;
+    return copyWith(
+      invested: math.min(invested, value - added) + added,
+      value: value,
+      openedOn: start == null || start.isAfter(today) ? today : start,
+      maturity: until,
+      annualRate: () => annualRate,
+      lastSync: now,
+    );
   }
 
   Investment copyWith({
+    int? invested,
     int? value,
+    DateTime? openedOn,
     ConnectionStatus? status,
     DateTime? lastSync,
+    DateTime? maturity,
+    double? Function()? annualRate,
   }) => Investment(
     id: id,
     name: name,
     kind: kind,
     ownership: ownership,
-    invested: invested,
+    invested: invested ?? this.invested,
     value: value ?? this.value,
-    openedOn: openedOn,
+    openedOn: openedOn ?? this.openedOn,
     status: status ?? this.status,
     lastSync: lastSync ?? this.lastSync,
     institution: institution,
     badge: badge,
-    maturity: maturity,
-    annualRate: annualRate,
+    maturity: maturity ?? this.maturity,
+    annualRate: annualRate == null ? this.annualRate : annualRate(),
   );
+}
+
+/// El mismo día, [months] meses después; si ese mes es más corto, su último
+/// día.
+DateTime inMonths(DateTime from, int months) {
+  final last = DateTime(from.year, from.month + months + 1, 0);
+  return DateTime(last.year, last.month, math.min(from.day, last.day));
 }
 
 /// Qué parte del portafolio es de un tipo.
