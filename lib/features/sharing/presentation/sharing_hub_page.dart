@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
-import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_overview.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
@@ -29,42 +28,52 @@ class SharingHubPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return switch (ref.watch(sharingOverviewProvider)) {
-      AsyncValue(:final value?) when value.empty => AppPage(
+    void retry() => retryAll(ref, sharingSources);
+    final stale = FreshnessNotice([...sharingSources, sharedGoalsProvider]);
+    // Las metas no cambian la cifra, así que no la detienen; pero se piden al
+    // tiempo: si esperaran su turno, tardarían el doble.
+    final goals = ref.watch(sharedGoalsProvider);
+    return switch (ref.watch(sharingOverviewProvider).settled) {
+      AsyncValue(:final value?) when value.empty => AppPage.sky(
         title: _title,
+        header: const SizedBox.shrink(),
         children: [
           StateView(
             title: 'Cuentas claras con tu gente',
             message:
                 'Reparte los gastos de la casa o de un viaje y anota lo que te '
                 'deben. Inti saca las cuentas.',
-            actionLabel: 'Crear un grupo',
+            actionLabel: 'Crear grupo',
             onAction: () => unawaited(context.push(Routes.newGroup)),
           ),
-          _Places(value),
+          stale,
+          _Places(value, goals: goals),
         ],
       ),
       AsyncValue(:final value?) => AppPage.sky(
         title: _title,
         header: _Header(value),
         children: [
+          stale,
           if (value.open.isNotEmpty) _OpenAccounts(value.open),
-          _Places(value, first: value.open.isEmpty),
+          _Places(value, goals: goals, first: value.open.isEmpty),
         ],
       ),
-      AsyncError() => AppPage(
+      AsyncError(:final isLoading) => AppPage.sky(
         title: _title,
+        header: const SizedBox.shrink(),
         children: [
           LoadError(
             what: 'lo que compartes',
-            onRetry: () => retryAll(ref, sharingSources),
+            retrying: isLoading,
+            onRetry: retry,
           ),
         ],
       ),
-      _ => const AppPage.sky(
+      _ => AppPage.sky(
         title: _title,
-        header: SkySkeleton(chart: AppSpace.section, ground: 84),
-        children: [LoadingRows(what: 'lo que compartes')],
+        header: const SkySkeleton(chart: AppSpace.section, ground: 84),
+        children: [LoadingRows(what: 'lo que compartes', onRetry: retry)],
       ),
     };
   }
@@ -111,7 +120,9 @@ class _Header extends StatelessWidget {
               for (final a in open)
                 Standing(
                   id: a.group?.group.id ?? a.name,
-                  name: firstName(a.name),
+                  name: a.group == null
+                      ? firstName(a.name)
+                      : shortGroupName(a.name),
                   level: -a.net,
                   avatar: _avatarOf(a),
                 ),
@@ -127,28 +138,40 @@ Widget _avatarOf(OpenAccount a) => switch (a.group) {
   null => PersonAvatar(a.name),
 };
 
-/// Con quién falta quedar a mano, de lo más grande a lo más pequeño.
+/// Con quién falta quedar a mano: quiénes te deben y a quiénes les debes, cada
+/// lado con su título para que no se confundan. De mayor a menor.
 class _OpenAccounts extends StatelessWidget {
   const _OpenAccounts(this.open);
 
   final List<OpenAccount> open;
 
-  static const int _shown = 6;
+  /// Cuántas caben de cada lado. Se cuentan aparte: lo poco que debes no se
+  /// puede perder detrás de lo mucho que te deben.
+  static const int _shown = 4;
 
   @override
   Widget build(BuildContext context) {
-    final more = open.length - _shown;
-    return Section(
-      title: 'Para quedar a mano',
-      count: open.length,
-      first: true,
+    final sides = [
+      (DebtDirection.theyOweMe.label, open.where((a) => a.net > 0).toList()),
+      (DebtDirection.iOwe.label, open.where((a) => a.net < 0).toList()),
+    ].where((side) => side.$2.isNotEmpty);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RowGroup(children: [for (final a in open.take(_shown)) _OpenRow(a)]),
-        if (more > 0)
-          SectionNote(
-            more == 1
-                ? 'Y 1 más entre tus grupos y tus deudas.'
-                : 'Y $more más entre tus grupos y tus deudas.',
+        for (final (i, (title, accounts)) in sides.indexed)
+          Section(
+            title: title,
+            first: i == 0,
+            children: [
+              RowGroup(
+                children: [for (final a in accounts.take(_shown)) _OpenRow(a)],
+              ),
+              if (accounts.length > _shown)
+                SectionNote(
+                  'Y ${accounts.length - _shown} más entre tus grupos y tus '
+                  'deudas.',
+                ),
+            ],
           ),
       ],
     );
@@ -165,6 +188,8 @@ class _OpenRow extends StatelessWidget {
     final a = account;
     final group = a.group;
     final owed = a.net > 0;
+    // Al oírla suelta, la fila dice de qué lado va: el título de arriba ya
+    // pasó.
     final side = switch ((group == null, owed)) {
       (true, true) => 'Te debe',
       (true, false) => 'Le debes',
@@ -186,18 +211,7 @@ class _OpenRow extends StatelessWidget {
           group == null ? Routes.personDebts : Routes.group(group.group.id),
         ),
       ),
-      value: Column(
-        crossAxisAlignment: isLargeText(context)
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.end,
-        children: [
-          Text(
-            side,
-            style: AppTypography.small.copyWith(color: context.colors.inkMuted),
-          ),
-          MoneyText(a.net.abs(), animate: false),
-        ],
-      ),
+      value: MoneyText(a.net.abs(), animate: false),
     );
   }
 
@@ -220,19 +234,17 @@ class _OpenRow extends StatelessWidget {
 
 /// A dónde ir, con lo que hay en cada sitio.
 class _Places extends ConsumerWidget {
-  const _Places(this.overview, {this.first = false});
+  const _Places(this.overview, {required this.goals, this.first = false});
 
   final SharingOverview overview;
+  final AsyncValue<List<SharedGoal>> goals;
   final bool first;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void go(String route) => unawaited(context.push(route));
-    final groups = overview.groups.length;
+    final groups = [for (final g in overview.groups) g.group.name];
     final debts = overview.debts.where((d) => !d.settled).length;
-    // Las metas no cambian la cifra: si aún no llegan, la fila lleva a verlas
-    // sin inventar cuántas hay.
-    final goals = _goals(ref.watch(sharedGoalsProvider).value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -245,11 +257,9 @@ class _Places extends ConsumerWidget {
                 RowTile(
                   leading: const LeadingIcon(AppIcons.people),
                   title: 'Grupos',
-                  subtitle: switch (groups) {
-                    0 => 'La casa, un viaje, una salida',
-                    1 => '1 grupo',
-                    _ => '$groups grupos',
-                  },
+                  subtitle: groups.isEmpty
+                      ? 'La casa, un viaje, una salida'
+                      : someOf(groups),
                   onTap: () => go(Routes.groups),
                 ),
                 RowTile(
@@ -267,10 +277,11 @@ class _Places extends ConsumerWidget {
                 RowTile(
                   leading: const LeadingIcon(AppIcons.sharedGoal),
                   title: 'Metas compartidas',
-                  subtitle: goals,
-                  semanticLabel:
-                      'Metas compartidas. ${Cop.spokenIn(goals) ?? goals}',
-                  onTap: () => go(Routes.sharedGoals),
+                  subtitle: _savedTogether(goals),
+                  onTap: () {
+                    if (goals.failed) ref.invalidate(sharedGoalsProvider);
+                    go(Routes.sharedGoals);
+                  },
                 ),
                 RowTile(
                   leading: const LeadingIcon(AppIcons.split),
@@ -292,11 +303,18 @@ class _Places extends ConsumerWidget {
     );
   }
 
-  static String _goals(List<SharedGoal>? goals) {
-    if (goals == null || goals.isEmpty) return 'Ahorrar entre varias personas';
-    final saved = Cop.format(goals.fold<int>(0, (sum, g) => sum + g.saved));
-    return goals.length == 1
-        ? 'Llevan $saved para ${goals.single.name}'
-        : 'Llevan $saved en ${goals.length} metas';
-  }
+  /// No saber cuántas metas hay no es lo mismo que no tener ninguna.
+  static String _savedTogether(AsyncValue<List<SharedGoal>> goals) =>
+      switch (goals.settled) {
+        AsyncValue(value: []) => 'Ahorrar entre varias personas',
+        AsyncValue(:final value?) when value.length == 1 =>
+          'Llevan ${_saved(value)} para ${value.single.name}',
+        AsyncValue(:final value?) =>
+          'Llevan ${_saved(value)} en ${value.length} metas',
+        AsyncError() => 'No pudimos cargarlas. Toca para reintentar',
+        _ => 'Cargando…',
+      };
+
+  static String _saved(List<SharedGoal> goals) =>
+      Cop.format(goals.fold<int>(0, (sum, g) => sum + g.saved));
 }

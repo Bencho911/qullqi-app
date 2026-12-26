@@ -23,21 +23,39 @@ String joinNames(List<String> names) {
   return '${names.sublist(0, names.length - 1).join(', ')} $and\u00A0$last';
 }
 
+/// Los primeros [max] y cuántos faltan: "Casa, Viaje a Cartagena y 2 más".
+String someOf(List<String> names, {int max = 3}) => names.length <= max
+    ? joinNames(names)
+    : '${names.take(max - 1).join(', ')} y ${names.length - max + 1} más';
+
 /// Primera letra en mayúscula, para empezar una línea con una frase.
 String capital(String s) =>
     s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
+/// El nombre de un grupo donde no cabe completo: la primera palabra que dice
+/// algo. "La oficina" es "Oficina", no "La".
+String shortGroupName(String name) {
+  const fillers = {
+    'el', 'la', 'los', 'las', 'un', 'una', 'mi', 'mis', //
+    'de', 'del', 'en', 'con', 'para',
+  };
+  final words = name.trim().split(RegExp(r'\s+'));
+  return capital(
+    words.firstWhere(
+      (w) => !fillers.contains(w.toLowerCase()),
+      orElse: () => words.first,
+    ),
+  );
+}
+
 /// "Laura, Andrés y tú": los demás primero y tú de último. Si son más de
 /// [max], el resto se cuenta: "Laura, Andrés y 5 más".
 String namesOf(Iterable<Person> people, {int max = 4}) {
-  final names = [
+  return someOf([
     for (final p in people)
       if (!p.isMe) p.name,
     if (people.any((p) => p.isMe)) 'tú',
-  ];
-  if (names.length <= max) return joinNames(names);
-  final shown = names.take(max - 1);
-  return '${shown.join(', ')} y ${names.length - shown.length} más';
+  ], max: max);
 }
 
 /// "hoy", "ayer", "21 de octubre" o, si es de otro año, "21 de octubre de

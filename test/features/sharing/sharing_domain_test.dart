@@ -276,6 +276,21 @@ void main() {
       expect(namesOf(many), 'P1, P2, P3 y 4 más');
     });
 
+    test('de una lista larga se nombran los primeros', () {
+      expect(someOf(const ['Casa']), 'Casa');
+      expect(someOf(const ['Casa', 'Viaje']), 'Casa y\u00A0Viaje');
+      expect(someOf(const ['A', 'B', 'C']), 'A, B y\u00A0C');
+      expect(someOf(const ['A', 'B', 'C', 'D', 'E']), 'A, B y 3 más');
+    });
+
+    test('un grupo con poco espacio no queda en su artículo', () {
+      expect(shortGroupName('Viaje a Cartagena'), 'Viaje');
+      expect(shortGroupName('La oficina'), 'Oficina');
+      expect(shortGroupName('los de la U'), 'U');
+      expect(shortGroupName('Mi casa'), 'Casa');
+      expect(shortGroupName('La'), 'La');
+    });
+
     test('los montos se pueden decir en voz alta', () {
       expect(
         balanceSentence(_laura, -30000, pesos: Cop.spoken),
