@@ -128,6 +128,8 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
                   ],
                 ),
         ),
+        // Vacía también puede ser la de ayer.
+        if (all.isEmpty) FreshnessNotice([invoicesProvider]),
       ],
     );
   }
