@@ -20,6 +20,7 @@ import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
 import '../../helpers/screens.dart';
+import '../../helpers/screens/app_screen.dart' show accountsAre;
 
 class FakeReader implements ReceiptReader {
   FakeReader(this.answers);
@@ -679,6 +680,100 @@ void main() {
       );
       await tapText(tester, 'Abrir la cámara');
       expect(find.text('Abrir la cámara'), findsOneWidget);
+    });
+  });
+
+  /// Un control a medias sobre el teclado parece dañado, y la pregunta que no
+  /// se ve no se responde.
+  group('Al abrir, nada queda cortado sobre el teclado', () {
+    for (final (size, platform) in [
+      (const Size(360, 800), TargetPlatform.android),
+      (const Size(390, 844), TargetPlatform.android),
+      (const Size(390, 844), TargetPlatform.iOS),
+      (const Size(393, 852), TargetPlatform.iOS),
+      (const Size(375, 812), TargetPlatform.iOS),
+      (const Size(412, 915), TargetPlatform.android),
+      (const Size(375, 667), TargetPlatform.iOS),
+      (const Size(320, 640), TargetPlatform.android),
+    ]) {
+      final name = '${size.width.round()} × ${size.height.round()}';
+      testWidgets('$name en ${platform.name}', (tester) async {
+        final common = size.width >= 360 && size.height >= 800;
+        for (final cash in [false, true]) {
+          await openScreen(
+            tester,
+            AppScreen(
+              'gasto',
+              Routes.addExpense,
+              overrides: [
+                if (cash)
+                  accountsAre(
+                    () => Stream.value([
+                      Account(
+                        id: 'efectivo',
+                        institution: 'Efectivo',
+                        kind: AccountKind.cash,
+                        last4: '',
+                        ownership: Ownership.personal,
+                        balance: 200000,
+                        status: ConnectionStatus.manual,
+                        lastSync: testNow,
+                      ),
+                    ]),
+                  ),
+              ],
+            ),
+            size: size,
+            platform: platform,
+          );
+          try {
+            final keypad = tester.getTopLeft(find.byType(NumberPad)).dy;
+            for (final f in [find.byType(AppChip), find.byType(PickField)]) {
+              for (final e in f.evaluate()) {
+                final r = tester.getRect(find.byWidget(e.widget));
+                // Entero, o lo bastante para leerlo: de los 48 de un chip, 4
+                // son aire.
+                expect(
+                  r.top >= keypad || r.bottom <= keypad || keypad - r.top >= 44,
+                  isTrue,
+                  reason:
+                      '${e.widget} va de ${r.top} a ${r.bottom} y el '
+                      'teclado empieza en $keypad (efectivo: $cash)',
+                );
+              }
+            }
+            // En los teléfonos de siempre se ve hasta la última pregunta.
+            if (common && !cash) {
+              expect(
+                tester.getRect(find.text('Negocio')).bottom,
+                lessThan(keypad),
+              );
+            }
+          } finally {
+            resetPlatform();
+          }
+        }
+      });
+    }
+
+    testWidgets('lo que bajó se ve al deslizar, y se puede tocar', (
+      tester,
+    ) async {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        size: const Size(320, 640),
+      );
+      await typeAmount(tester, '9000');
+      await tapText(tester, 'Negocio');
+      await tapText(tester, 'Ayer');
+      await tapText(tester, 'Transporte');
+      await tapText(tester, 'Registrar gasto');
+      final saved = manualOf(container).single;
+      expect(
+        (saved.ownership, saved.categoryId, saved.date),
+        (Ownership.business, 'transporte', DateTime(2026, 10, 23)),
+      );
     });
   });
 

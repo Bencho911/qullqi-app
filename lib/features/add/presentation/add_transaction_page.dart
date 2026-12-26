@@ -20,6 +20,7 @@ import 'package:inti/features/add/domain/typed_amount.dart';
 import 'package:inti/features/add/presentation/widgets/add_fields.dart';
 import 'package:inti/features/add/presentation/widgets/day_field.dart';
 import 'package:inti/features/add/presentation/widgets/details_sheet.dart';
+import 'package:inti/features/add/presentation/widgets/whole_rows.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -324,50 +325,54 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
             )
           : null,
       fields: [
-        if (large)
-          Padding(
-            padding: AppSpace.side.copyWith(bottom: AppSpace.sm),
-            child: kindSwitch,
-          ),
-        if (scanned)
-          const Padding(
-            padding: EdgeInsets.only(bottom: AppSpace.xs),
-            child: InlineNotice(
-              icon: AppIcons.scan,
-              title: 'Esto leímos de tu factura',
-              message: 'Mira que el valor y el comercio estén bien.',
+        WholeRows(
+          children: [
+            if (large)
+              Padding(
+                padding: AppSpace.side.copyWith(bottom: AppSpace.sm),
+                child: kindSwitch,
+              ),
+            if (scanned)
+              const Padding(
+                padding: EdgeInsets.only(bottom: AppSpace.xs),
+                child: InlineNotice(
+                  icon: AppIcons.scan,
+                  title: 'Esto leímos de tu factura',
+                  message: 'Mira que el valor y el comercio estén bien.',
+                ),
+              ),
+            // Lo leído de la factura va primero: es lo que hay que comprobar.
+            if (scanned) ...[detailsField, const RowDivider()],
+            PaidWithField(
+              accounts: accounts,
+              label: _expense ? 'Pagaste con' : 'Llegó a',
+              account: account,
+              missing: _tried && account == null,
+              warning: _overdraft(account),
+              onTap: () => _pickAccount(all, account),
             ),
-          ),
-        // Lo leído de la factura va primero: es lo que hay que comprobar.
-        if (scanned) ...[detailsField, const RowDivider()],
-        PaidWithField(
-          accounts: accounts,
-          label: _expense ? 'Pagaste con' : 'Llegó a',
-          account: account,
-          missing: _tried && account == null,
-          warning: _overdraft(account),
-          onTap: () => _pickAccount(all, account),
+            if (!scanned) ...[const RowDivider(), detailsField],
+            const SizedBox(height: AppSpace.xxs),
+            CategoryField(
+              quick: _expense ? _quickExpense : _quickIncome,
+              selected: _categoryId,
+              why: _why,
+              onSelected: _setCategory,
+              onMore: _moreCategories,
+            ),
+            DayField(
+              value: _day,
+              now: ref.watch(nowProvider),
+              onChanged: (d) => setState(() => _day = d),
+            ),
+            if (account != null)
+              OwnershipStrip(
+                value: _ownership ?? account.ownership,
+                onChanged: (o) => setState(() => _ownership = o),
+              ),
+            if (large) const SizedBox(height: AppSpace.md),
+          ],
         ),
-        if (!scanned) ...[const RowDivider(), detailsField],
-        const SizedBox(height: AppSpace.xxs),
-        CategoryField(
-          quick: _expense ? _quickExpense : _quickIncome,
-          selected: _categoryId,
-          why: _why,
-          onSelected: _setCategory,
-          onMore: _moreCategories,
-        ),
-        DayField(
-          value: _day,
-          now: ref.watch(nowProvider),
-          onChanged: (d) => setState(() => _day = d),
-        ),
-        if (account != null)
-          OwnershipStrip(
-            value: _ownership ?? account.ownership,
-            onChanged: (o) => setState(() => _ownership = o),
-          ),
-        if (large) const SizedBox(height: AppSpace.md),
       ],
       keypad: AmountKeypad(
         digits: digits,
