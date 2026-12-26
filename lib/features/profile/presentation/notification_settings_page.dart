@@ -44,6 +44,15 @@ class _NotificationSettingsPageState
 
   PushPrefsNotifier get _push => ref.read(pushPrefsProvider.notifier);
 
+  @override
+  void initState() {
+    super.initState();
+    // Lo que se sabía puede ser viejo: se pregunta otra vez al abrir.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(phoneAllowsNoticesProvider);
+    });
+  }
+
   /// Le pide el permiso al teléfono, que solo pregunta la primera vez, y vuelve
   /// a mirar si los deja. `false` si el teléfono no contestó.
   Future<bool> _askPhone() => runOrExplain(context, () async {
