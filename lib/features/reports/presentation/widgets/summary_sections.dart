@@ -88,6 +88,7 @@ class WhatChanged extends StatelessWidget {
             padding: AppSpace.side.copyWith(bottom: AppSpace.xs),
             child: Text(
               overall,
+              semanticsLabel: Cop.spokenIn(overall),
               style: AppTypography.body.copyWith(color: context.colors.ink),
             ),
           ),

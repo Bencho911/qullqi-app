@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,21 @@ class FakeTransactions extends MockTransactionsRepository {
     }
     return items == null ? super.watch() : Stream.value(items!);
   }
+}
+
+/// Lo que el lector dice solo, sin que nadie toque: las regiones vivas.
+List<String> announced(WidgetTester tester) {
+  final out = <String>[];
+  bool walk(SemanticsNode n) {
+    final d = n.getSemanticsData();
+    if (d.flagsCollection.isLiveRegion) out.add(d.label);
+    n.visitChildren(walk);
+    return true;
+  }
+
+  final views = tester.binding.renderViews;
+  walk(views.first.owner!.semanticsOwner!.rootSemanticsNode!);
+  return out;
 }
 
 /// Movimientos que ya cargaron y cuya siguiente actualización falla.
@@ -296,6 +312,28 @@ void main() {
       await tapText(tester, 'Traslados');
       expect(find.text('Pasaste entre tus cuentas en octubre'), findsOneWidget);
       expect(headline('420.000 pesos'), findsOneWidget);
+    });
+
+    testWidgets('el mes, el tipo y la vista que cambian la cifra se oyen', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openTransactions(tester, size: const Size(390, 1600));
+      expect(announced(tester), isEmpty);
+      await tapNamed(tester, 'Ver septiembre');
+      expect(
+        announced(tester),
+        contains('Gastaste en septiembre: 1.286.800 pesos'),
+      );
+      await tapNamed(tester, 'Ver octubre');
+      await tapSeen(tester, 'Negocio');
+      expect(announced(tester), contains('Gastaste en octubre: 142.000 pesos'));
+      await tapSeen(tester, 'Ingresos');
+      expect(
+        announced(tester),
+        contains('Entraron en octubre: 5.421.000 pesos'),
+      );
+      handle.dispose();
     });
 
     testWidgets('«Ver en qué se fue» abre el resumen del mes que se mira', (
