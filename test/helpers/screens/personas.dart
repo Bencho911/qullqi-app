@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart' show Scrollable;
+import 'package:flutter/widgets.dart' show EditableText, Scrollable;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
@@ -72,6 +72,17 @@ final List<AppScreen> peopleScreens = [
     Routes.group('g-casa'),
     overrides: [_expensesAre(const [])],
   ),
+  AppScreen(
+    '64n-grupo-alguien-vuelve',
+    Routes.group('g-casa'),
+    overrides: [_lauraLeft],
+    act: (t) async {
+      await _people(t);
+      await tapOn(t, find.text('Agregar a alguien'));
+      await t.enterText(find.byType(EditableText).last, 'laura');
+      await t.pumpAndSettle();
+    },
+  ),
   const AppScreen('65-grupo-nuevo', Routes.newGroup),
   AppScreen(
     '65b-grupo-nuevo-personas',
@@ -98,6 +109,11 @@ final List<AppScreen> peopleScreens = [
     },
   ),
   AppScreen('66e-grupo-gasto-sin-grupo', Routes.addSharedExpense('otro')),
+  AppScreen(
+    '66f-grupo-gasto-lo-que-falta',
+    Routes.addSharedExpense('g-casa'),
+    act: (t) => tapOn(t, find.widgetWithText(AppButton, 'Agregar gasto')),
+  ),
   const AppScreen('67-dividir', Routes.splitBill),
   AppScreen(
     '67b-dividir-cuenta',
@@ -136,6 +152,11 @@ final List<AppScreen> peopleScreens = [
     '69c-deuda-motivo',
     Routes.newDebt,
     act: (t) => _open(t, find.text('Opcional')),
+  ),
+  AppScreen(
+    '69d-deuda-lo-que-falta',
+    Routes.newDebt,
+    act: (t) => tapOn(t, find.text('Anotar deuda')),
   ),
   const AppScreen('70-metas-compartidas', Routes.sharedGoals),
   AppScreen(
@@ -215,6 +236,20 @@ Future<void> _type(WidgetTester t, int amount) async {
 
 Override _expensesAre(List<SharedExpense> expenses) =>
     sharedExpensesProvider.overrideWith((_) => Stream.value(expenses));
+
+/// Laura ya salió de la casa, y sigue debiendo.
+final Override _lauraLeft = groupsProvider.overrideWith(
+  (_) => Stream.value([
+    SharedGroup(
+      id: 'g-casa',
+      name: 'Casa',
+      kind: GroupKind.home,
+      members: const [Person(id: meId, name: 'Tú')],
+      former: const [Person(id: 'casa-laura', name: 'Laura')],
+      createdAt: DateTime(2026, 6, 26),
+    ),
+  ]),
+);
 
 /// Aún no comparte nada con nadie.
 final List<Override> _nothingYet = [
