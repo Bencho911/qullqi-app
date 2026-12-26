@@ -66,6 +66,11 @@ class _Network implements ConnectionMonitor {
   }
 }
 
+/// Con la huella encendida en el perfil: quien no la tiene confirma con su PIN.
+const Map<String, Object> _withSensor = {'biometrics_enabled': true};
+
+const String _pin = '123456';
+
 /// Las cuentas de prueba, ya leídas.
 Future<List<Account>> _seeded(WidgetTester tester) async =>
     (await tester.runAsync(
@@ -102,7 +107,7 @@ void main() {
     Future<void> confirm(WidgetTester tester, String button) async {
       await tapText(tester, button);
       expect(find.text('Confirma que eres tú'), findsOneWidget);
-      await tapText(tester, useSensor);
+      await typePin(tester, _pin);
     }
 
     MoveResult answer(MoveStatus status) =>
@@ -137,6 +142,14 @@ void main() {
       expect(find.text('Disponible para gastar'), findsOneWidget);
       expect(accountOf(container, 'nequi').balance, 1150000);
       handle.dispose();
+    });
+
+    testWidgets('con la huella encendida, basta con ella', (tester) async {
+      await openAt(tester, Routes.moveMoney, prefs: _withSensor);
+      await review(tester, '300000');
+      await tapText(tester, r'Mover $300.000');
+      await tapText(tester, useSensor);
+      expect(find.text('Tu plata va en camino'), findsWidgets);
     });
 
     testWidgets('desde una billetera llega al instante', (tester) async {
@@ -245,7 +258,7 @@ void main() {
       await tapText(tester, r'Mover $300.000');
       await typePin(tester, '111111');
       expect(find.textContaining('Te quedan 2 intentos'), findsOneWidget);
-      await typePin(tester, '123456');
+      await typePin(tester, _pin);
       expect(find.text('Tu plata va en camino'), findsWidgets);
     });
 
@@ -260,11 +273,12 @@ void main() {
       expect(container.read(sessionProvider).status, SessionStatus.locked);
       expect(find.text('Confirma que eres tú'), findsNothing);
       expect(find.textContaining('No se movió plata'), findsOneWidget);
+      expect(find.text('Tu plata va en camino'), findsNothing);
       expect(accountOf(container, 'bancolombia').balance, 3200000);
     });
 
     testWidgets('montos altos solo aceptan PIN', (tester) async {
-      await openAt(tester, Routes.moveMoney);
+      await openAt(tester, Routes.moveMoney, prefs: _withSensor);
       await review(tester, '2500000');
       await tapText(tester, r'Mover $2.500.000');
       expect(find.text(useSensor), findsNothing);
@@ -402,7 +416,7 @@ void main() {
       await tapText(tester, r'Mover $300.000');
       network.change(online: false);
       await tester.pumpAndSettle();
-      await tapText(tester, useSensor);
+      await typePin(tester, _pin);
       expect(find.textContaining('No tienes internet'), findsOneWidget);
       expect(find.text('Intentar de nuevo'), findsOneWidget);
       expect(bank.requests, isEmpty);
@@ -685,7 +699,7 @@ void main() {
       await tapNamed(tester, RegExp('^Pago mínimo'));
       await tapText(tester, 'Revisar');
       await tapText(tester, r'Pagar $180.000');
-      await tapText(tester, useSensor);
+      await typePin(tester, _pin);
       await tapText(tester, 'Listo');
       expect(accountOf(container, 'visa').minimumCovered, isTrue);
       // La tarjeta: qué falta y para qué, sin prisa ni mínimo.
@@ -733,7 +747,7 @@ void main() {
       expect(find.text('Vas a pagar'), findsOneWidget);
       expect(find.text('Quedas sin deuda'), findsOneWidget);
       await tapText(tester, r'Pagar $1.320.000');
-      await tapText(tester, useSensor);
+      await typePin(tester, _pin);
       expect(find.text('Tu pago va en camino'), findsWidgets);
       expect(find.textContaining('mover'), findsNothing);
       expect(accountOf(container, 'visa').debt, 0);
@@ -776,7 +790,7 @@ void main() {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets('mover plata (${mode.name})', (tester) async {
         final handle = tester.ensureSemantics();
-        await openAt(tester, Routes.moveMoney, mode: mode);
+        await openAt(tester, Routes.moveMoney, mode: mode, prefs: _withSensor);
         await typeAmount(tester, '300000');
         await expectLater(
           find.byType(MaterialApp),
@@ -813,6 +827,7 @@ void main() {
         Routes.moveMoney,
         extra: const MovePreset(toId: 'visa'),
         overrides: [moneyMoverProvider.overrideWithValue(bank)],
+        prefs: _withSensor,
       );
       await expectLater(
         find.byType(MaterialApp),
