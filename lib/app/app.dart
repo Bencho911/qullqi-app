@@ -12,6 +12,7 @@ import 'package:inti/app/shortcuts.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/feel/motion_scope.dart';
+import 'package:inti/core/phone/phone_theme.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -129,6 +130,8 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   /// y atajos pendientes de Siri. Cada cosa por su lado: si los avisos fallan,
   /// los atajos siguen.
   Future<void> _bootNative() async {
+    await ref.read(phoneThemeProvider).remember(ref.read(themeModeProvider));
+    if (!mounted) return;
     await _tryNative(() => ref.read(localNotifierProvider).init(onOpen: _open));
     if (!mounted) return;
     await _tryNative(
