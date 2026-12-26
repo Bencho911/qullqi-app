@@ -10,6 +10,7 @@ import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/shortcuts.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/feel/focus_in_view.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/feel/motion_scope.dart';
 import 'package:inti/core/phone/phone_theme.dart';
@@ -206,7 +207,9 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(routerProvider),
       builder: (context, child) => MotionScope(
-        child: PrivacyShade(child: LockGate(child: child!)),
+        child: FocusInView(
+          child: PrivacyShade(child: LockGate(child: child!)),
+        ),
       ),
     );
   }
