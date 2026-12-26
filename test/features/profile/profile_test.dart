@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -32,6 +33,7 @@ Future<ProviderContainer> openProfile(
   ThemeMode mode = ThemeMode.light,
   Size size = tall,
   double textScale = 1,
+  bool boldText = false,
   IdentityVerifier? identity,
   String route = Routes.profile,
   Map<String, Object> prefs = const {},
@@ -42,6 +44,7 @@ Future<ProviderContainer> openProfile(
     mode: mode,
     size: size,
     textScale: textScale,
+    boldText: boldText,
     identity: identity,
     prefs: prefs,
     overrides: overrides,
@@ -385,6 +388,42 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('los nombres de la apariencia caben en 320 puntos', (
+      tester,
+    ) async {
+      for (final (width, bold) in [(320.0, false), (360.0, true)]) {
+        await openProfile(tester, size: Size(width, 2400), boldText: bold);
+        for (final name in ['Automática', 'Día', 'Noche']) {
+          final text = find.text(name);
+          final sample = find.ancestor(
+            of: text,
+            matching: find.byType(Pressable),
+          );
+          final shown = tester.getRect(text);
+          expect(shown.left, greaterThan(tester.getRect(sample).left));
+          expect(shown.right, lessThan(tester.getRect(sample).right));
+          // Entero, y sin haber bajado la letra para lograrlo.
+          expect(
+            shown.width,
+            closeTo(tester.getSize(text).width, 0.1),
+            reason: '$name en $width',
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+            isFalse,
+          );
+          expect(
+            tester
+                .renderObject<RenderParagraph>(text)
+                .getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(tester.getSize(text).width + 0.5),
+            reason: '$name en $width${bold ? ' en negrita' : ''}',
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('el correo de ayuda se copia', (tester) async {
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -424,6 +463,64 @@ void main() {
       );
       expect(find.text('¿No reconoces alguno?'), findsNothing);
       expect(find.text('Cambiar contraseña'), findsOneWidget);
+    });
+
+    testWidgets('mientras carga nada se corre: la fila que falta ya está', (
+      tester,
+    ) async {
+      final answer = Completer<List<SignedDevice>>();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [
+          devicesRepositoryProvider.overrideWithValue(_LateDevices(answer)),
+        ],
+      );
+      unawaited(container.read(routerProvider).push<void>(Routes.devices));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      const below = [
+        '¿No reconoces alguno?',
+        'Cerrar sesión en los demás',
+        'Cambiar contraseña',
+      ];
+      final before = {for (final t in below) t: top(t)};
+      // Todavía no hay nada que cerrar.
+      await tester.tap(find.text('Cerrar sesión en los demás'));
+      await tester.pump();
+      expect(find.text('¿Cerrar sesión en los demás?'), findsNothing);
+      answer.complete(const [
+        SignedDevice(id: 'ipad', name: 'iPad', lastSeen: 'Cali, ayer'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('iPad'), findsOneWidget);
+      for (final t in below) {
+        expect(top(t), before[t], reason: t);
+      }
+    });
+
+    testWidgets('si no carga, lo dice un aviso y deja reintentar', (
+      tester,
+    ) async {
+      final devices = _FlakyDevices();
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [devicesRepositoryProvider.overrideWithValue(devices)],
+      );
+      unawaited(container.read(routerProvider).push<void>(Routes.devices));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No pudimos cargar los demás dispositivos'),
+        findsOneWidget,
+      );
+      // Un aviso, no un paisaje a media pantalla.
+      expect(find.byType(StateView), findsNothing);
+      expect(find.text('Cambiar contraseña'), findsOneWidget);
+      devices.works = true;
+      await tapText(tester, 'Reintentar');
+      expect(find.text('iPad'), findsOneWidget);
     });
 
     testWidgets('si no se pudo cerrar, lo dice y los sigue mostrando', (
@@ -529,6 +626,25 @@ void main() {
       );
     });
   });
+}
+
+class _LateDevices extends MockDevicesRepository {
+  _LateDevices(this.answer) : super(latency: Duration.zero);
+
+  final Completer<List<SignedDevice>> answer;
+
+  @override
+  Future<List<SignedDevice>> others() => answer.future;
+}
+
+class _FlakyDevices extends MockDevicesRepository {
+  _FlakyDevices() : super(latency: Duration.zero);
+
+  bool works = false;
+
+  @override
+  Future<List<SignedDevice>> others() async =>
+      works ? await super.others() : throw Exception('sin respuesta');
 }
 
 class _StuckDevices extends MockDevicesRepository {

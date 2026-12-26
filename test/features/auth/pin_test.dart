@@ -12,6 +12,7 @@ import 'package:inti/core/security/identity.dart';
 import 'package:inti/core/security/pin_attempts.dart';
 import 'package:inti/core/security/pin_rules.dart';
 import 'package:inti/core/session/session.dart';
+import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/auth/presentation/lock_page.dart';
 import 'package:local_auth/local_auth.dart';
@@ -185,6 +186,8 @@ void main() {
       expect(find.textContaining('intento'), findsNothing);
       await typePin(tester, '111111');
       expect(find.textContaining('Te quedan 2 intentos'), findsOneWidget);
+      // Ya quedó anotado en el teléfono: cerrar la app tampoco lo borra.
+      expect(container.read(sharedPreferencesProvider).getInt('pin_failed'), 1);
       await closeSheet(tester);
       expect(await answer(), isFalse);
 

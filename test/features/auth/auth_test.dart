@@ -136,6 +136,7 @@ Future<ProviderContainer> openAccess(
   double textScale = 1,
   Object? extra,
   Map<String, Object> prefs = const {},
+  bool animations = false,
 }) async {
   final container = await pumpApp(
     tester,
@@ -144,6 +145,7 @@ Future<ProviderContainer> openAccess(
     textScale: textScale,
     identity: identity,
     prefs: prefs,
+    animations: animations,
     overrides: [
       if (auth != null) authRepositoryProvider.overrideWithValue(auth),
     ],
@@ -417,6 +419,8 @@ void main() {
         (Size(375, 667), 260.0, 1.0),
         (Size(390, 844), 336.0, 1.3),
         (Size(360, 640), 270.0, 2.0),
+        // Aquí el mensaje mide tres renglones.
+        (Size(320, 640), 253.0, 2.0),
       ]) {
         await openAccess(
           tester,
@@ -424,6 +428,8 @@ void main() {
           extra: '3105550142',
           size: size,
           textScale: scale,
+          // El mensaje se despliega: hay que seguirlo hasta que termine.
+          animations: true,
         );
         tester.view.viewInsets = FakeViewPadding(bottom: keyboard * 2);
         await tester.pumpAndSettle();
