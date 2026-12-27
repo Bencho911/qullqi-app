@@ -472,7 +472,14 @@ void main() {
     final w = _World();
     var emitted = 0;
     final sub = w.transactions.watch().listen((_) => emitted++);
-    await Future<void>.delayed(_latency * 3);
+    // Espera el cambio, no el reloj: con el computador ocupado tarda más.
+    Future<void> heard() async {
+      while (emitted == 0) {
+        await Future<void>.delayed(_latency);
+      }
+    }
+
+    await heard();
     emitted = 0;
     final some = (await currentOf(w.transactions.watch()))
         .where((t) => t.accountId == 'nequi')
@@ -480,6 +487,7 @@ void main() {
     await w.transactions.updateAll([
       for (final t in some) t.copyWith(ownership: Ownership.business),
     ]);
+    await heard();
     await Future<void>.delayed(_latency * 3);
     expect(emitted, 1);
     expect(
