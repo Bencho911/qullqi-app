@@ -86,7 +86,7 @@ return DiscardGuard(
 - Solo se anima lo que explica un cambio: la entrada del paisaje, una cifra que cambia, el sol que vuelve. Las barras no crecen desde cero.
 - `AppMotion.of(context, …)` da cero si se pidió reducir el movimiento.
 - Una vibración por acción (`Haptics.select`, `commit`, `reject`). Los avisos breves ya vibran solos.
-- Una hoja recién abierta espera 400 ms antes de recibir toques (`sheetArrivalProvider`): el segundo de un doble toque era para el botón que la abrió. `showAppSheet` ya lo hace.
+- Cuando algo se abre o se cierra encima de la pantalla, los toques esperan 400 ms (`withoutDoubleTap`): el segundo de un doble toque no puede elegir por la persona, cerrar la hoja ni tocar lo que quedó atrás. `showAppSheet` y `pickDate` ya lo hacen.
 
 ## iOS y Android
 

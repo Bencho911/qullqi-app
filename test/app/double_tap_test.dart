@@ -9,6 +9,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 import '../helpers/pump.dart';
 
@@ -30,9 +31,92 @@ Future<void> _twice(WidgetTester tester, Offset at, int gap) async {
   }
 }
 
-/// El segundo toque de un doble toque es para el botón que abrió la hoja: no
-/// puede elegir la cuenta que quedó debajo del dedo, ni cerrarla.
+/// El segundo toque de un doble toque es para lo mismo que el primero. Al abrir
+/// una hoja no puede elegir lo que quedó debajo del dedo ni cerrarla; al elegir
+/// en ella, no puede tocar la pantalla de atrás.
 void main() {
+  group('Al elegir, el segundo toque no llega a lo que queda atrás', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      /// Un gasto de $85.400 a medio escribir.
+      Future<ProviderContainer> expense(WidgetTester tester) async {
+        final container = await pumpApp(
+          tester,
+          animations: true,
+          settle: false,
+          size: platform == TargetPlatform.iOS ? phone : const Size(360, 800),
+        );
+        await _frames(tester, 1500);
+        unawaited(container.read(routerProvider).push<void>(Routes.addExpense));
+        await _frames(tester, 1200);
+        for (final d in ['8', '5', '4', '0', '0']) {
+          await tester.tap(find.text(d).last);
+          await _frames(tester, 64);
+        }
+        expect(find.text(r'$85.400'), findsWidgets);
+        return container;
+      }
+
+      testWidgets('la tarjeta en ${platform.name}: el monto no cambia', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          for (final gap in [80, 128, 200, 304]) {
+            await expense(tester);
+            await tester.tap(find.text('Pagaste con'));
+            await _frames(tester, 1200);
+            await _twice(
+              tester,
+              tester.getCenter(find.textContaining('Tarjeta Visa').last),
+              gap,
+            );
+            expect(
+              find.text(r'$85.400'),
+              findsWidgets,
+              reason: 'con $gap ms entre toques',
+            );
+            expect(find.textContaining('Tarjeta Visa'), findsWidgets);
+            await tester.pumpWidget(const SizedBox.shrink());
+            await _frames(tester, 500);
+          }
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('la categoría en ${platform.name}: no se guarda solo', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          for (final gap in [80, 128, 200, 304]) {
+            final container = await expense(tester);
+            int saved() =>
+                container.read(transactionsProvider).requireValue.length;
+            final before = saved();
+            await Scrollable.ensureVisible(
+              tester.element(find.text('Más')),
+              alignment: 0.5,
+            );
+            await _frames(tester, 200);
+            await tester.tap(find.text('Más'));
+            await _frames(tester, 1200);
+            await _twice(
+              tester,
+              tester.getCenter(find.text('Otros').last),
+              gap,
+            );
+            expect(saved(), before, reason: 'con $gap ms entre toques');
+            await tester.pumpWidget(const SizedBox.shrink());
+            await _frames(tester, 500);
+          }
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+  });
+
   testWidgets('la hoja que abrió un botón de arriba se queda abierta', (
     tester,
   ) async {

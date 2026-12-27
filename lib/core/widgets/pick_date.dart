@@ -28,17 +28,20 @@ Future<DateTime?> pickDate(
     final cramped =
         MediaQuery.textScalerOf(context).scale(10) >= 15 &&
         MediaQuery.sizeOf(context).width < 380;
-    return showDatePicker(
-      context: context,
-      initialEntryMode: cramped
-          ? DatePickerEntryMode.inputOnly
-          : DatePickerEntryMode.calendar,
-      initialDate: from,
-      firstDate: first,
-      lastDate: last,
-      helpText: title,
-      confirmText: 'Elegir fecha',
-      cancelText: 'Cerrar',
+    return withoutDoubleTap(
+      context,
+      () => showDatePicker(
+        context: context,
+        initialEntryMode: cramped
+            ? DatePickerEntryMode.inputOnly
+            : DatePickerEntryMode.calendar,
+        initialDate: from,
+        firstDate: first,
+        lastDate: last,
+        helpText: title,
+        confirmText: 'Elegir fecha',
+        cancelText: 'Cerrar',
+      ),
     );
   }
   var picked = from;

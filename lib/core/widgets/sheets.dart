@@ -17,9 +17,8 @@ import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/pressable.dart';
 import 'package:inti/core/widgets/rows.dart';
 
-/// Cuánto espera una hoja recién abierta antes de recibir toques: el segundo de
-/// un doble toque era para el botón que la abrió, y no puede ni elegir algo ni
-/// cerrarla. Las pruebas la ponen en cero.
+/// Cuánto esperan los toques cuando algo se abre o se cierra encima de la
+/// pantalla (ver [withoutDoubleTap]). Las pruebas la ponen en cero.
 final sheetArrivalProvider = Provider<Duration>(
   (_) => const Duration(milliseconds: 400),
 );
@@ -45,21 +44,16 @@ Future<T?> showAppSheet<T>(
   bool guarded = false,
 }) {
   final floating = context.isApple;
-  // Encima de todo, incluida la barra de pestañas: mientras la hoja está
-  // abierta nada de atrás se puede tocar.
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final words = MaterialLocalizations.of(context);
-  return navigator.push(
-    _SheetRoute<T>(
-      capturedThemes: InheritedTheme.capture(
-        from: context,
-        to: navigator.context,
-      ),
+  return withoutDoubleTap(
+    context,
+    () => showModalBottomSheet<T>(
+      context: context,
       enableDrag: !guarded,
       // El nombre que Flutter le pone al fondo oscuro ("Lámina") no dice nada.
       barrierLabel: 'Cerrar',
-      barrierOnTapHint: words.scrimOnTapHint(words.bottomSheetLabel),
-      modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+      // Encima de todo, incluida la barra de pestañas: mientras la hoja está
+      // abierta nada de atrás se puede tocar.
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: floating ? Colors.transparent : null,
@@ -81,62 +75,36 @@ Future<T?> showAppSheet<T>(
   );
 }
 
-/// La hoja de Flutter, que además espera a haber llegado: ni ella ni el fondo
-/// oscuro reciben toques antes (ver [sheetArrivalProvider]).
-class _SheetRoute<T> extends ModalBottomSheetRoute<T> {
-  _SheetRoute({
-    required super.builder,
-    required super.isScrollControlled,
-    super.capturedThemes,
-    super.enableDrag,
-    super.barrierLabel,
-    super.barrierOnTapHint,
-    super.modalBarrierColor,
-    super.useSafeArea,
-    super.backgroundColor,
-    super.elevation,
-    super.sheetAnimationStyle,
-  });
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => _Arrival(child: super.buildPage(context, animation, secondaryAnimation));
-}
-
-/// Ocupa toda la pantalla y deja pasar los toques cuando la hoja ya llegó.
-class _Arrival extends ConsumerStatefulWidget {
-  const _Arrival({required this.child});
-
-  final Widget child;
-
-  @override
-  ConsumerState<_Arrival> createState() => _ArrivalState();
-}
-
-class _ArrivalState extends ConsumerState<_Arrival> {
-  late bool _ready = _wait == Duration.zero;
-  late final Duration _wait = ref.read(sheetArrivalProvider);
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    if (_ready) return;
-    _timer = Timer(_wait, () => setState(() => _ready = true));
+/// Abre algo encima de la pantalla con [open]. Apenas se abre, y apenas se
+/// cierra, ningún toque llega a nada por un instante: ni a lo que se abre, ni
+/// al fondo que lo cierra, ni a la pantalla que queda atrás al elegir. El
+/// segundo de un doble toque era para lo mismo que el primero.
+Future<T?> withoutDoubleTap<T>(
+  BuildContext context,
+  Future<T?> Function() open,
+) async {
+  final overlay = Navigator.of(context, rootNavigator: true).overlay!;
+  final wait = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(sheetArrivalProvider);
+  void hold() {
+    if (wait == Duration.zero || !overlay.mounted) return;
+    final shield = OverlayEntry(builder: (_) => const AbsorbPointer());
+    overlay.insert(shield);
+    Timer(
+      wait,
+      () => shield
+        ..remove()
+        ..dispose(),
+    );
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      AbsorbPointer(absorbing: !_ready, child: widget.child);
+  final answer = open();
+  hold();
+  final result = await answer;
+  hold();
+  return result;
 }
 
 class _SheetFrame extends StatelessWidget {

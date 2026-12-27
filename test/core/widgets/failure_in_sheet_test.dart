@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
@@ -56,10 +57,16 @@ void main() {
     await tapText(tester, 'Fallar');
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('No quedó').hitTestable(), findsOneWidget);
-    expect(
-      tester.getSemantics(find.text('No quedó')),
-      isSemantics(isLiveRegion: true, label: 'No quedó'),
-    );
+    SemanticsNode said() => tester.getSemantics(find.text('No quedó'));
+    expect(said(), isSemantics(isLiveRegion: true, label: 'No quedó'));
+    // Si vuelve a fallar igual, el lector lo repite: es un nodo nuevo.
+    final first = said().id;
+    await tapText(tester, 'Fallar');
+    expect(find.text('No quedó').hitTestable(), findsOneWidget);
+    expect(said().id, isNot(first));
+    // Al volver a tocar se quita, y no tapa lo que se va a corregir.
+    await tapText(tester, 'Arriendo');
+    expect(find.text('No quedó'), findsNothing);
     handle.dispose();
   });
 
