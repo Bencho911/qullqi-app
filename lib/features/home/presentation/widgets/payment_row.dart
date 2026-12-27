@@ -12,6 +12,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/commitments/presentation/settle_payment.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
@@ -138,11 +139,39 @@ class _FixedPaymentState extends ConsumerState<_FixedPayment> {
     if (paid && mounted) context.finish();
   }
 
+  /// Ya los pagó y no lo había dicho: se cierran de una vez, sin gastos.
+  Future<void> _closeAll(List<Commitment> cycles) async {
+    final payments = ref.read(commitmentPaymentsProvider);
+    final title = cycles.first.title;
+    final root = lastingContext(context);
+    context.finish();
+    await changeAndTell(
+      root,
+      () => payments.close(cycles),
+      done: '$title: ${cycles.length} pagos al día. No anotamos gastos.',
+      undo: () => payments.reopen(cycles),
+      undone: '$title sigue por pagar',
+      failed: 'No pudimos guardarlo. $title sigue por pagar.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.payment;
     final now = ref.watch(nowProvider);
-    final next = p.commitment?.inMonths(1).due;
+    // Los demás meses del mismo pago que también están por pagar.
+    final cycles = [
+      for (final c
+          in ref.watch(openCommitmentsProvider).value ?? const <Commitment>[])
+        if (c.id == p.commitment?.id) c,
+    ];
+    final overdue = [
+      for (final c in cycles)
+        if (daysBetween(now, c.due) < 0) c,
+    ];
+    final next = cycles.any((c) => c.due.isAfter(p.due))
+        ? null
+        : p.commitment?.inMonths(1).due;
     const horizon = MoneySummary.horizonDaysDefault;
     final counted = daysBetween(now, p.due) <= horizon
         ? 'Ya lo restamos de tu disponible para gastar.'
@@ -166,11 +195,24 @@ class _FixedPaymentState extends ConsumerState<_FixedPayment> {
         if (p.commitment case final c?)
           Padding(
             padding: AppSpace.side.copyWith(top: AppSpace.md),
-            child: AppButton(
-              label: 'Ya lo pagué',
-              loading: _saving,
-              loadingLabel: 'Anotando…',
-              onPressed: () => unawaited(_pay(c)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppSpace.xs,
+              children: [
+                AppButton(
+                  label: 'Ya lo pagué',
+                  loading: _saving,
+                  loadingLabel: 'Anotando…',
+                  onPressed: () => unawaited(_pay(c)),
+                ),
+                if (overdue.length > 1 && p.overdueOn(now))
+                  AppButton.secondary(
+                    label: 'Ya pagué los ${overdue.length} vencidos',
+                    onPressed: _saving
+                        ? null
+                        : () => unawaited(_closeAll(overdue)),
+                  ),
+              ],
             ),
           ),
       ],

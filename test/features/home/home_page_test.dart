@@ -10,6 +10,7 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shell/scope_switcher.dart';
 import 'package:inti/app/shell/tab_page.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/storage/prefs.dart';
@@ -780,6 +781,40 @@ void main() {
       // La hoja se cerró y la pestaña sigue ahí.
       expect(find.text('Anotando…'), findsNothing);
       expect(find.text('Vence de aquí al 23 de noviembre'), findsOneWidget);
+    });
+
+    testWidgets('con varios meses vencidos, se dicen pagados de una vez', (
+      tester,
+    ) async {
+      var now = testNow;
+      final container = await pumpApp(
+        tester,
+        size: const Size(390, 3600),
+        clock: () => now,
+        prefs: {'scope': 'personal'},
+      );
+      int available() =>
+          container.read(homeDataProvider).requireValue.summary.available;
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      now = DateTime(2027, 1, 5, 9);
+      container.read(nowProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Arriendo'), findsNWidgets(4));
+      final before = available();
+      await tapText(tester, 'Arriendo');
+      // El que sigue ya tiene su propia fila.
+      expect(find.textContaining('Cuando lo pagues, pasa al'), findsNothing);
+      await tapText(tester, 'Ya pagué los 3 vencidos');
+      expect(
+        find.text('Arriendo: 3 pagos al día. No anotamos gastos.'),
+        findsOneWidget,
+      );
+      expect(find.text('Arriendo'), findsOneWidget);
+      expect(available(), before + 3 * 1200000);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Arriendo'), findsNWidgets(4));
+      expect(available(), before);
     });
 
     testWidgets('si no se pudo anotar, lo dice en la hoja y no detrás', (

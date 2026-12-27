@@ -16,14 +16,15 @@ import 'package:inti/features/transactions/domain/category_suggestion.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Pagos que la persona dio por hechos sin anotar el gasto, porque su banco ya
-/// lo trajo con otro nombre. Cada uno es de un mes (ver [paymentCycle]).
+/// lo trajo con otro nombre. Cada uno es de un mes (ver [settledKey]).
 final settledPaymentsProvider =
     NotifierProvider<SettledPaymentsNotifier, Set<String>>(
       SettledPaymentsNotifier.new,
     );
 
 class SettledPaymentsNotifier extends StoredSet {
-  SettledPaymentsNotifier() : super('settled_payments');
+  // Olvidar uno lo dejaría otra vez vencido: alcanzan para muchos años.
+  SettledPaymentsNotifier() : super('settled_payments', keep: 1000);
 }
 
 /// Lo que hay por pagar, sin las tarjetas (ver [openCommitments]).
@@ -72,7 +73,7 @@ class CommitmentPayments {
   /// movimientos: solo se cierra el mes.
   Future<void> pay(Commitment c, {Account? from}) async {
     if (from == null) {
-      await settled.add(paymentCycle(c.id, c.due));
+      await close([c]);
       return;
     }
     await ledger.post(
@@ -97,9 +98,17 @@ class CommitmentPayments {
     );
   }
 
+  /// Da por pagados esos meses sin anotar ningún gasto.
+  Future<void> close(List<Commitment> cycles) =>
+      settled.addAll([for (final c in cycles) settledKey(c, ledger.now())]);
+
+  /// Deshace [close].
+  Future<void> reopen(List<Commitment> cycles) =>
+      settled.removeWhere((key) => cycles.any((c) => settles(key, c)));
+
   /// Deshace [pay]: el pago vuelve a quedar pendiente.
   Future<void> undo(Commitment c) async {
-    await settled.remove(paymentCycle(c.id, c.due));
+    await reopen([c]);
     final movement = history()
         .where((t) => t.id == paymentMovementId(c))
         .firstOrNull;

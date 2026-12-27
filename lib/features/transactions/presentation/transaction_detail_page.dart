@@ -23,6 +23,7 @@ import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
 import 'package:inti/features/anomalies/presentation/anomaly_notice.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/commitments/domain/open_commitments.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -98,9 +99,13 @@ class TransactionDetailPage extends ConsumerWidget {
 /// que otra vez se debe.
 String _removed(Transaction t, Reopened reopened) {
   final (:invoices, :bill, undo: _) = reopened;
-  if (invoices.isEmpty && bill == null) return 'Eliminamos ${t.title}';
+  final fixed = isCommitmentPayment(t.id);
+  if (invoices.isEmpty && bill == null && !fixed) {
+    return 'Eliminamos ${t.title}';
+  }
   return sentences([
     'Eliminamos el pago',
+    if (fixed) '${t.title} vuelve a quedar por pagar',
     for (final i in invoices)
       'La factura ${i.number} vuelve a quedar pendiente',
     if (bill != null) 'Le sigues debiendo a ${bill.supplier}',

@@ -136,13 +136,87 @@ void main() {
       });
 
       test('"Ya está en mis movimientos" el $day de noviembre', () {
-        final cycle = paymentCycle('arriendo', _rent.due);
         expect(
-          _open([_spend('Arriendo', 1200000, now)], now: now, settled: {cycle}),
+          _open(
+            [_spend('Arriendo', 1200000, now)],
+            now: now,
+            settled: {settledKey(_rent, now)},
+          ),
           [DateTime(2026, 12)],
         );
       });
     }
+
+    test('dado por hecho, no se queda con el pago del mes siguiente', () {
+      // Lo dijo en octubre; el de diciembre lo anotó antes de su fecha.
+      final said = {settledKey(_rent, DateTime(2026, 10, 24))};
+      final now = DateTime(2026, 11, 28);
+      expect(
+        _open([_spend('Arriendo', 1200000, now)], now: now, settled: said),
+        [DateTime(2027)],
+      );
+      // Y así cada mes.
+      final december = _rent.inMonths(1);
+      final later = DateTime(2026, 12, 29);
+      expect(
+        _open(
+          [_spend('Arriendo', 1200000, later)],
+          now: later,
+          settled: {...said, settledKey(december, DateTime(2026, 11, 28))},
+        ),
+        [DateTime(2027, 2)],
+      );
+    });
+
+    test(
+      'lo que se anota después de decirlo, el mismo día, es del que sigue',
+      () {
+        final now = DateTime(2026, 11, 28, 9);
+        final next = Transaction(
+          id: 'm',
+          title: 'Arriendo',
+          amount: 1200000,
+          kind: TransactionKind.expense,
+          accountId: 'bancolombia',
+          categoryId: Categories.home.id,
+          ownership: Ownership.personal,
+          date: now.add(const Duration(minutes: 2)),
+          source: TransactionSource.manual,
+        );
+        expect(_open([next], now: now, settled: {settledKey(_rent, now)}), [
+          DateTime(2027),
+        ]);
+      },
+    );
+
+    test('el banco que trae el mismo pago días después no cierra otro mes', () {
+      final now = DateTime(2026, 11, 18, 9);
+      final paid = _spend(
+        'Arriendo',
+        1200000,
+        DateTime(2026, 11, 17, 9),
+        id: paymentMovementId(_rent),
+      );
+      final copy = _spend('Arriendo', 1200000, now);
+      expect(_open([paid, copy], now: now), [DateTime(2026, 12)]);
+      expect(
+        _open(
+          [copy],
+          now: now,
+          settled: {settledKey(_rent, DateTime(2026, 11, 17))},
+        ),
+        [DateTime(2026, 12)],
+      );
+    });
+
+    test('las respuestas de antes, sin el día, siguen valiendo', () {
+      final now = DateTime(2026, 11, 10);
+      final old = {paymentCycle('arriendo', _rent.due)};
+      expect(_open(const [], now: now, settled: old), [DateTime(2026, 12)]);
+      expect(settles(old.single, _rent), isTrue);
+      expect(settles(settledKey(_rent, now), _rent), isTrue);
+      expect(settles(settledKey(_rent, now), _rent.inMonths(1)), isFalse);
+    });
 
     test(
       'anotado a mano con dos semanas de retraso, no se resta dos veces',
@@ -183,6 +257,35 @@ void main() {
       expect(left(const []), ['yo', 'mama']);
       expect(left([_spend('Celular Claro', 60000, day)]), ['mama']);
       expect(left([_spend('Celular Claro de mamá', 60000, day)]), ['yo']);
+      // Si el banco les dice igual a los dos, el valor dice cuál es.
+      final claro = [
+        for (final (id, title, amount) in [
+          ('celular', 'Claro', 60000),
+          ('hogar', 'Claro hogar', 120000),
+        ])
+          Commitment(
+            id: id,
+            title: title,
+            amount: amount,
+            due: DateTime(2026, 10, 28),
+            ownership: Ownership.personal,
+            kind: CommitmentKind.bill,
+          ),
+      ];
+      expect(
+        [
+          for (final c in openCommitments(
+            fixed: claro,
+            transactions: [_spend('Claro', 120000, day)],
+            invoices: const [],
+            bills: const [],
+            settled: const {},
+            now: day,
+          ))
+            if (c.due.month == 10) c.id,
+        ],
+        ['celular'],
+      );
       // Con un nombre que sirve para los dos, paga uno.
       expect(left([_spend('Claro', 60000, day)]), hasLength(1));
       expect(
@@ -219,11 +322,33 @@ void main() {
       expect(_open([paid], now: now), [DateTime(2026, 12)]);
     });
 
-    test('a quien nunca los marca no se le junta uno más cada mes', () {
-      expect(_open(const [], now: DateTime(2027, 1, 20)), [
+    test('ninguno desaparece sin que la persona lo diga', () {
+      final now = DateTime(2027, 1, 20);
+      final all = [
         DateTime(2026, 11),
+        DateTime(2026, 12),
+        DateTime(2027),
         DateTime(2027, 2),
-      ]);
+      ];
+      expect(_open(const [], now: now), all);
+      // Pagar uno deja los demás; decir que ya están todos, solo el que sigue.
+      final first = _spend(
+        'Arriendo',
+        1200000,
+        now,
+        id: paymentMovementId(_rent),
+      );
+      expect(_open([first], now: now), all.sublist(1));
+      expect(
+        _open(
+          const [],
+          now: now,
+          settled: {
+            for (var n = 0; n < 3; n++) settledKey(_rent.inMonths(n), now),
+          },
+        ),
+        [DateTime(2027, 2)],
+      );
     });
   });
 
@@ -303,6 +428,7 @@ void main() {
       final now = DateTime(2026, 11, 5);
       final c = on(now).single;
       expect(on(now, settled: {paymentCycle(c.id, c.due)}), isEmpty);
+      expect(on(now, settled: {settledKey(c, now)}), isEmpty);
       expect(
         on(DateTime(2027, 1, 5), settled: {paymentCycle(c.id, c.due)}),
         isEmpty,

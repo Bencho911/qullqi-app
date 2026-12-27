@@ -13,12 +13,15 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 const int _paidDaysBefore = 15;
 const int _paidDaysAfter = 15;
 
+/// Lo que puede tardar un banco en registrar un pago.
+const int _postingDays = 3;
+
 /// Cuánto puede cambiar el valor de un mes a otro y seguir siendo el mismo
 /// pago (el recibo de internet nunca llega igual).
 const double _sameValue = 0.1;
 
-/// Cuántos meses adelante se busca el que sigue por pagar.
-const int _cyclesAhead = 12;
+/// Cuántos meses se miran como mucho.
+const int _maxCycles = 60;
 
 /// Así empieza el id del gasto con que se paga un pago fijo.
 const String _fixedPayment = 'pago-fijo-';
@@ -29,75 +32,133 @@ String paymentMovementId(Commitment c) =>
     '${c.kind == CommitmentKind.tax ? ivaPaymentPrefix : _fixedPayment}'
     '${paymentCycle(c.id, c.due)}';
 
-/// El gasto con que se pagó [c]: el que se anotó con "ya lo pagué" o, si no, el
-/// más cercano a la fecha con el mismo nombre y casi el mismo valor.
+/// Si ese movimiento se anotó con "ya lo pagué": borrarlo deja el pago otra vez
+/// pendiente.
+bool isCommitmentPayment(String id) =>
+    id.startsWith(_fixedPayment) || id.startsWith(ivaPaymentPrefix);
+
+/// Lo que se recuerda al decir que [c] ya está en los movimientos: cuál es y
+/// cuándo se dijo ("arriendo@2026-11-1|2026-11-10T09:30:00.000"). Con la hora:
+/// el gasto que se anota un minuto después es del mes que sigue.
+String settledKey(Commitment c, DateTime at) =>
+    '${paymentCycle(c.id, c.due)}|${at.toIso8601String()}';
+
+/// Si [key] habla del pago [c].
+bool settles(String key, Commitment c) {
+  final cycle = paymentCycle(c.id, c.due);
+  return key == cycle || key.startsWith('$cycle|');
+}
+
+DateTime _plus(DateTime day, int days) =>
+    DateTime(day.year, day.month, day.day + days);
+
+/// Hasta cuándo pudo llegar el pago de [c], si no se ha dicho otra cosa.
+DateTime _lastDay(Commitment c) =>
+    _plus(c.due, _paidDaysAfter + 1).subtract(const Duration(seconds: 1));
+
+/// Cuándo se dijo que [c] ya se pagó; `null` si no se ha dicho. Las respuestas
+/// viejas no traen la fecha.
+DateTime? _saidAt(Commitment c, Set<String> settled) {
+  final key = settled.where((k) => settles(k, c)).firstOrNull;
+  if (key == null) return null;
+  return DateTime.tryParse(key.split('|').last) ?? _lastDay(c);
+}
+
+/// Los gastos con que se pagó [c]: el que se anotó con "ya lo pagué" o, si no,
+/// el más cercano a la fecha con el mismo nombre y casi el mismo valor, que
+/// haya llegado hasta [until] y antes del vencimiento que sigue, [next].
 ///
-/// [used] son los que ya pagaron algo: cada gasto cierra un solo pago. [names],
-/// los nombres de los pagos fijos: "Celular Claro" no paga el de "Celular Claro
-/// de mamá". [daysAfter], hasta cuándo pudo llegar.
-Transaction? _paidWith(
+/// [used] son los que ya pagaron algo: cada gasto cierra un solo pago. [others]
+/// son los demás pagos fijos: el que se llama igual que otro, y vale lo que
+/// vale ese otro, es de ese.
+List<Transaction> _paidWith(
   Commitment c, {
   required List<Transaction> transactions,
   required Set<String> used,
-  required Set<String> names,
-  required int daysAfter,
+  required List<Commitment> others,
+  required DateTime until,
+  required DateTime next,
 }) {
   final movement = paymentMovementId(c);
   final name = recurringKey(c.title);
+  bool worth(Transaction t, Commitment c) =>
+      (t.amount - c.amount).abs() <= c.amount * _sameValue;
+  bool similar(Transaction t) {
+    // Lo barato primero: el nombre solo se compara si todo lo demás calza.
+    if (!t.isExpense || t.ownership != c.ownership || !worth(t, c)) {
+      return false;
+    }
+    // El que se anotó con "ya lo pagué" es de otro mes o de otro pago.
+    if (t.id.startsWith(_fixedPayment) || used.contains(t.id)) return false;
+    final key = recurringKey(t.title);
+    return samePayee(key, name) &&
+        (key == name ||
+            !others.any((o) => recurringKey(o.title) == key && worth(t, o)));
+  }
+
+  final own = transactions.where((t) => t.id == movement).firstOrNull;
+  if (own != null) {
+    // El banco trae el mismo pago unos días después: tampoco es de otro mes.
+    final copy = transactions
+        .where(
+          (t) =>
+              t.source != TransactionSource.manual &&
+              daysBetween(own.date, t.date).abs() <= _postingDays &&
+              similar(t),
+        )
+        .firstOrNull;
+    return [own, ?copy];
+  }
   Transaction? best;
   for (final t in transactions) {
-    if (t.id == movement) return t;
-    // Lo barato primero: el nombre solo se compara si todo lo demás calza.
-    if (!t.isExpense || t.ownership != c.ownership) continue;
-    // El que se anotó con "ya lo pagué" es de otro mes o de otro pago.
-    if (t.id.startsWith(_fixedPayment) || used.contains(t.id)) continue;
     final before = daysBetween(t.date, c.due);
-    if (before > _paidDaysBefore || before < -daysAfter) continue;
-    if ((t.amount - c.amount).abs() > c.amount * _sameValue) continue;
-    final key = recurringKey(t.title);
-    if (!samePayee(key, name) || key != name && names.contains(key)) continue;
-    if (best == null || before.abs() < daysBetween(best.date, c.due).abs()) {
-      best = t;
+    // El banco puede tardar en registrarlo; lo que anota la persona, no.
+    final late = t.source == TransactionSource.manual
+        ? t.date.isAfter(until)
+        : daysBetween(until, t.date) > _postingDays;
+    if (before > _paidDaysBefore || late || !t.date.isBefore(next)) continue;
+    if (best != null && before.abs() >= daysBetween(best.date, c.due).abs()) {
+      continue;
     }
+    if (similar(t)) best = t;
   }
-  return best;
+  return [?best];
 }
 
-/// Los meses de un pago fijo que faltan por pagar: el más viejo y los que
-/// vencen en los próximos 30 días. Sin estos, el disponible saldría inflado
-/// justo mientras el primero está vencido.
+/// Los meses de un pago fijo que faltan por pagar: los que se vencieron y los
+/// que vencen en los próximos 30 días. Si todos están pagos, el que sigue.
 ///
-/// De los vencidos solo está el más viejo: a quien nunca marca sus pagos se le
-/// restaría uno más cada mes. [used] y [names], como en [_paidWith].
+/// Uno vencido no desaparece hasta que la persona dice que lo pagó: si no, el
+/// disponible subiría solo. [used] y [others], como en [_paidWith].
 List<Commitment> openCycles(
   Commitment c, {
   required List<Transaction> transactions,
   required Set<String> settled,
   required DateTime now,
   Set<String>? used,
-  Set<String> names = const {},
+  List<Commitment> others = const [],
 }) {
   final taken = used ?? <String>{};
   final open = <Commitment>[];
-  for (var n = 0; n <= _cyclesAhead; n++) {
+  for (var n = 0; n < _maxCycles; n++) {
     final cycle = c.inMonths(n);
-    final days = daysBetween(now, cycle.due);
-    if (open.isNotEmpty && days > MoneySummary.horizonDaysDefault) break;
-    final said = settled.contains(paymentCycle(cycle.id, cycle.due));
+    if (open.isNotEmpty &&
+        daysBetween(now, cycle.due) > MoneySummary.horizonDaysDefault) {
+      break;
+    }
+    final said = _saidAt(cycle, settled);
     final paid = _paidWith(
       cycle,
       transactions: transactions,
       used: taken,
-      names: names,
-      // Si dijo que ya está en sus movimientos, pudo llegar más tarde. Ese no
-      // paga también el del mes que sigue.
-      daysAfter: said
-          ? daysBetween(cycle.due, c.inMonths(n + 1).due) - 1
-          : _paidDaysAfter,
+      others: others,
+      // Si dijo que ya está en sus movimientos, pudo llegar tarde, pero no
+      // después de decirlo: ese es del mes que sigue.
+      until: said ?? _lastDay(cycle),
+      next: c.inMonths(n + 1).due,
     );
-    if (paid != null) taken.add(paid.id);
-    if (paid != null || said) continue;
-    if (open.isEmpty || days >= 0) open.add(cycle);
+    taken.addAll(paid.map((t) => t.id));
+    if (paid.isEmpty && said == null) open.add(cycle);
   }
   return open;
 }
@@ -118,9 +179,8 @@ bool ivaPaid(
   required List<Transaction> transactions,
   required Set<String> settled,
 }) {
-  final id = 'iva:${period.id}';
-  final cycle = paymentCycle(id, period.due);
-  return settled.contains(cycle) ||
+  final cycle = paymentCycle('iva:${period.id}', period.due);
+  return settled.any((k) => k == cycle || k.startsWith('$cycle|')) ||
       transactions.any((t) => t.id == '$ivaPaymentPrefix$cycle');
 }
 
@@ -139,7 +199,6 @@ List<Commitment> openCommitments({
 }) {
   // Un gasto cierra un solo pago, también entre pagos distintos.
   final used = <String>{};
-  final names = {for (final c in fixed) recurringKey(c.title)};
   return withBillCommitments([
     for (final c in fixed)
       ...openCycles(
@@ -148,7 +207,10 @@ List<Commitment> openCommitments({
         settled: settled,
         now: now,
         used: used,
-        names: names,
+        others: [
+          for (final o in fixed)
+            if (o.id != c.id && o.ownership == c.ownership) o,
+        ],
       ),
     for (final iva in openIva(
       invoices,

@@ -25,9 +25,17 @@ abstract class StoredSet extends Notifier<Set<String>> {
     key,
   ]);
 
-  Future<void> remove(String key) => _save([
+  Future<void> addAll(Iterable<String> keys) => _save([
     for (final k in state)
-      if (k != key) k,
+      if (!keys.contains(k)) k,
+    ...keys,
+  ]);
+
+  Future<void> remove(String key) => removeWhere((k) => k == key);
+
+  Future<void> removeWhere(bool Function(String key) gone) => _save([
+    for (final k in state)
+      if (!gone(k)) k,
   ]);
 
   Future<void> _save(List<String> next) async {
