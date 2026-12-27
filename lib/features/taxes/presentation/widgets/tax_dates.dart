@@ -27,7 +27,9 @@ typedef TaxDate = ({
   String detail,
   DateTime due,
   bool ifEmployer,
-  bool iva,
+
+  /// De qué bimestre es, si es la del IVA ([IvaPeriod.id]).
+  String? period,
 
   /// Cuánto sería, si ya se pudo calcular.
   int? estimate,
@@ -49,7 +51,7 @@ List<TaxDate> taxDates({
       detail: o.detail,
       due: o.due,
       ifEmployer: o.ifEmployer,
-      iva: false,
+      period: null,
       estimate: null,
     ),
   if (hasBusiness)
@@ -64,7 +66,7 @@ List<TaxDate> taxDates({
         detail: 'Lo cobrado menos lo pagado',
         due: period.due,
         ifEmployer: false,
-        iva: true,
+        period: period.id,
         estimate: estimate,
       ),
 ]..sort((a, b) => a.due.compareTo(b.due));
@@ -171,7 +173,7 @@ class TaxDatesSection extends StatelessWidget {
           RowGroup(
             children: [for (final d in list) _DateRow(date: d, now: now)],
           ),
-          if (list.any((d) => d.iva))
+          if (list.any((d) => d.period != null))
             const SectionNote(
               'El IVA es un estimado con tus facturas y tus gastos. Lo '
               'restamos de tu disponible cuando faltan 30 días o menos.',
@@ -241,7 +243,9 @@ class _DateRow extends StatelessWidget {
                 ),
               ],
             ),
-      onTap: d.iva ? () => unawaited(context.push(Routes.iva)) : null,
+      onTap: d.period == null
+          ? null
+          : () => unawaited(context.push(Routes.ivaOf(d.period!))),
     );
   }
 }

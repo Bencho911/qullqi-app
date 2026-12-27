@@ -66,6 +66,9 @@ abstract final class Routes {
   static String invoice(String id) => '/cobro/$id';
   static const iva = '/iva';
 
+  /// El IVA de un bimestre: `/iva?bimestre=2026-9`.
+  static String ivaOf(String period) => '$iva?bimestre=$period';
+
   // Planes.
   static const budgetPattern = '/presupuesto/:id';
   static String budget(String id) => '/presupuesto/$id';

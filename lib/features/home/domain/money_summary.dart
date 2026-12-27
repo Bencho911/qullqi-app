@@ -74,6 +74,7 @@ class UpcomingPayment {
   /// El Inicio, la campana y los avisos del teléfono llevan al mismo sitio.
   String? get route => switch (kind) {
     PaymentKind.card when accountId != null => Routes.account(accountId!),
+    PaymentKind.tax when id.startsWith('iva:') => Routes.ivaOf(id.substring(4)),
     PaymentKind.tax => Routes.iva,
     PaymentKind.bill when id.startsWith('bill:') => Routes.bills,
     _ => null,

@@ -26,10 +26,14 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// IVA del bimestre: cuánto guardar, para cuándo y de dónde sale.
 ///
-/// Mientras el que se cerró siga por pagar, la pantalla es de ese; el que va
-/// corriendo espera debajo.
+/// Mientras uno que se cerró siga por pagar, la pantalla es de ese; los demás y
+/// el que va corriendo esperan debajo.
 class IvaPage extends ConsumerWidget {
-  const IvaPage({super.key});
+  const IvaPage({super.key, this.period});
+
+  /// El bimestre que se quiere ver ([IvaPeriod.id]). Sin él, o si ya se pagó,
+  /// el que toca atender primero.
+  final String? period;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,8 +45,16 @@ class IvaPage extends ConsumerWidget {
       invoices,
       txs,
     ], () => openIva(invoices.requireValue, txs.requireValue, now, paid: paid));
-    final iva = open.value?.first;
-    final running = (open.value?.length ?? 0) > 1 ? open.value!.last : null;
+    final all = open.value ?? const <IvaEstimate>[];
+    final iva =
+        all.where((e) => e.period.id == period).firstOrNull ?? all.firstOrNull;
+    final pending = [
+      for (final e in all)
+        if (e != iva && e.period.closedOn(now)) e,
+    ];
+    final running = all
+        .where((e) => e != iva && !e.period.closedOn(now))
+        .firstOrNull;
     // Antes de cerrarse todavía pueden entrar facturas: no se puede pagar.
     final payable = iva != null && iva.period.closedOn(now) && iva.toPay > 0;
     void retry() => retryAll(ref, [invoicesProvider, transactionsProvider]);
@@ -79,11 +91,22 @@ class IvaPage extends ConsumerWidget {
           what: 'tu IVA',
           onRetry: retry,
           loading: const LoadingRows(),
-          builder: (open) => Column(
+          builder: (_) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FreshnessNotice([invoicesProvider, transactionsProvider]),
-              _Calculation(open.first),
+              if (iva != null) _Calculation(iva),
+              if (pending.isNotEmpty)
+                Section(
+                  title: 'También por pagar',
+                  children: [
+                    RowGroup(
+                      children: [
+                        for (final e in pending) _PendingRow(e, now: now),
+                      ],
+                    ),
+                  ],
+                ),
               if (running != null)
                 Section(
                   title: 'El que va corriendo',
@@ -104,6 +127,28 @@ class IvaPage extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Otro bimestre que se cerró y sigue por pagar. Tocarlo lo abre.
+class _PendingRow extends StatelessWidget {
+  const _PendingRow(this.iva, {required this.now});
+
+  final IvaEstimate iva;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final day = Dates.day(iva.due, now);
+    return RowTile(
+      leading: const LeadingIcon(AppIcons.vat),
+      title: 'IVA de ${iva.label}',
+      subtitle: daysBetween(now, iva.due) < 0
+          ? 'Era hacia el $day'
+          : 'Para pagar hacia el $day',
+      value: RowAmount(iva.toPay),
+      onTap: () => unawaited(context.push(Routes.ivaOf(iva.period.id))),
     );
   }
 }

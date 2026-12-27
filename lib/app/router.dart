@@ -200,7 +200,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         Routes.invoicePattern,
         (state) => InvoiceDetailPage(id: state.pathParameters['id']!),
       ),
-      _stacked(Routes.iva, (state) => const IvaPage()),
+      _stacked(
+        Routes.iva,
+        (state) => IvaPage(period: state.uri.queryParameters['bimestre']),
+      ),
       _stacked(
         Routes.budgetPattern,
         (state) => BudgetDetailPage(id: state.pathParameters['id']!),

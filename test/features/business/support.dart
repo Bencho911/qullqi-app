@@ -38,9 +38,11 @@ Future<ProviderContainer> openRoute(
   Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
   bool settle = true,
+  DateTime Function()? clock,
 }) async {
   final container = await pumpApp(
     tester,
+    clock: clock,
     mode: mode,
     textScale: textScale,
     size: size,

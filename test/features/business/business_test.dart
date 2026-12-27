@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -243,6 +245,56 @@ void main() {
       expect(find.text('No pudimos actualizar tus facturas'), findsOneWidget);
       expect(find.widgetWithText(RowTile, 'Tienda Ruda'), findsOneWidget);
       expect(headline('119.000 pesos'), findsOneWidget);
+    });
+  });
+
+  group('Varios bimestres de IVA por pagar', () {
+    testWidgets('cada uno abre el suyo, y se paga ese', (tester) async {
+      var now = DateTime(2026, 5, 20, 9);
+      final container = await openRoute(
+        tester,
+        Routes.payments,
+        size: const Size(390, 3600),
+        clock: () => now,
+      );
+      final invoices = container.read(invoicesRepositoryProvider);
+      for (final month in [5, 7, 9]) {
+        now = DateTime(2026, month, 20, 9);
+        unawaited(
+          invoices.create(
+            client: 'Tienda $month',
+            base: month * 1000000,
+            chargesIva: true,
+            due: DateTime(2026, month + 1, 20),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      now = testNow;
+      container.read(nowProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+
+      await tapText(tester, 'IVA de julio y agosto');
+      expect(find.text('IVA estimado de julio y agosto'), findsOneWidget);
+      expect(find.text('Tienda 7'), findsOneWidget);
+      expect(find.text('También por pagar'), findsOneWidget);
+      expect(find.text('IVA de mayo y junio'), findsOneWidget);
+      expect(find.text('IVA de septiembre y octubre'), findsOneWidget);
+
+      await tapText(tester, 'Ya lo pagué');
+      await tapText(tester, 'Ya está en mis movimientos');
+      expect(find.text('IVA de julio y agosto: pagado'), findsOneWidget);
+      final open = container.read(openCommitmentsProvider).requireValue;
+      final ids = [
+        for (final c in open)
+          if (c.id.startsWith('iva:')) c.id,
+      ];
+      expect(ids, isNot(contains('iva:2026-7')));
+      expect(ids, contains('iva:2026-5'));
+
+      // Y se llega a otro desde aquí.
+      await tapText(tester, 'IVA de mayo y junio', index: 0);
+      expect(find.text('IVA estimado de mayo y junio'), findsOneWidget);
     });
   });
 
