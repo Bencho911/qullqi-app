@@ -36,6 +36,13 @@ InvoiceTemplate template({
   lastIssued: lastIssued,
 );
 
+/// El teléfono no abre la hoja de compartir.
+class _BrokenShare extends SharedOut {
+  @override
+  Future<bool> text(String text, {String? subject, Rect? origin}) async =>
+      throw Exception('sin opciones');
+}
+
 void main() {
   final now = testNow;
 
@@ -668,6 +675,25 @@ void main() {
         r'Hola. Este es el enlace de Anticipo del sitio web por $1.000.000: '
         'https://pago.inti.app/l/qa7k2',
       );
+    });
+
+    testWidgets('si no se pudo compartir, la hoja se queda y lo dice', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.paymentLinks,
+        overrides: [shareServiceProvider.overrideWithValue(_BrokenShare())],
+      );
+      await tapText(tester, 'Anticipo del sitio web');
+      await tapText(tester, 'Compartir enlace');
+      expect(
+        find
+            .textContaining('No pudimos abrir las opciones para compartir')
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Compartir enlace').hitTestable(), findsOneWidget);
     });
 
     testWidgets('desactivarlo pide confirmar', (tester) async {

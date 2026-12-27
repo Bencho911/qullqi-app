@@ -90,8 +90,9 @@ Rect? _originOf(BuildContext context) {
 }
 
 /// Comparte [text]. Si el teléfono no tiene hoja de compartir, queda copiado y
-/// se avisa con [copied] ("Copiamos el enlace").
-Future<void> shareText(
+/// se avisa con [copied] ("Copiamos el enlace"). Devuelve `false` si no se
+/// pudo, y ya lo dijo.
+Future<bool> shareText(
   BuildContext context,
   WidgetRef ref,
   String text, {
@@ -106,13 +107,16 @@ Future<void> shareText(
       origin: _originOf(context),
     );
     if (!shown && context.mounted) showToast(context, copied);
+    return true;
   } on Object {
-    if (!context.mounted) return;
-    showToast(
-      context,
-      'No pudimos abrir las opciones para compartir. Intenta de nuevo.',
-      kind: ToastKind.failed,
-    );
+    if (context.mounted) {
+      showToast(
+        context,
+        'No pudimos abrir las opciones para compartir. Intenta de nuevo.',
+        kind: ToastKind.failed,
+      );
+    }
+    return false;
   }
 }
 

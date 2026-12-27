@@ -120,13 +120,14 @@ class _LinkSheet extends ConsumerWidget {
                     label: 'Compartir enlace',
                     icon: AppIcons.share,
                     onPressed: () async {
-                      await shareText(
+                      final shared = await shareText(
                         button,
                         ref,
                         paymentLinkText(l),
                         copied: 'Copiamos el enlace',
                       );
-                      if (context.mounted) Navigator.of(context).pop();
+                      // Si no se pudo, la hoja se queda para decirlo.
+                      if (shared && context.mounted) context.finish();
                     },
                   ),
                 ),
