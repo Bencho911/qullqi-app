@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/core/widgets/app_button.dart';
+import 'package:inti/core/widgets/sheets.dart';
 
 /// El botón que termina una hoja donde se escribe algo. Va fuera del
 /// formulario, así que este le dice qué hacer, cómo se llama y cuándo está
@@ -46,10 +46,8 @@ class SheetAction extends ChangeNotifier {
 
 /// Abre una hoja donde se escribe algo y se termina con [action].
 ///
-/// El botón queda fijo encima del teclado: al final del contenido, en un
-/// teléfono normal el teclado lo dejaba fuera de la vista. Donde no caben el
-/// campo y el botón (acostado, o con la letra muy grande en un teléfono
-/// pequeño) manda el campo, y el botón va después de él.
+/// El botón es el pie de la hoja: queda fijo encima del teclado. Al final del
+/// contenido, en un teléfono normal el teclado lo dejaba fuera de la vista.
 ///
 /// Con [guarded], cerrarla arrastrando no pierde lo escrito: [builder] lleva un
 /// `DiscardGuard`. Va sin él lo que vale apenas se escribe.
@@ -59,8 +57,12 @@ Future<T?> showFormSheet<T>(
   required SheetAction action,
   required WidgetBuilder builder,
   bool guarded = true,
-}) {
-  final button = ListenableBuilder(
+}) => showAppSheet<T>(
+  context,
+  title: title,
+  guarded: guarded,
+  builder: builder,
+  footer: (_) => ListenableBuilder(
     listenable: action,
     builder: (_, _) => AppButton(
       label: action.label,
@@ -68,35 +70,5 @@ Future<T?> showFormSheet<T>(
       loadingLabel: action.busyLabel,
       onPressed: () => action.onPressed(),
     ),
-  );
-  final fixed = _fitsWithKeyboard(context);
-  return showAppSheet<T>(
-    context,
-    title: title,
-    guarded: guarded,
-    builder: fixed
-        ? builder
-        : (context) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              builder(context),
-              Padding(
-                padding: AppSpace.side.copyWith(top: AppSpace.lg),
-                child: button,
-              ),
-            ],
-          ),
-    footer: fixed ? (_) => button : null,
-  );
-}
-
-/// Si con el teclado abierto caben el título de la hoja, un campo con su
-/// mensaje y el botón. Crecen con la letra.
-///
-/// Se decide antes de que el teclado suba, con lo que suele medir: cuatro de
-/// cada diez partes del alto, y más de la mitad con el teléfono acostado.
-bool _fitsWithKeyboard(BuildContext context) {
-  final height = MediaQuery.sizeOf(context).height;
-  final keyboard = height * (isShortLandscape(context) ? 0.55 : 0.42);
-  return height - keyboard >= 174 + MediaQuery.textScalerOf(context).scale(144);
-}
+  ),
+);

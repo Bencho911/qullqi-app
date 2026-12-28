@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/sharing/presentation/widgets/people_field.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 

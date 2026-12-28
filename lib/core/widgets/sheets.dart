@@ -32,6 +32,9 @@ final sheetArrivalProvider = Provider<Duration>(
 /// El contenido va de borde a borde: las filas traen su propio margen y el
 /// texto suelto usa `AppSpace.side`. [footer] queda fijo abajo, a la vista
 /// aunque el contenido se desplace ("Ver 12 movimientos") o se abra el teclado.
+/// Con el teclado abierto en un teléfono acostado, o con la letra muy grande en
+/// uno pequeño, no caben el campo y él: manda el campo, y el pie va al final
+/// del contenido.
 ///
 /// [guarded] es para una hoja donde se escribe algo que se confirma con su
 /// botón: no se cierra arrastrando, que es un gesto que no pregunta. Su
@@ -120,11 +123,19 @@ class _SheetFrame extends StatelessWidget {
   final Widget child;
   final Widget? footer;
 
+  /// Si sobre el teclado caben el título, un campo con su mensaje y el pie.
+  /// Crecen con la letra.
+  static bool _hasRoom(BuildContext context, double keyboard) =>
+      keyboard == 0 ||
+      MediaQuery.sizeOf(context).height - keyboard >=
+          174 + MediaQuery.textScalerOf(context).scale(144);
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final safe = MediaQuery.paddingOf(context).bottom;
+    final fixed = footer != null && _hasRoom(context, keyboard);
     // Lo último de la hoja deja libres los gestos del sistema.
     final bottom =
         AppSpace.md +
@@ -182,13 +193,24 @@ class _SheetFrame extends StatelessWidget {
           // contenido nunca se corta.
           Flexible(
             child: SingleChildScrollView(
-              padding: EdgeInsets.only(
-                bottom: footer == null ? bottom : AppSpace.md,
-              ),
-              child: child,
+              padding: EdgeInsets.only(bottom: fixed ? AppSpace.md : bottom),
+              child: footer == null
+                  ? child
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        child,
+                        if (!fixed)
+                          Padding(
+                            padding: AppSpace.side.copyWith(top: AppSpace.lg),
+                            child: footer,
+                          ),
+                      ],
+                    ),
             ),
           ),
-          if (footer != null)
+          if (fixed)
             Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpace.gutter,
