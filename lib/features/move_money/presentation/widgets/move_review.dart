@@ -75,7 +75,7 @@ class MoveReview extends StatelessWidget {
           from: RouteEnd(
             label: paying ? 'Pagas con' : 'Sale de',
             account: o.from,
-            note: 'Quedan ${Cop.format(o.fromAfter)}',
+            note: 'Quedan ${Cop.inText(o.fromAfter)}',
           ),
           to: RouteEnd(
             label: paying ? 'Pagas' : 'Llega a',

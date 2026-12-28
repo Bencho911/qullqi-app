@@ -147,8 +147,8 @@ class _NetWorthHeaderState extends State<NetWorthHeader> {
         ),
         StepChartGround(
           start:
-              '${Dates.day(first.date, points.last.date)}: '
-              '${Cop.format(first.value)}',
+              '${Dates.whole(Dates.day(first.date, points.last.date))}: '
+              '${Cop.inText(first.value)}',
           end: 'Hoy',
         ),
       ],

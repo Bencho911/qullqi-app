@@ -165,7 +165,7 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       context,
       title: a.isManual ? '¿Eliminar $name?' : '¿Quitar $name?',
       message: a.isManual
-          ? 'Se borra su saldo de ${Cop.format(a.balance)} y deja de contar en '
+          ? 'Se borra su saldo de ${Cop.inText(a.balance)} y deja de contar en '
                 'tu patrimonio. Se quedan los movimientos que ya registraste.'
           : 'Dejas de ver ${a.isCard ? 'lo que debes' : 'su saldo'} y los '
                 'movimientos nuevos. Se quedan los que ya tienes. $kept',

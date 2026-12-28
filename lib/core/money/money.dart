@@ -17,6 +17,11 @@ abstract final class Cop {
     return '\$$abs';
   }
 
+  /// [format] para una frase que puede bajar de línea: el menos no se queda
+  /// solo al final del renglón, con la cifra debajo como si fuera a favor.
+  static String inText(int pesos) =>
+      format(pesos).replaceFirst(r'−$', '−\u2060\$');
+
   /// Versión compacta para chips y ejes.
   ///
   /// 1250000 -> "$1,3 M"; 85400 -> "$85 mil". Primero redondea y después elige
@@ -41,7 +46,8 @@ abstract final class Cop {
   }
 
   static final RegExp _inText = RegExp(
-    r'([−-]?)\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)( mil\b| M\b| millones\b)?',
+    r'([−-]?)\u2060?\+?\$(\d{1,3}(?:\.\d{3})*(?:,\d+)?)'
+    r'( mil\b| M\b| millones\b)?',
   );
 
   static final RegExp _ending = RegExp('•{2,}[ \u00A0]');

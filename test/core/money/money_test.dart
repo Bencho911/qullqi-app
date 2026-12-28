@@ -42,6 +42,15 @@ void main() {
     expect(Cop.spoken(1200000), '1.200.000 pesos');
   });
 
+  test('Cop.inText no deja el menos solo al final del renglón', () {
+    expect(Cop.inText(25000), r'$25.000');
+    expect(Cop.inText(-25000), '−\u2060\$25.000');
+    expect(
+      Cop.spokenIn('Quedan ${Cop.inText(-25000)}'),
+      'Quedan menos 25.000 pesos',
+    );
+  });
+
   test('Cop.spokenIn dice en palabras los montos de una frase', () {
     expect(
       Cop.spokenIn(r'Hasta hoy entraron $5.571.000.'),

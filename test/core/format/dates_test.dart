@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/core/format/dates.dart';
 
 void main() {
+  test('una fecha en un renglón angosto solo se parte antes del año', () {
+    expect(Dates.whole('12 de enero'), '12\u00A0de\u00A0enero');
+    expect(
+      Dates.whole('12 de enero de 2027'),
+      '12\u00A0de\u00A0enero de\u00A02027',
+    );
+  });
+
   final now = DateTime(2026, 10, 24, 14, 45); // sábado
 
   test('día largo en español', () {

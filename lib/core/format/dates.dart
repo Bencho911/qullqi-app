@@ -33,6 +33,12 @@ abstract final class Dates {
   static String day(DateTime d, DateTime now) =>
       d.year == now.year ? dayMonth(d) : '${dayMonth(d)} de ${d.year}';
 
+  /// Una fecha dentro de un renglón angosto: "12 de enero" no se parte y, si
+  /// lleva el año, "de 2027" baja entero.
+  static String whole(String date) => date
+      .replaceAll(' ', '\u00A0')
+      .replaceFirst(RegExp(r'\u00A0(?=de\u00A0\d{4}$)'), ' ');
+
   /// "Sábado, 24 de octubre", también con el año si es otro.
   static String longDay(DateTime d, DateTime now) {
     final w = _weekdays[d.weekday - 1];

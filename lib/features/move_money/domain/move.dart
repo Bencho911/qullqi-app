@@ -115,7 +115,7 @@ String moveProblemMessage(
   MoveProblem.destinationManual => _toManual(to),
   MoveProblem.insufficientFunds =>
     'En ${from?.shortName ?? 'esa cuenta'} hay '
-        '${Cop.format(from?.balance ?? 0)}. Baja el monto o elige otra cuenta.',
+        '${Cop.inText(from?.balance ?? 0)}. Baja el monto o elige otra cuenta.',
   MoveProblem.overLimit =>
     to?.isCard ?? false
         ? 'Desde Inti puedes pagar hasta ${Cop.format(moveLimit)} de una vez. '

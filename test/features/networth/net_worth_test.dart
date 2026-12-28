@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -424,7 +425,10 @@ void main() {
       await tapText(tester, '1 año');
       expect(find.textContaining('que hace 1 año'), findsOneWidget);
       // De otro año: la fecha lo dice.
-      expect(find.textContaining('24 de octubre de 2025'), findsOneWidget);
+      expect(
+        find.textContaining(Dates.whole('24 de octubre de 2025')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('la vista Personal usa solo lo personal', (tester) async {

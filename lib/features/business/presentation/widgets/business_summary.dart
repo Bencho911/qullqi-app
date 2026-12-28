@@ -23,9 +23,6 @@ import 'package:inti/features/sales/domain/sales.dart';
 /// "1 vencida", "3 vencidas".
 String _count(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
 
-/// Una fecha que baja de línea entera, sin partirse.
-String _together(String date) => date.replaceAll(' ', '\u00A0');
-
 /// El negocio en el Inicio (vista Negocio): lo que tiene plata o fecha, en
 /// filas, y las demás herramientas a un toque.
 ///
@@ -157,7 +154,7 @@ class BusinessFigures extends ConsumerWidget {
           title: 'IVA de ${iva.label}',
           subtitle: iva.toPay == 0
               ? 'Por ahora no tienes que pagar'
-              : 'Estimado, para el ${_together(Dates.day(iva.due, now))}',
+              : 'Estimado, para el ${Dates.whole(Dates.day(iva.due, now))}',
           amount: RowAmount(iva.toPay),
           onTap: () => open(Routes.iva),
         ),
