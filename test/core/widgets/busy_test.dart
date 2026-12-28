@@ -125,15 +125,19 @@ void main() {
 
   testWidgets('intentar otra cosa no quita un «Deshacer»', (tester) async {
     await pumpScreen(tester, _Pay(() async {}));
-    showToast(
-      tester.element(find.text('Ya le pagué')),
-      'Eliminamos la factura',
-      actionLabel: 'Deshacer',
-      onAction: () {},
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ya le pagué'));
-    await tester.pumpAndSettle();
-    expect(find.text('Deshacer'), findsOneWidget);
+    // Tampoco si no se pudo deshacer y el aviso lo ofrece otra vez.
+    for (final kind in [ToastKind.done, ToastKind.failed]) {
+      showToast(
+        tester.element(find.text('Ya le pagué')),
+        'La factura',
+        kind: kind,
+        actionLabel: 'Deshacer',
+        onAction: () {},
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ya le pagué'));
+      await tester.pumpAndSettle();
+      expect(find.text('Deshacer'), findsOneWidget, reason: kind.name);
+    }
   });
 }

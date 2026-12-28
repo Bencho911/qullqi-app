@@ -41,12 +41,12 @@ Duration toastDuration(
 /// La acción que devuelve lo que se acaba de confirmar.
 const String _undoLabel = 'Deshacer';
 
-/// Si lo último que se avisó fue una falla.
+/// Si lo último que se avisó fue una falla sin nada que tocar.
 final Expando<bool> _lastFailed = Expando();
 
 /// Retira el aviso de una falla. La persona ya lo intenta otra vez: si sale
-/// bien, no puede quedar encima de la pantalla siguiente. Los demás avisos se
-/// quedan, porque pueden traer "Deshacer".
+/// bien, no puede quedar encima de la pantalla siguiente. El que trae un botón
+/// se queda: "Deshacer" todavía sirve.
 void clearFailure(BuildContext context) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null || _lastFailed[messenger] != true) return;
@@ -111,7 +111,7 @@ void showToast(
       undoes &&
       keyboard &&
       MediaQuery.sizeOf(context).width > AppSize.contentMax;
-  _lastFailed[messenger] = kind == ToastKind.failed;
+  _lastFailed[messenger] = kind == ToastKind.failed && !hasAction;
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
