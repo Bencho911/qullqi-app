@@ -230,6 +230,7 @@ void main() {
         summary: summary,
         transactions: txs,
         fixedKeys: fixed,
+        since: txs.last.date,
         now: now,
       );
       expect(f.daysLeft, 8);
@@ -245,7 +246,7 @@ void main() {
       // Éxito + Starbucks + Figma + Terpel + Farmatodo + 2 Rappi + cuota de
       // manejo en 30 días; Netflix, Spotify y el arriendo van aparte.
       expect(f.typicalDaily, 473000 ~/ 30);
-      expect(f.projectedEnd, f.free - f.typicalDaily * 7);
+      expect(f.projectedEnd, f.free - 473000 ~/ 30 * 7);
       expect(f.runsShort, isFalse);
     });
 
@@ -272,6 +273,7 @@ void main() {
         summary: summary,
         transactions: [spend('mercado', 'Mercado', 300000, now), ...paid],
         fixedKeys: const {},
+        since: DateTime(2026, 7, 3),
         now: now,
       );
       expect(after(const []).typicalDaily, 10000);
@@ -297,11 +299,39 @@ void main() {
         summary: summary,
         transactions: [spend('a', 'Fiesta', 600000, now)],
         fixedKeys: const {},
+        since: DateTime(2026, 7, 3),
         now: now,
       );
       expect(f.typicalDaily, 20000);
       expect(f.projectedEnd, 100000 - 20000 * 7);
       expect(f.runsShort, isTrue);
+    });
+
+    test('quien apenas empieza no tiene un día típico inventado', () {
+      MonthForecast since(DateTime day) => MonthForecast.compute(
+        summary: const MoneySummary(
+          liquid: 100000,
+          committed: 0,
+          netWorth: 100000,
+          payments: [],
+        ),
+        transactions: [
+          spend('a', 'Mercado', 70000, now),
+          spend('b', 'Tienda', 70000, day),
+        ],
+        fixedKeys: const {},
+        since: day,
+        now: now,
+      );
+      // Lleva seis días: todavía no se sabe, y no se dice que se queda corto.
+      final fresh = since(DateTime(2026, 10, 19));
+      expect((fresh.typicalDaily, fresh.projectedEnd), (null, null));
+      expect(fresh.runsShort, isFalse);
+      expect(fresh.perDay, 100000 ~/ 8);
+      // Lleva diez: se reparte entre diez, no entre treinta.
+      final ten = since(DateTime(2026, 10, 15));
+      expect(ten.typicalDaily, 14000);
+      expect(ten.projectedEnd, 100000 - 14000 * 7);
     });
 
     test('sin plata libre, la cifra diaria es cero', () {
@@ -314,6 +344,7 @@ void main() {
         ),
         transactions: const [],
         fixedKeys: const {},
+        since: DateTime(2026, 7, 3),
         now: now,
       );
       expect(f.perDay, 0);
@@ -334,6 +365,7 @@ void main() {
           ),
           transactions: const [],
           fixedKeys: const {},
+          since: DateTime(2026, 7, 3),
           now: now,
         );
         expect(f.free, 1000000);

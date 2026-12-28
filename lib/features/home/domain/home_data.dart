@@ -143,6 +143,10 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
         summary: summary,
         transactions: visibleTxs,
         fixedKeys: fixedKeys,
+        since: transactions.requireValue.fold(
+          now,
+          (oldest, t) => t.date.isBefore(oldest) ? t.date : oldest,
+        ),
         now: now,
       ),
       byOwnership: {

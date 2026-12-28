@@ -41,23 +41,28 @@ class MonthSection extends StatelessWidget {
             tone: MessageTone.warning,
             title: 'A este ritmo te quedas corto',
             message:
-                'Te faltarían ${Cop.format(-f.projectedEnd)} antes de que '
-                'termine $month.',
+                'Te faltarían ${Cop.format(f.shortBy)} antes de que termine '
+                '$month.',
           ),
         FactList(
           children: [
-            FactRow.money('Gastas en un día típico', f.typicalDaily),
+            if (f.typicalDaily case final typical?)
+              FactRow.money('Gastas en un día típico', typical),
             if (f.hasPerDay)
               FactRow.money('Por día hasta el $last de $month', f.perDay),
-            FactRow.money(
-              'Quedaría en tus cuentas el $last',
-              f.projectedEnd,
-              emphasis: true,
-            ),
+            if (f.projectedEnd case final left?)
+              FactRow.money(
+                'Quedaría en tus cuentas el $last',
+                left,
+                emphasis: true,
+              ),
           ],
         ),
         SectionNote(
-          later > 0
+          f.typicalDaily == null
+              ? 'Con una semana de movimientos te decimos cuánto gastas en un '
+                    'día típico y con cuánto terminarías $month.'
+              : later > 0
               ? 'Lo que quedaría el $last no descuenta ${Cop.format(later)} '
                     'que vencen después.'
               : 'Es un estimado con tus últimos $forecastWindowDays días.',

@@ -717,6 +717,9 @@ void main() {
       );
       expect(find.text('Conecta una cuenta'), findsOneWidget);
       expect(find.byType(Figure), findsNothing);
+      // Las fechas de impuestos salen de la cédula o el NIT, no de las cuentas.
+      await tapText(tester, 'Tus fechas, el 4x1000 y lo de la renta');
+      expect(find.text('Conecta una cuenta'), findsNothing);
     });
 
     testWidgets('si falla una fuente no muestra una cifra incompleta', (

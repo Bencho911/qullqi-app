@@ -1228,6 +1228,69 @@ void main() {
       await tapText(tester, 'Conectar un banco');
       expect(find.text('Empieza con una cuenta'), findsNothing);
     });
+
+    testWidgets('sin cuentas también se llega a lo del negocio', (
+      tester,
+    ) async {
+      // Una factura se registra desde el "+" sin tener cuentas.
+      final none = [
+        accountsRepositoryProvider.overrideWithValue(
+          _Accounts(Stream.value(const [])),
+        ),
+      ];
+      await pumpApp(tester, overrides: none);
+      await tapText(tester, 'Te deben');
+      expect(find.text('Estudio Alameda S.A.S.'), findsOneWidget);
+      await goBack(tester);
+      // En lo personal no va nada del negocio.
+      await tester.tap(scopeOption('Personal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Empieza con una cuenta'), findsOneWidget);
+      expect(find.text('Te deben'), findsNothing);
+    });
+
+    testWidgets('quien apenas empieza no lee un gasto típico inventado', (
+      tester,
+    ) async {
+      Future<void> since(int daysAgo) => pumpApp(
+        tester,
+        overrides: [
+          transactionsProvider.overrideWith(
+            (ref) => Stream.value([
+              for (final ago in [0, daysAgo])
+                Transaction(
+                  id: 'hace-$ago',
+                  title: 'Mercado',
+                  amount: 70000,
+                  kind: TransactionKind.expense,
+                  accountId: 'nequi',
+                  categoryId: Categories.groceries.id,
+                  ownership: Ownership.personal,
+                  date: testNow.subtract(Duration(days: ago)),
+                ),
+            ]),
+          ),
+        ],
+      );
+      await since(1);
+      final typical = find.text('Gastas en un día típico');
+      final soon = find.textContaining('Con una semana de movimientos');
+      await scrollIntoView(tester, soon);
+      expect(typical, findsNothing);
+      expect(find.textContaining('Quedaría en tus cuentas'), findsNothing);
+      expect(find.textContaining('Por día hasta el 31'), findsOneWidget);
+
+      await since(9);
+      await scrollIntoView(tester, typical);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'Gastas en un día típico'),
+          matching: find.text(r'$14.000'),
+        ),
+        findsOneWidget,
+      );
+      expect(soon, findsNothing);
+    });
   });
 
   group('Capturas', () {

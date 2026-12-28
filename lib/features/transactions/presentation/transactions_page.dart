@@ -55,6 +55,18 @@ class TransactionsPage extends ConsumerWidget {
           SliverToBoxAdapter(
             child: _NeverAny(scope: scope, others: value.source.others.length),
           ),
+          // Sin lista no hay buscador, y con él se iría su menú.
+          SliverToBoxAdapter(
+            child: Section(
+              title: 'Más opciones',
+              children: [
+                _MoreRows(
+                  empty: true,
+                  onOpen: (route) => unawaited(context.push(route)),
+                ),
+              ],
+            ),
+          ),
           SliverToBoxAdapter(child: FreshnessNotice(accountSources)),
         ],
         AsyncValue(:final value?) => [
@@ -163,38 +175,49 @@ class _Tools extends ConsumerWidget {
       showAppSheet<void>(
         context,
         title: 'Más opciones',
-        builder: (context) {
-          void open(String route) {
+        builder: (context) => _MoreRows(
+          onOpen: (route) {
             Navigator.of(context).pop();
             unawaited(router.push<void>(route));
-          }
-
-          return RowGroup(
-            children: [
-              RowTile(
-                leading: const LeadingIcon(AppIcons.summary),
-                title: 'Resumen',
-                subtitle: 'Qué entró, qué salió y en qué se fue',
-                onTap: () => open(Routes.summaries),
-              ),
-              RowTile(
-                leading: const LeadingIcon(AppIcons.rules),
-                title: 'Reglas',
-                subtitle: 'Ponen la categoría sola según el comercio',
-                onTap: () => open(Routes.rules),
-              ),
-              RowTile(
-                leading: const LeadingIcon(AppIcons.import),
-                title: 'Importar extracto',
-                subtitle: 'El PDF, Excel o CSV de tu banco',
-                onTap: () => open(Routes.importStatement),
-              ),
-            ],
-          );
-        },
+          },
+        ),
       ),
     );
   }
+}
+
+class _MoreRows extends StatelessWidget {
+  const _MoreRows({required this.onOpen, this.empty = false});
+
+  final ValueChanged<String> onOpen;
+
+  /// Todavía no hay movimientos: nada que resumir.
+  final bool empty;
+
+  @override
+  Widget build(BuildContext context) => RowGroup(
+    children: [
+      if (!empty)
+        RowTile(
+          leading: const LeadingIcon(AppIcons.summary),
+          title: 'Resumen',
+          subtitle: 'Qué entró, qué salió y en qué se fue',
+          onTap: () => onOpen(Routes.summaries),
+        ),
+      RowTile(
+        leading: const LeadingIcon(AppIcons.rules),
+        title: 'Reglas',
+        subtitle: 'Ponen la categoría sola según el comercio',
+        onTap: () => onOpen(Routes.rules),
+      ),
+      RowTile(
+        leading: const LeadingIcon(AppIcons.import),
+        title: 'Importar extracto',
+        subtitle: 'El PDF, Excel o CSV de tu banco',
+        onTap: () => onOpen(Routes.importStatement),
+      ),
+    ],
+  );
 }
 
 /// Traslados que esperan una respuesta. Mientras tanto no cuentan como gasto ni

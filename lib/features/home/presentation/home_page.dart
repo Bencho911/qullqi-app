@@ -18,6 +18,7 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/presentation/refresh_accounts.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/presentation/widgets/business_summary.dart';
 import 'package:inti/features/home/data/horizon_hint.dart';
 import 'package:inti/features/home/domain/home_data.dart';
@@ -72,6 +73,11 @@ class HomePage extends ConsumerWidget {
             secondaryLabel: 'Empezar con efectivo',
             onSecondary: () => context.push(Routes.manualAccount),
           ),
+          // Una factura se registra sin tener cuentas, y a ella se vuelve por
+          // aquí.
+          if (value.scope != Scope.personal &&
+              ref.watch(currentUserProvider).hasBusiness)
+            _Business(value.business),
         ],
         AsyncData(:final value) => _content(context, ref, value),
         AsyncError() => [
@@ -127,13 +133,7 @@ class HomePage extends ConsumerWidget {
         BusinessSummaryCard(month: d.business, now: d.now)
       // Quien ve todo junto también llega al negocio sin cambiar de vista.
       else if (all && ref.watch(currentUserProvider).hasBusiness)
-        Section(
-          title: 'Tu negocio',
-          action: 'Ver todo',
-          actionLabel: 'Ver todo lo de tu negocio',
-          onAction: () => context.push(Routes.businessHub),
-          children: [OwedRow(d.business)],
-        ),
+        _Business(d.business),
       MonthSection(
         forecast: d.forecast,
         summary: s,
@@ -172,6 +172,22 @@ class HomePage extends ConsumerWidget {
       ),
     ];
   }
+}
+
+/// Lo que te deben y la entrada a todo lo del negocio.
+class _Business extends StatelessWidget {
+  const _Business(this.month);
+
+  final BusinessMonth month;
+
+  @override
+  Widget build(BuildContext context) => Section(
+    title: 'Tu negocio',
+    action: 'Ver todo',
+    actionLabel: 'Ver todo lo de tu negocio',
+    onAction: () => context.push(Routes.businessHub),
+    children: [OwedRow(month)],
+  );
 }
 
 /// El encabezado mientras carga, con las medidas del que llega (la frase en dos

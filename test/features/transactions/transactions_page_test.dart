@@ -433,6 +433,9 @@ void main() {
       );
       expect(find.text('Aquí verás en qué se va tu plata'), findsOneWidget);
       expect(find.textContaining('Negocio'), findsNothing);
+      // Las reglas y los extractos también sirven antes del primer movimiento.
+      await tapText(tester, 'Reglas');
+      expect(find.text('Aquí verás en qué se va tu plata'), findsNothing);
     });
 
     testWidgets('si falla una actualización, sigue lo que había y lo dice', (

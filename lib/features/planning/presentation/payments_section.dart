@@ -80,15 +80,22 @@ class PaymentsSliver extends ConsumerWidget {
     final data = ref.watch(homeDataProvider);
     return switch (data) {
       AsyncValue(:final value?) when !value.hasAnyAccount => SliverToBoxAdapter(
-        child: StateView(
-          title: 'Conecta una cuenta',
-          message:
-              'Verás tus tarjetas y pagos con su fecha, y cuánto te queda '
-              'después de cada uno.',
-          actionLabel: 'Conectar un banco',
-          onAction: () => context.push(Routes.connectAccount),
-          secondaryLabel: 'Empezar con efectivo',
-          onSecondary: () => context.push(Routes.manualAccount),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StateView(
+              title: 'Conecta una cuenta',
+              message:
+                  'Verás tus tarjetas y pagos con su fecha, y cuánto te queda '
+                  'después de cada uno.',
+              actionLabel: 'Conectar un banco',
+              onAction: () => context.push(Routes.connectAccount),
+              secondaryLabel: 'Empezar con efectivo',
+              onSecondary: () => context.push(Routes.manualAccount),
+            ),
+            // Las fechas salen de la cédula o el NIT, no de las cuentas.
+            const _Taxes(),
+          ],
         ),
       ),
       AsyncValue(:final value?) => _PaymentsList(data: value),

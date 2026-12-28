@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
@@ -11,6 +13,10 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Días hacia atrás con que se calcula el gasto típico.
 const int forecastWindowDays = 30;
+
+/// Con menos días de movimientos todavía no hay un día típico: con uno solo, el
+/// mercado de hoy parecería el gasto de siempre.
+const int forecastMinDays = 7;
 
 /// Cómo va el mes: cuánto puedes gastar por día y cuánto tendrías al final.
 ///
@@ -28,10 +34,14 @@ class MonthForecast {
     required this.projectedEnd,
   });
 
+  /// [transactions] son los de la vista, y [since], desde cuándo hay
+  /// movimientos en Inti, de cualquier parte: un negocio que apenas se mueve no
+  /// es alguien que apenas empieza.
   factory MonthForecast.compute({
     required MoneySummary summary,
     required List<Transaction> transactions,
     required Set<String> fixedKeys,
+    required DateTime since,
     required DateTime now,
   }) {
     final daysLeft = daysLeftInMonth(now);
@@ -61,14 +71,17 @@ class MonthForecast {
               !isApart(t),
         )
         .fold<int>(0, (s, t) => s + t.amount);
-    final typical = spent ~/ forecastWindowDays;
+    // Quien apenas empieza no tiene 30 días: repartir entre todos diría que
+    // casi no gasta.
+    final days = math.min(daysBetween(since, now) + 1, forecastWindowDays);
+    final typical = days < forecastMinDays ? null : spent ~/ days;
     return MonthForecast(
       daysLeft: daysLeft,
       dueThisMonth: due,
       free: free,
       perDay: summary.available > 0 ? summary.available ~/ daysLeft : 0,
       typicalDaily: typical,
-      projectedEnd: free - typical * (daysLeft - 1),
+      projectedEnd: typical == null ? null : free - typical * (daysLeft - 1),
     );
   }
 
@@ -85,13 +98,19 @@ class MonthForecast {
   /// cada día alcanza para todo lo que vence en 30 días, no solo lo del mes.
   final int perDay;
 
-  /// Lo que sueles gastar por día, sin lo que va aparte.
-  final int typicalDaily;
+  /// Lo que sueles gastar por día, sin lo que va aparte. `null` si todavía no
+  /// hay una semana de movimientos.
+  final int? typicalDaily;
 
-  /// Lo que tendrías al terminar el mes si sigues así.
-  final int projectedEnd;
+  /// Lo que tendrías al terminar el mes si sigues así. `null` sin
+  /// [typicalDaily].
+  final int? projectedEnd;
 
-  bool get runsShort => projectedEnd < 0;
+  /// Al ritmo que llevas no alcanza para terminar el mes.
+  bool get runsShort => shortBy > 0;
+
+  /// Cuánto faltaría.
+  int get shortBy => math.max(0, -(projectedEnd ?? 0));
 
   /// Si tiene sentido decir cuánto por día: queda algo que repartir y más de un
   /// día en el que repartirlo.
