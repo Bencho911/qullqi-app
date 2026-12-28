@@ -190,6 +190,7 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
           const SizedBox(height: AppSpace.lg),
           MoneyField(
             label: '¿Cuánto pusiste?',
+            initial: _invested,
             focusNode: _investedFocus,
             error: _tried ? _investedError : null,
             textInputAction: TextInputAction.next,
@@ -199,6 +200,7 @@ class _AddInvestmentPageState extends ConsumerState<AddInvestmentPage>
           const SizedBox(height: AppSpace.lg),
           MoneyField(
             label: '¿Cuánto vale hoy? (opcional)',
+            initial: _value,
             focusNode: _valueFocus,
             help: 'Si no sabes, usamos lo que pusiste.',
             textInputAction: _isCdt

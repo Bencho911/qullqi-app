@@ -79,6 +79,8 @@ class QuoteLineFields extends StatelessWidget {
     );
     final price = MoneyField(
       label: l.quantity == 1 ? 'Valor' : 'Valor de cada uno',
+      // Con la letra grande cambia de lugar y se arma otra vez.
+      initial: l.price,
       focusNode: l.valueFocus,
       textInputAction: TextInputAction.done,
       padding: EdgeInsets.zero,

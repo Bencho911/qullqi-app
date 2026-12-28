@@ -163,6 +163,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
           const SizedBox(height: AppSpace.lg),
           MoneyField(
             label: '¿Cuánto le debes?',
+            initial: _amount,
             focusNode: _amountFocus,
             textInputAction: TextInputAction.done,
             error: _tried && _amount <= 0 ? 'Escribe cuánto le debes.' : null,

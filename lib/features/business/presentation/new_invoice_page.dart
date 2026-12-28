@@ -193,6 +193,7 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
           const SizedBox(height: AppSpace.lg),
           MoneyField(
             label: _iva ? 'Valor antes de IVA' : 'Valor',
+            initial: _base,
             focusNode: _valueFocus,
             textInputAction: TextInputAction.done,
             error: _tried && _base <= 0 ? 'Escribe cuánto le cobras.' : null,

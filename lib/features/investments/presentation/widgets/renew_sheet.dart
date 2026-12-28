@@ -184,6 +184,7 @@ class _RenewFormState extends ConsumerState<_RenewForm> with BusyAction {
             const SizedBox(height: AppSpace.sm),
             MoneyField(
               label: '¿Cuánta plata nueva?',
+              initial: _added,
               focusNode: _addedFocus,
               error: _tried ? _addedError : null,
               textInputAction: TextInputAction.done,

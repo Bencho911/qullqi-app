@@ -477,6 +477,20 @@ void main() {
       expect(find.text('Logo'), findsNothing);
     });
 
+    testWidgets('si la letra crece con el formulario abierto, el valor sigue', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.newQuote);
+      await writeIn(tester, 'Producto o servicio', 'Logo');
+      await writeIn(tester, 'Valor', '100000');
+      expect(find.text('100.000'), findsOneWidget);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(find.text('100.000'), findsOneWidget);
+      expect(find.text('Logo'), findsOneWidget);
+    });
+
     testWidgets('tocar dos veces quitar solo quita uno', (tester) async {
       await openRoute(tester, Routes.newQuote);
       await tapText(tester, 'Agregar otro');

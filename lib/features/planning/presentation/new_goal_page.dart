@@ -135,6 +135,7 @@ class _NewGoalPageState extends ConsumerState<NewGoalPage>
           const SizedBox(height: AppSpace.lg),
           MoneyField(
             label: '¿Cuánto necesitas?',
+            initial: _amount,
             focusNode: _targetFocus,
             textInputAction: TextInputAction.done,
             onChanged: (v) => setState(() => _amount = v),

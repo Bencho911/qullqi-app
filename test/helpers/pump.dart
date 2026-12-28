@@ -45,7 +45,8 @@ void _setView(WidgetTester tester, Size size) {
 }
 
 /// Las preferencias del teléfono sobre lo que dice la pantalla de prueba. Como
-/// en un teléfono, cambiar `tester.view` (abrir el teclado) se nota enseguida.
+/// en un teléfono, cambiar `tester.view` (abrir el teclado) o la letra
+/// (`tester.platformDispatcher.textScaleFactorTestValue`) se nota enseguida.
 class _Phone extends StatelessWidget {
   const _Phone({
     required this.child,
@@ -62,7 +63,9 @@ class _Phone extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MediaQuery(
     data: MediaQuery.of(context).copyWith(
-      textScaler: TextScaler.linear(textScale),
+      textScaler: TextScaler.linear(
+        MediaQuery.textScalerOf(context).scale(textScale),
+      ),
       boldText: boldText,
       disableAnimations: !animations,
     ),
