@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -31,16 +32,25 @@ class AccountOwner {
     required Ownership to,
     Set<String> movements = const {},
   }) => ledger.inOneStep((step) async {
-    await accounts.setOwnership(id, to);
+    await _setOwner(id, to);
     try {
       // Como están ahora: entre el cambio y "Deshacer" pudo cambiar otra cosa
       // de ellos (la categoría, una nota) y eso no se pierde.
       await step.editAll(movements, (t) => t.copyWith(ownership: to));
     } on Object {
-      await accounts.setOwnership(id, from);
+      await _setOwner(id, from);
       rethrow;
     }
   });
+
+  /// Si solo se pierde la respuesta, la cuenta ya cambió: sus movimientos
+  /// tienen que cambiar con ella.
+  Future<void> _setOwner(String id, Ownership owner) => askOnce(
+    () => accounts.setOwnership(id, owner),
+    done: () async =>
+        (await currentOf(accounts.watch()))
+            .any((a) => a.id == id && a.ownership == owner),
+  );
 }
 
 final accountOwnerProvider = Provider<AccountOwner>(

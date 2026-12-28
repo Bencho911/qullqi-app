@@ -30,6 +30,17 @@ class _Movements extends MockTransactionsRepository {
   }
 }
 
+/// Guarda de quién es la cuenta, pero la respuesta no llega.
+class _LostReply extends MockAccountsRepository {
+  _LostReply() : super(now: () => testNow, latency: Duration.zero);
+
+  @override
+  Future<void> setOwnership(String accountId, Ownership ownership) async {
+    await super.setOwnership(accountId, ownership);
+    throw Exception('se perdió la respuesta');
+  }
+}
+
 List<Transaction> _of(ProviderContainer c, String account) => c
     .read(transactionsProvider)
     .requireValue
@@ -131,6 +142,40 @@ void main() {
       );
       expect(accountOf(container, 'nequi').ownership, Ownership.personal);
       expect(_owners(container, 'nequi'), {Ownership.personal});
+    });
+
+    test('si solo se pierde la respuesta, pasan los dos', () async {
+      final accounts = _LostReply();
+      final movements = _Movements();
+      final owner = AccountOwner(
+        accounts: accounts,
+        ledger: Ledger(
+          transactions: movements,
+          accounts: accounts,
+          now: () => testNow,
+        ),
+      );
+      final ids = {
+        for (final t in await movements.watch().first)
+          if (t.accountId == 'nequi') t.id,
+      };
+      await owner.change(
+        'nequi',
+        from: Ownership.personal,
+        to: Ownership.business,
+        movements: ids,
+      );
+      final nequi = (await accounts.watch().first).firstWhere(
+        (a) => a.id == 'nequi',
+      );
+      expect(nequi.ownership, Ownership.business);
+      expect(
+        {
+          for (final t in await movements.watch().first)
+            if (ids.contains(t.id)) t.ownership,
+        },
+        {Ownership.business},
+      );
     });
 
     testWidgets('Deshacer sirve después de salir de la cuenta', (tester) async {
