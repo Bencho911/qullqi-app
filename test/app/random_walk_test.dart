@@ -68,13 +68,20 @@ class _Walk {
         .where((l) => l.startsWith('#'))
         .map((l) => l.replaceAll(RegExp(r'^#\d+\s+'), '').trim());
     final ours = frames.where((l) => l.contains('package:inti/'));
-    // Dos fallas de Flutter 3.47, no de Inti:
+    // Tres fallas de Flutter 3.47, no de Inti:
     // - Al rehacer el árbol del lector cuando algo se tapa; el siguiente cuadro
     //   la corrige. Quitarla de aquí al actualizar Flutter:
     //   https://github.com/flutter/flutter/issues/195316
     // - Un aviso breve viaja entre pantallas como `Hero`; si se vuelve a mitad
     //   de camino, solo en desarrollo, se queja.
-    const known = ['_updateSemanticsNodeGeometry', '_HeroFlight.divert'];
+    // - En el calendario de Android, dos toques a "escribir la fecha" sin un
+    //   cuadro en medio. Un dedo no alcanza, y la fecha se sigue pudiendo
+    //   escribir.
+    const known = [
+      '_updateSemanticsNodeGeometry',
+      '_HeroFlight.divert',
+      '_DatePickerDialogState._handleEntryModeToggle',
+    ];
     if (frames.any((l) => known.any(l.contains))) return;
     // Si nada es nuestro, por dónde pasó.
     final where = (ours.isEmpty ? frames.take(8) : ours.take(3)).join(' < ');
