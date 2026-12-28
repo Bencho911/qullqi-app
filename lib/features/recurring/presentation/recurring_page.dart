@@ -70,6 +70,10 @@ class RecurringPage extends ConsumerWidget {
       );
     }
     final charges = all.where((c) => c.ownership.visibleIn(scope)).toList();
+    final dismissed = ref
+        .watch(dismissedRecurringProvider)
+        .where((c) => c.ownership.visibleIn(scope))
+        .toList();
     if (charges.isEmpty) {
       return AppPage.sky(
         title: _title,
@@ -82,6 +86,7 @@ class RecurringPage extends ConsumerWidget {
                 all.isNotEmpty && ref.watch(currentUserProvider).hasBusiness,
             scope: scope,
           ),
+          if (dismissed.isNotEmpty) _Dismissed(dismissed),
           FreshnessNotice(recurringSources),
         ],
       );
@@ -126,6 +131,8 @@ class RecurringPage extends ConsumerWidget {
               separatorBuilder: (context, i) => const RowDivider(),
             ),
           ],
+        if (dismissed.isNotEmpty)
+          SliverToBoxAdapter(child: _Dismissed(dismissed)),
         const SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.only(top: AppSpace.lg),
@@ -135,6 +142,51 @@ class RecurringPage extends ConsumerWidget {
               icon: AppIcons.info,
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Los que la persona dijo que no son fijos y siguen llegando, para volver a
+/// contarlos.
+class _Dismissed extends ConsumerWidget {
+  const _Dismissed(this.charges);
+
+  final List<RecurringCharge> charges;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(dismissedChargesProvider.notifier);
+    return Section(
+      title: 'Dijiste que no son fijos',
+      children: [
+        RowGroup(
+          children: [
+            for (final r in charges)
+              RowTile(
+                leading: const LeadingIcon(AppIcons.undo),
+                title: r.title,
+                subtitle: 'Volver a contarlo',
+                value: Text(
+                  Cop.format(r.amount),
+                  semanticsLabel: Cop.spoken(r.amount),
+                  style: AppTypography.amount.copyWith(
+                    color: context.colors.inkMuted,
+                  ),
+                ),
+                showChevron: false,
+                onTap: () => unawaited(
+                  changeAndTell(
+                    context,
+                    () => notifier.remove(r.id),
+                    done: '${r.title} vuelve a tus cobros que se repiten',
+                    undo: () => notifier.add(r.id),
+                    undone: 'Ya no contamos ${r.title} como cobro fijo',
+                  ),
+                ),
+              ),
+          ],
         ),
       ],
     );

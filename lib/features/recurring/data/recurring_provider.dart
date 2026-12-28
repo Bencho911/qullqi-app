@@ -24,27 +24,38 @@ final List<ProviderBase<Object?>> recurringSources = [
   commitmentsProvider,
 ];
 
-/// Cobros que se repiten cada mes, detectados en tus movimientos.
-///
-/// Sin los que la persona descartó y sin los que ya están entre los pagos
+/// Lo que se repite cada mes en los movimientos y no está ya entre los pagos
 /// fijos: el arriendo no puede salir, sumar y avisar dos veces. Por eso espera
-/// también los pagos fijos: sin ellos, el total al mes saldría inflado.
-final recurringProvider = Provider<AsyncValue<List<RecurringCharge>>>((ref) {
+/// también los pagos fijos: sin ellos, el total saldría inflado.
+final _detectedProvider = Provider<AsyncValue<List<RecurringCharge>>>((ref) {
   final txs = ref.watch(transactionsProvider);
   final fixed = ref.watch(commitmentsProvider);
   final now = ref.watch(nowProvider);
-  final dismissed = ref.watch(dismissedChargesProvider);
   return combineAsync(
     [txs, fixed],
     () => [
       for (final c in detectRecurring(txs.requireValue, now))
-        if (!dismissed.contains(c.id) &&
-            !fixed.requireValue.any(
-              (f) =>
-                  f.ownership == c.ownership &&
-                  samePayee(recurringKey(f.title), c.key),
-            ))
+        if (!fixed.requireValue.any(
+          (f) =>
+              f.ownership == c.ownership &&
+              samePayee(recurringKey(f.title), c.key),
+        ))
           c,
     ],
   );
+});
+
+/// Cobros que se repiten cada mes, sin los que la persona descartó.
+final recurringProvider = Provider<AsyncValue<List<RecurringCharge>>>((ref) {
+  final dismissed = ref.watch(dismissedChargesProvider);
+  return ref
+      .watch(_detectedProvider)
+      .whenData((all) => all.where((c) => !dismissed.contains(c.id)).toList());
+});
+
+/// Los que descartó y siguen llegando: pudo equivocarse.
+final dismissedRecurringProvider = Provider<List<RecurringCharge>>((ref) {
+  final dismissed = ref.watch(dismissedChargesProvider);
+  final all = ref.watch(_detectedProvider).value ?? const [];
+  return all.where((c) => dismissed.contains(c.id)).toList();
 });

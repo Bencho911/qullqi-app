@@ -345,7 +345,9 @@ void main() {
         find.text('Ya no contamos Netflix como cobro fijo'),
         findsOneWidget,
       );
-      expect(find.text('Netflix'), findsNothing);
+      // Pasó al final, por si se equivocó.
+      expect(find.text('Dijiste que no son fijos'), findsOneWidget);
+      expect(find.text('Netflix'), findsOneWidget);
       // Quedan los $16.900 de Spotify.
       expect(semanticsLabel('16.900 pesos'), findsOneWidget);
       // Es la misma lista de los avisos y los recordatorios.
@@ -354,8 +356,22 @@ void main() {
         ['Spotify'],
       );
       await tapText(tester, 'Deshacer');
+      expect(find.text('Dijiste que no son fijos'), findsNothing);
       expect(find.text('Netflix'), findsOneWidget);
       expect(semanticsLabel('55.800 pesos'), findsOneWidget);
+
+      // También cuando ya se fue el aviso, y aunque no quede ninguno.
+      for (final name in ['Netflix', 'Spotify']) {
+        await tapText(tester, name);
+        await tapText(tester, 'No es un cobro fijo');
+      }
+      expect(find.text('Te cobran cada mes'), findsNothing);
+      await tapText(tester, 'Netflix');
+      expect(
+        find.text('Netflix vuelve a tus cobros que se repiten'),
+        findsOneWidget,
+      );
+      expect(semanticsLabel('38.900 pesos'), findsWidgets);
     });
 
     testWidgets('el Inicio dice cómo va el mes, con su plazo', (tester) async {
