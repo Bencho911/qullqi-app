@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +19,7 @@ import 'package:inti/features/accounts/data/people_balance.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Lo que suma un grupo, a la derecha de su título. Lo que se debe lleva la
 /// palabra: no es plata que tengas.
@@ -162,21 +165,27 @@ class PeopleSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Es plata personal: en Negocio queda el acceso, sin cifras.
     final personal = ref.watch(scopeProvider) != Scope.business;
-    final subtitle = !personal
-        ? 'La casa, un viaje, un préstamo'
-        : switch (ref.watch(peopleBalanceProvider)) {
-            AsyncValue(:final value?) => _phrase(value),
-            AsyncError() => 'No pudimos cargar cómo van las cuentas',
-            _ => 'Cargando cómo van las cuentas…',
-          };
+    final balance = personal ? ref.watch(peopleBalanceProvider) : null;
+    final subtitle = switch (balance) {
+      null => 'La casa, un viaje, un préstamo',
+      AsyncValue(:final value?) => _phrase(value),
+      AsyncError() => 'No pudimos cargar cómo van las cuentas',
+      _ => 'Cargando cómo van las cuentas…',
+    };
     return Section(
       title: 'Con otras personas',
       children: [
-        RowTile(
-          leading: const LeadingIcon(AppIcons.people),
-          title: 'Grupos, deudas y metas',
-          subtitle: subtitle,
-          onTap: () => context.push(Routes.sharingHub),
+        SlowRow(
+          loading: balance != null && !balance.hasValue && !balance.failed,
+          builder: ({required slow}) => RowTile(
+            leading: const LeadingIcon(AppIcons.people),
+            title: 'Grupos, deudas y metas',
+            subtitle: slow ? SlowRow.message : subtitle,
+            onTap: () {
+              if (slow) retryAll(ref, peopleSources);
+              unawaited(context.push(Routes.sharingHub));
+            },
+          ),
         ),
       ],
     );

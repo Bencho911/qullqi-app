@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -65,6 +67,62 @@ class MissingPage extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Una fila que carga lo suyo por su cuenta: le dice a [builder] si ya tarda
+/// más de lo normal. "Cargando…" no se puede quedar ahí para siempre.
+class SlowRow extends StatefulWidget {
+  const SlowRow({required this.loading, required this.builder, super.key});
+
+  final bool loading;
+  final Widget Function({required bool slow}) builder;
+
+  /// Lo que dice entonces, en lugar de "Cargando…". Tocar la fila lo vuelve a
+  /// pedir.
+  static const String message =
+      'Está tardando más de lo normal. Toca para reintentar';
+
+  @override
+  State<SlowRow> createState() => _SlowRowState();
+}
+
+class _SlowRowState extends State<SlowRow> {
+  Timer? _timer;
+  bool _slow = false;
+
+  void _restart() {
+    _timer?.cancel();
+    _slow = false;
+    if (!widget.loading) return;
+    _timer = Timer(slowAfter, () => setState(() => _slow = true));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _restart();
+  }
+
+  @override
+  void didUpdateWidget(SlowRow old) {
+    super.didUpdateWidget(old);
+    if (old.loading != widget.loading) _restart();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      // Cambia sola: el lector la dice sin que nadie la toque.
+      liveRegion: _slow ? true : null,
+      child: widget.builder(slow: _slow),
+    ),
+  );
 }
 
 /// El grupo ya no está: lo eliminaron, o el enlace es viejo.
