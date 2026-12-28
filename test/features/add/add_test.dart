@@ -784,6 +784,16 @@ void main() {
               ],
             ),
             size: size,
+      // El lector dice qué pasó antes de explicarlo.
+      final said = [
+        for (final n in tester.semantics.simulatedAccessibilityTraversal())
+          n.getSemanticsData().label,
+      ];
+      expect(
+        said.indexWhere((s) => s.startsWith('Para escanear')),
+        greaterThan(said.indexOf('Inti no puede usar la cámara')),
+      );
+      handle.dispose();
             platform: platform,
           );
           try {

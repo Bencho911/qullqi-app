@@ -355,7 +355,7 @@ void main() {
       await confirm(tester, r'Mover $300.000');
       expect(find.text('No se movió la plata'), findsWidgets);
       expect(find.textContaining('No salió plata'), findsOneWidget);
-      await tapText(tester, 'Intentar de nuevo');
+      await tapText(tester, 'Reintentar');
       bank.answer = () async => answer(MoveStatus.done);
       await confirm(tester, r'Mover $300.000');
       expect(find.text('Plata movida'), findsWidgets);
@@ -374,7 +374,7 @@ void main() {
       );
       await review(tester, '300000');
       await confirm(tester, r'Mover $300.000');
-      await tapText(tester, 'Intentar de nuevo');
+      await tapText(tester, 'Reintentar');
       await tapText(tester, 'Cambiar algo');
       await typeAmount(tester, '0');
       await tapText(tester, 'Revisar');
@@ -394,7 +394,6 @@ void main() {
       await confirm(tester, r'Mover $300.000');
       expect(find.text('No sabemos si se movió'), findsWidgets);
       expect(find.textContaining(r'había $3.200.000'), findsOneWidget);
-      expect(find.text('Intentar de nuevo'), findsNothing);
       expect(find.text('Reintentar'), findsNothing);
       await tapText(tester, 'Ver Bancolombia');
       expect(find.text('No sabemos si se movió'), findsNothing);
@@ -475,7 +474,7 @@ void main() {
       await tester.pumpAndSettle();
       await typePin(tester, _pin);
       expect(find.textContaining('No tienes internet'), findsOneWidget);
-      expect(find.text('Intentar de nuevo'), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
       expect(bank.requests, isEmpty);
     });
 

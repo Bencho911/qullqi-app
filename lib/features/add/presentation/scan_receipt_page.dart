@@ -156,11 +156,6 @@ class _Problem extends StatelessWidget {
     modal: true,
     header: const SizedBox.shrink(),
     footer: ActionBar(primary: primary, secondary: secondary),
-    children: [
-      Semantics(
-        liveRegion: true,
-        child: StateView(mood: mood, title: title, message: message),
-      ),
-    ],
+    children: [StateView(mood: mood, title: title, message: message)],
   );
 }

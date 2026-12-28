@@ -100,10 +100,7 @@ class MoveResultView extends StatelessWidget {
             )
           : status.canRetry
           ? ActionBar(
-              primary: AppButton(
-                label: 'Intentar de nuevo',
-                onPressed: onRetry,
-              ),
+              primary: AppButton(label: 'Reintentar', onPressed: onRetry),
               secondary: AppButton.text(
                 label: 'Cerrar',
                 expand: true,
@@ -114,10 +111,7 @@ class MoveResultView extends StatelessWidget {
               primary: AppButton(label: 'Listo', onPressed: onDone),
             ),
       children: [
-        Semantics(
-          liveRegion: true,
-          child: StateView(mood: mood, title: title, message: message),
-        ),
+        StateView(mood: mood, title: title, message: message),
         if (moved) _Receipt(order: order, result: result),
       ],
     );
