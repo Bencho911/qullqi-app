@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 
 import 'package:inti/core/feel/haptics.dart';
@@ -60,6 +61,12 @@ void dropToasts(ScaffoldMessengerState? messenger) {
 /// hoja ya no sale si después se empezó otra.
 int _actions = 0;
 
+/// Si se puede hacer lo que ofrece un aviso. Al cerrar la sesión, no: lo que se
+/// estaba guardando en ese momento ya no deja "Deshacer".
+void allowToastActions({required bool allowed}) => _canAct = allowed;
+
+bool _canAct = true;
+
 /// Aviso breve abajo: confirma algo que ya pasó y, si se puede, ofrece
 /// deshacerlo. Nada que la persona deba atender vive solo aquí.
 ///
@@ -80,6 +87,7 @@ void showToast(
   String? actionLabel,
   VoidCallback? onAction,
 }) {
+  if (onAction != null && !_canAct) return;
   switch (kind) {
     case ToastKind.done:
       Haptics.commit();
@@ -100,7 +108,16 @@ void showToast(
     }
   }
   if (FailureInSheet.covering == null) {
-    return _show(context, message, kind, actionLabel, onAction);
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      return _show(context, message, kind, actionLabel, onAction);
+    }
+    // Un enlace cerró la pantalla que lo dice, y todavía se está armando la
+    // siguiente.
+    return WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      _show(context, message, kind, actionLabel, onAction);
+    });
   }
   final action = _actions;
   // Quien avisa puede ser la misma hoja que se está cerrando.

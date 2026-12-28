@@ -188,6 +188,30 @@ void main() {
     expect(find.text('Deshacer'), findsNothing);
   });
 
+  testWidgets('lo que se estaba guardando al cerrarla ya no deja deshacer', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    final saved = Completer<void>();
+    var undone = false;
+    unawaited(
+      removeWithUndo(
+        tester.element(find.byType(AppPage).first),
+        what: 'el pago a Papelería El Norte',
+        remove: () => saved.future,
+        restore: () async => undone = true,
+      ),
+    );
+    unawaited(container.read(sessionProvider.notifier).signOut());
+    await tester.pumpAndSettle();
+    expect(find.text('Crear cuenta'), findsOneWidget);
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Papelería El Norte'), findsNothing);
+    expect(find.text('Deshacer'), findsNothing);
+    expect(undone, isFalse);
+  });
+
   testWidgets('ni sale después uno que esperaba a que se cerrara una hoja', (
     tester,
   ) async {

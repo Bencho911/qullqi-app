@@ -54,6 +54,9 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
     // Lee si la persona apagó la vibración: si solo se leyera en el Perfil, la
     // app volvería a vibrar cada vez que se abre.
     ref.read(hapticsEnabledProvider);
+    allowToastActions(
+      allowed: ref.read(sessionProvider).status != SessionStatus.signedOut,
+    );
     // Al salir de la app se anota la hora; al volver después de [lockAfter]
     // se bloquea (protege la plata si alguien toma el teléfono).
     _lifecycle = AppLifecycleListener(
@@ -83,9 +86,9 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
           unawaited(ref.read(widgetBridgeProvider).clear());
         }
         // Ni queda a la vista el último aviso, con su "Deshacer".
-        if (next.status == SessionStatus.signedOut) {
-          dropToasts(_toasts.currentState);
-        }
+        final out = next.status == SessionStatus.signedOut;
+        if (out) dropToasts(_toasts.currentState);
+        allowToastActions(allowed: !out);
       })
       ..listenManual(reminderPlanProvider, (_, plan) {
         if (plan == null) return;

@@ -63,7 +63,26 @@ Future<void> _press(
   await tester.pumpAndSettle();
 }
 
+/// Avisa mientras se dibuja, como una pantalla que un enlace cierra.
+class _TellsWhileBuilding extends StatelessWidget {
+  const _TellsWhileBuilding();
+
+  @override
+  Widget build(BuildContext context) {
+    showToast(context, r'Separaste $1.900.000 para Cartagena');
+    return const SizedBox.shrink();
+  }
+}
+
 void main() {
+  testWidgets('si se avisa mientras se arma una pantalla, sale después', (
+    tester,
+  ) async {
+    await pumpScreen(tester, const Scaffold(body: _TellsWhileBuilding()));
+    expect(tester.takeException(), isNull);
+    expect(find.text(r'Separaste $1.900.000 para Cartagena'), findsOneWidget);
+  });
+
   group('Si llega con una hoja al frente', () {
     late BuildContext page;
 

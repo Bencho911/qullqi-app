@@ -1320,6 +1320,26 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('si un enlace la cierra, se dice allá', (tester) async {
+      final container = await open(
+        tester,
+        Routes.goal('g-cartagena'),
+        size: phone,
+      );
+      await tapText(tester, 'Separar plata');
+      await tapText(tester, 'Todo lo que falta');
+      await tapText(tester, r'Separar $1.900.000');
+      expect(find.byType(GoalCelebration), findsOneWidget);
+      container.read(routerProvider).go(Routes.accounts);
+      await tester.pumpAndSettle();
+      expect(find.byType(GoalCelebration), findsNothing);
+      expect(
+        find.text(r'Separaste $1.900.000 para Viaje a Cartagena'),
+        findsOneWidget,
+      );
+      expect(find.text('Deshacer'), findsOneWidget);
+    });
+
     testWidgets('un cero de más se puede deshacer', (tester) async {
       final handle = tester.ensureSemantics();
       final container = await open(tester, Routes.goal('g-cartagena'));
