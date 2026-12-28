@@ -422,6 +422,50 @@ void main() {
       expect(find.text('No sabemos si se movió'), findsWidgets);
     });
 
+    testWidgets('repetir una orden sin respuesta no mueve la plata dos veces', (
+      tester,
+    ) async {
+      // El banco la recibió, pero contesta tarde.
+      var late = Completer<MoveResult>();
+      final bank = FakeBank(() => late.future);
+      final container = await openAt(
+        tester,
+        Routes.moveMoney,
+        overrides: [moneyMoverProvider.overrideWithValue(bank)],
+      );
+      Future<void> send() async {
+        await review(tester, '300000');
+        await tapText(tester, r'Mover $300.000');
+        for (final d in _pin.split('')) {
+          await tester.tap(find.bySemanticsLabel(d).last);
+          await tester.pump();
+        }
+        await tester.pump(moveTimeout + const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+      }
+
+      await send();
+      expect(find.text('No sabemos si se movió'), findsWidgets);
+      await tapText(tester, 'Cerrar');
+      // Su saldo no ha bajado: es la misma.
+      await push(tester, container, Routes.moveMoney);
+      await send();
+      await tapText(tester, 'Cerrar');
+      expect(bank.requests, hasLength(2));
+      expect(bank.requests.toSet(), hasLength(1));
+      // Ya bajó: esa salió, y la que pide ahora es otra.
+      unawaited(
+        container
+            .read(accountsRepositoryProvider)
+            .applyDelta('bancolombia', -300000),
+      );
+      await tester.pumpAndSettle();
+      late = Completer<MoveResult>()..complete(answer(MoveStatus.done));
+      await push(tester, container, Routes.moveMoney);
+      await send();
+      expect(bank.requests.toSet(), hasLength(2));
+    });
+
     testWidgets('sin internet lo dice desde el comienzo y no pide el PIN', (
       tester,
     ) async {

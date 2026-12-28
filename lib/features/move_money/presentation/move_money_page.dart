@@ -173,17 +173,20 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     }
     Haptics.select();
     setState(() {
-      final last = _order;
       // Las cuentas quedan fijas: el saldo cambia al mover y la de origen no
       // puede saltar a otra. La misma orden conserva su número.
-      _order = last != null && last.isSame(from!, to!, amount)
-          ? last
-          : MoveOrder(
-              from: from!,
-              to: to!,
-              amount: amount,
-              requestId: ref.read(ledgerProvider).newId('orden'),
-            );
+      final same = [
+        ?_order,
+        ...ref.read(unansweredOrdersProvider),
+      ].where((o) => o.isSame(from!, to!, amount) && !o.wentOut(from));
+      _order = MoveOrder(
+        from: from!,
+        to: to!,
+        amount: amount,
+        requestId:
+            same.firstOrNull?.requestId ??
+            ref.read(ledgerProvider).newId('orden'),
+      );
       _fromId = from.id;
       _toId = to.id;
       _step = _Step.review;
@@ -223,7 +226,10 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     _confirming = false;
     if (!ok || !mounted) return;
     setState(() => _step = _Step.sending);
+    final unanswered = ref.read(unansweredOrdersProvider);
     final result = await _send(order);
+    unanswered.removeWhere((o) => o.requestId == order.requestId);
+    if (result.status == MoveStatus.unknown) unanswered.add(order);
     if (!mounted) return;
     switch (result.status) {
       case MoveStatus.done:

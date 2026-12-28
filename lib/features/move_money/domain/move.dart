@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/money/money.dart';
 import 'package:inti/features/accounts/domain/account.dart';
@@ -173,7 +174,16 @@ class MoveOrder {
 
   bool isSame(Account from, Account to, int amount) =>
       this.from.id == from.id && this.to.id == to.id && this.amount == amount;
+
+  /// Si el saldo de [from], como está ahora, ya bajó lo de esta orden.
+  bool wentOut(Account from) => this.from.balance - from.balance >= amount;
 }
+
+/// Las órdenes que se mandaron y no se supo cómo quedaron. Van con la orden y
+/// no con la pantalla: quien la cierra, no ve bajar su saldo y manda otra igual
+/// pide la misma, y el banco no la ejecuta dos veces. Si el saldo ya bajó, esa
+/// salió, y la que se pide ahora es otra.
+final unansweredOrdersProvider = Provider<List<MoveOrder>>((ref) => []);
 
 enum MoveStatus {
   /// El banco confirmó: la plata ya está en la otra cuenta.
