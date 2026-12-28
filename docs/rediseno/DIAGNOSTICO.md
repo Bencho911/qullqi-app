@@ -67,7 +67,7 @@ Siete especialistas revisaron la app sin tocar el código: UX, visual, sistema d
 
 - **Quitar o conservar "por día".** Contenido pedía quitarlo y UX moverlo. Se conserva, abajo y con su plazo: es una función existente. La fórmula la decidió el dueño: reparte lo disponible.
 - **Tarjetas o filas.** Visual pedía menos bloques y sistema una sola tarjeta. Ganaron las filas: la única superficie con relleno es el objeto cuenta.
-- **Migrar a `material_ui`.** Ingeniería lo propuso para recuperar las transiciones. Se logró lo mismo definiendo la página de cada ruta, sin tocar 110 archivos. Queda recomendado para cuando Flutter 3.50 retire la versión actual.
+- **Migrar a `material_ui`.** Ingeniería lo propuso para recuperar las transiciones. Se logró lo mismo definiendo la página de cada ruta, sin tocar 110 archivos. Queda como tarea aparte, junto con subir a Flutter 3.50, que ya marca la versión actual como obsoleta.
 - **Barra nativa de iOS o propia.** Se hizo propia, con las costumbres de cada sistema: flotante y translúcida en iPhone, de borde a borde en Android.
 - **"Escanear factura" o "Escanear recibo".** Se queda "factura": es la palabra que la gente usa en Colombia y la que tienen los atajos del teléfono.
 - **Textos en un archivo aparte.** Queda recomendado; hacerlo a la vez que el rediseño duplicaba el riesgo.
