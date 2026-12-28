@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
@@ -34,7 +35,48 @@ class _Slow extends NoopLocalNotifier {
   }
 }
 
+/// No acepta una fecha que ya pasó, como el teléfono.
+class _Strict extends NoopLocalNotifier {
+  _Strict(this.now);
+
+  final DateTime Function() now;
+  final phone = <DateTime>[];
+
+  @override
+  Future<void> replaceAll(List<Reminder> reminders) async {
+    phone.clear();
+    for (final r in reminders) {
+      if (r.when.isBefore(now())) throw ArgumentError('ya pasó');
+      phone.add(r.when);
+    }
+  }
+}
+
 void main() {
+  testWidgets('si pasa la hora de uno con la app abierta, quedan los demás', (
+    t,
+  ) async {
+    var now = DateTime(2026, 10, 24, 8, 58);
+    final n = _Strict(() => now);
+    final container = await pumpApp(
+      t,
+      clock: () => now,
+      prefs: {'push_enabled': true},
+      overrides: [localNotifierProvider.overrideWithValue(n)],
+    );
+    final nine = DateTime(2026, 10, 24, 9);
+    expect(n.phone, contains(nine));
+    now = DateTime(2026, 10, 24, 9, 1);
+    final later = container
+        .read(billsProvider)
+        .requireValue
+        .firstWhere((b) => b.paidOn == null && b.due.isAfter(now));
+    unawaited(container.read(billsRepositoryProvider).markPaid(later.id));
+    await t.pumpAndSettle();
+    expect(n.phone, isNotEmpty);
+    expect(n.phone, isNot(contains(nine)));
+  });
+
   testWidgets('dos cambios seguidos dejan solo el último plan', (t) async {
     final n = _Slow();
     final container = await pumpApp(

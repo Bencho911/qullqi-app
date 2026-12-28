@@ -109,8 +109,14 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   Future<void> _program(List<Reminder> plan, String signature) async {
     // Mientras esperaba llegó otro plan: solo vale el último.
     if (!mounted || _lastPlan != signature) return;
+    // El plan se arma con la hora en que se abrió la app. Lo que tocaba desde
+    // entonces ya sonó: el teléfono no lo acepta, y se perdería lo que sigue.
+    final now = ref.read(clockProvider)();
     try {
-      await ref.read(localNotifierProvider).replaceAll(plan);
+      await ref.read(localNotifierProvider).replaceAll([
+        for (final r in plan)
+          if (r.when.isAfter(now)) r,
+      ]);
     } on Object catch (e, s) {
       if (_lastPlan == signature) _lastPlan = null;
       debugPrint('No se pudieron programar los avisos: $e\n$s');
