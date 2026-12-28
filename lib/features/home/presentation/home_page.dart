@@ -251,6 +251,7 @@ class _Split extends ConsumerWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         Cop.format(value),
+                        softWrap: false,
                         style: AppTypography.heading.copyWith(color: color),
                       ),
                     ),
