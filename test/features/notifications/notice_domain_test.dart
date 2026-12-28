@@ -94,6 +94,7 @@ void main() {
         accounts: [late],
         commitments: const [],
         scope: Scope.all,
+        now: _now,
       ).single;
       expect(payment.overdueOn(_now), isFalse);
       expect(payment.dueLabel(_now), 'Era hasta el 22 de octubre');
@@ -104,6 +105,7 @@ void main() {
         accounts: [_visa(minimum: 180000, due: DateTime(2026, 10, 22))],
         commitments: const [],
         scope: Scope.all,
+        now: _now,
       ).single;
       expect(payment.overdueOn(_now), isTrue);
       expect(payment.dueLabel(_now), 'Venció hace 2 días');

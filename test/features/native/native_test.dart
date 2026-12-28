@@ -141,6 +141,7 @@ void main() {
         accounts: accounts,
         commitments: commitments,
         scope: Scope.all,
+        now: now,
       );
       all = buildReminders(
         now: now,

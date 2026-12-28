@@ -397,6 +397,7 @@ List<Notice> buildNotices({
         accounts: accounts,
         commitments: commitments,
         scope: Scope.all,
+        now: now,
       ))
         if (visible(p.ownership) &&
             daysBetween(now, p.due) <= paymentNoticeDays)

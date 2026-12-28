@@ -20,6 +20,7 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/home/domain/home_data.dart';
@@ -801,10 +802,13 @@ void main() {
       now = DateTime(2027, 1, 5, 9);
       container.read(nowProvider.notifier).refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Arriendo'), findsNWidgets(4));
+      const three = '3 meses vencidos, desde el 1 de noviembre de 2026';
+      // Los tres en una fila, y el que sigue en la suya.
+      expect(find.text(three), findsOneWidget);
+      expect(find.text('Arriendo'), findsNWidgets(2));
       final before = available();
       await tapText(tester, 'Arriendo');
-      // El que sigue ya tiene su propia fila.
+      expect(find.text(r'$3.600.000').hitTestable(), findsOneWidget);
       expect(find.textContaining('Cuando lo pagues, pasa al'), findsNothing);
       await tapText(tester, 'Ya pagué los 3 vencidos');
       expect(
@@ -814,8 +818,104 @@ void main() {
       expect(find.text('Arriendo'), findsOneWidget);
       expect(available(), before + 3 * 1200000);
       await tapText(tester, 'Deshacer');
-      expect(find.text('Arriendo'), findsNWidgets(4));
+      expect(find.text(three), findsOneWidget);
       expect(available(), before);
+    });
+
+    testWidgets('de varios meses vencidos se puede pagar uno, el que sea', (
+      tester,
+    ) async {
+      var now = testNow;
+      final container = await pumpApp(
+        tester,
+        size: const Size(390, 3600),
+        clock: () => now,
+        prefs: {'scope': 'personal'},
+      );
+      int available() =>
+          container.read(homeDataProvider).requireValue.summary.available;
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      now = DateTime(2027, 1, 5, 9);
+      container.read(nowProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      final before = available();
+      await tapText(tester, 'Arriendo');
+      await tapText(tester, 'Ya pagué uno');
+      expect(find.text('¿Cuál pagaste?'), findsOneWidget);
+      expect(find.text('El de enero'), findsOneWidget);
+      await tapText(tester, 'El de noviembre de 2026');
+      await tapText(tester, 'Bancolombia');
+      expect(find.text(r'Salieron $1.200.000 de Bancolombia'), findsOneWidget);
+      expect(
+        find.text('2 meses vencidos, desde el 1 de diciembre de 2026'),
+        findsOneWidget,
+      );
+      // La plata salió y ya no se debe: lo disponible no cambia.
+      expect(available(), before);
+      await tapText(tester, 'Deshacer');
+      expect(
+        find.text('3 meses vencidos, desde el 1 de noviembre de 2026'),
+        findsOneWidget,
+      );
+    });
+
+    /// Un solo pago fijo, sin pagar desde mayo.
+    final sixMonths = commitmentsProvider.overrideWith(
+      (ref) => Stream.value([
+        Commitment(
+          id: 'administracion',
+          title: 'Administración',
+          amount: 320000,
+          due: DateTime(2026, 5, 5),
+          ownership: Ownership.personal,
+          kind: CommitmentKind.bill,
+        ),
+      ]),
+    );
+
+    testWidgets('en un teléfono pequeño con letra grande, la hoja de un pago '
+        'deja sus botones a la vista', (tester) async {
+      final container = await pumpApp(
+        tester,
+        size: const Size(320, 640),
+        textScale: 2,
+        overrides: [sixMonths],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await scrollIntoView(tester, find.text('Administración'));
+      await tapText(tester, 'Administración');
+      expect(find.text('Ya pagué los 6 vencidos').hitTestable(), findsOne);
+      expect(find.text('Ya pagué uno').hitTestable(), findsOne);
+    });
+
+    testWidgets('seis meses del mismo pago ocupan un renglón, no seis', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        overrides: [sixMonths],
+      );
+      const six = '6 meses vencidos, desde el 5 de mayo';
+      expect(
+        tester
+            .widgetList<PaymentRow>(find.byType(PaymentRow))
+            .map((r) => r.payment.title),
+        [
+          'Administración',
+          'Papelería El Norte: Insumos de oficina',
+          'Tarjeta Visa ••\u00A04521',
+        ],
+      );
+      expect(find.text(six), findsOneWidget);
+      expect(find.text('3 pagos, 2 vencidos'), findsOneWidget);
+      final about = container
+          .read(noticesProvider)
+          .requireValue
+          .where((n) => n.title == 'Administración');
+      expect(about.single.body, '$six: \$1.920.000.');
     });
 
     testWidgets('si no se pudo anotar, lo dice en la hoja y no detrás', (

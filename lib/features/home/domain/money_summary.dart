@@ -26,6 +26,7 @@ class UpcomingPayment {
     this.accountId,
     this.minimum,
     this.commitment,
+    this.months = 1,
   });
 
   final String id;
@@ -46,6 +47,10 @@ class UpcomingPayment {
   /// se pagó.
   final Commitment? commitment;
 
+  /// Cuántos meses vencidos junta. Si son varios, [amount] es lo que suman, y
+  /// [due] y [commitment] son los del más viejo.
+  final int months;
+
   /// Ya no hay prisa: se pagó el mínimo de la tarjeta. Lo que falta evita los
   /// intereses.
   bool get minimumCovered => kind == PaymentKind.card && minimum == 0;
@@ -60,8 +65,12 @@ class UpcomingPayment {
   bool urgentOn(DateTime now) =>
       !overdueOn(now) && !minimumCovered && daysBetween(now, due) <= urgentDays;
 
-  /// "Vence en 3 días", "Era hacia el 12 de noviembre".
+  /// "Vence en 3 días", "Era hacia el 12 de noviembre", "6 meses vencidos,
+  /// desde el 5 de mayo".
   String dueLabel(DateTime now) {
+    if (months > 1) {
+      return '$months meses vencidos, desde el ${Dates.day(due, now)}';
+    }
     if (daysBetween(now, due) >= 0) return Dates.dueLabel(due, now);
     if (kind == PaymentKind.tax) return 'Era hacia el ${Dates.day(due, now)}';
     if (minimumCovered) return 'Era hasta el ${Dates.day(due, now)}';
@@ -81,12 +90,37 @@ class UpcomingPayment {
   };
 }
 
+/// Los compromisos, cada uno solo; los meses vencidos de un mismo pago fijo van
+/// juntos, del más viejo al más nuevo.
+Iterable<List<Commitment>> _together(List<Commitment> all, DateTime now) {
+  final overdue = <String, List<Commitment>>{};
+  final groups = <List<Commitment>>[];
+  for (final c in [...all]..sort((a, b) => a.due.compareTo(b.due))) {
+    if (daysBetween(now, c.due) >= 0) {
+      groups.add([c]);
+    } else if (overdue[c.id] case final months?) {
+      months.add(c);
+    } else {
+      groups.add(overdue[c.id] = [c]);
+    }
+  }
+  return groups;
+}
+
 /// Lo que hay que pagar pronto, en orden de vencimiento.
+///
+/// Los meses vencidos de un mismo pago salen en uno solo, con lo que suman:
+/// seis renglones iguales esconden todo lo demás.
 List<UpcomingPayment> upcomingPayments({
   required List<Account> accounts,
   required List<Commitment> commitments,
   required Scope scope,
+  required DateTime now,
 }) {
+  final visible = [
+    for (final c in commitments)
+      if (c.ownership.visibleIn(scope) && c.amount > 0) c,
+  ];
   final list = <UpcomingPayment>[
     for (final a in accounts)
       if (a.isCard &&
@@ -103,18 +137,19 @@ List<UpcomingPayment> upcomingPayments({
           accountId: a.id,
           minimum: a.minimumPayment,
         ),
-    for (final c in commitments)
-      if (c.ownership.visibleIn(scope) && c.amount > 0)
+    for (final months in _together(visible, now))
+      if (months.first case final c)
         UpcomingPayment(
           id: c.id,
           title: c.title,
-          amount: c.amount,
+          amount: months.fold(0, (sum, m) => sum + m.amount),
           due: c.due,
           ownership: c.ownership,
           kind: c.kind == CommitmentKind.tax
               ? PaymentKind.tax
               : PaymentKind.bill,
           commitment: c,
+          months: months.length,
         ),
   ]..sort((a, b) => a.due.compareTo(b.due));
   return list;
@@ -156,6 +191,7 @@ class MoneySummary {
       accounts: accounts,
       commitments: commitments,
       scope: scope,
+      now: now,
     );
     final committed = payments
         .where((p) => daysBetween(now, p.due) <= horizonDays)
