@@ -32,7 +32,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
   final _conceptFocus = FocusNode();
   final _amountFocus = FocusNode();
   final _request = RequestKey();
-  late final DateTime _today = dateOnly(ref.read(nowProvider));
+  late DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _boughtOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
   int _amount = 0;
@@ -112,6 +112,12 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
 
   @override
   Widget build(BuildContext context) {
+    // Quedó abierta de un día para otro: "Hoy" es el de ahora.
+    ref.listen(nowProvider, (_, now) {
+      final untouched = _boughtOn == _today;
+      _today = dateOnly(now);
+      if (untouched && _boughtOn != _today) _boughtOnDay(_today);
+    });
     final category = Categories.byId(_categoryId);
     return DiscardGuard(
       dirty: _dirty,

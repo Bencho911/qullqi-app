@@ -42,7 +42,7 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
 
   /// El último envío que se intentó.
   String? _sent;
-  late final DateTime _today = dateOnly(ref.read(nowProvider));
+  late DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _madeOn = _today;
   late DateTime _due = daysAfter(_today, _usualTerm);
   int _base = 0;
@@ -145,6 +145,12 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
 
   @override
   Widget build(BuildContext context) {
+    // Quedó abierta de un día para otro: "Hoy" es el de ahora.
+    ref.listen(nowProvider, (_, now) {
+      final untouched = _madeOn == _today;
+      _today = dateOnly(now);
+      if (untouched && _madeOn != _today) _madeOnDay(_today);
+    });
     final repeated = _repeated(ref.watch(invoicesProvider).value ?? const []);
     final period = ivaPeriod(_madeOn);
     return DiscardGuard(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
@@ -182,6 +183,30 @@ void main() {
       // Nada vence antes de hacerse: se conserva el plazo.
       expect(moved(DateTime(2026, 10, 28)), DateTime(2026, 11, 22));
     });
+  });
+
+  group('Si queda abierta de un día para otro', () {
+    for (final (route, made, due) in [
+      (Routes.newInvoice, 'La hiciste el', 'Vence el 24 de noviembre.'),
+      (Routes.newBill, 'Le compraste el', 'Vence el 9 de noviembre.'),
+    ]) {
+      testWidgets('$route: "Hoy" es el de ahora', (tester) async {
+        var today = testNow;
+        final container = await openRoute(tester, route, clock: () => today);
+        expect(find.textContaining('$made 24 de octubre.'), findsOneWidget);
+        today = DateTime(2026, 10, 25, 8);
+        container.read(nowProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('$made 25 de octubre.'), findsOneWidget);
+        expect(find.textContaining(due), findsOneWidget);
+        // La que la persona eligió no se mueve.
+        await tapText(tester, 'Ayer', index: 0);
+        today = DateTime(2026, 10, 26, 8);
+        container.read(nowProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('$made 24 de octubre.'), findsOneWidget);
+      });
+    }
   });
 
   group('Registrar la que ya se hizo', () {
