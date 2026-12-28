@@ -638,17 +638,22 @@ void main() {
   });
 
   group('Montos en los widgets (ajuste)', () {
-    testWidgets('el interruptor del Perfil lo cambia y lo recuerda', (
-      tester,
-    ) async {
-      final container = await pumpApp(tester, size: _tall);
-      unawaited(container.read(routerProvider).push<void>(Routes.profile));
-      await tester.pumpAndSettle();
-      await scrollIntoView(tester, find.text('Mostrar montos en los widgets'));
-      expect(container.read(widgetAmountsProvider), isTrue);
-      await tester.tap(find.text('Mostrar montos en los widgets'));
-      await tester.pumpAndSettle();
-      expect(container.read(widgetAmountsProvider), isFalse);
-    });
+    testWidgets(
+      'el interruptor del Perfil lo cambia y lo recuerda',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final container = await pumpApp(tester, size: _tall);
+        unawaited(container.read(routerProvider).push<void>(Routes.profile));
+        await tester.pumpAndSettle();
+        await scrollIntoView(
+          tester,
+          find.text('Mostrar montos en los widgets'),
+        );
+        expect(container.read(widgetAmountsProvider), isTrue);
+        await tester.tap(find.text('Mostrar montos en los widgets'));
+        await tester.pumpAndSettle();
+        expect(container.read(widgetAmountsProvider), isFalse);
+      },
+    );
   });
 }

@@ -68,17 +68,19 @@ class ProfilePage extends ConsumerWidget {
                 ref.read(hapticsEnabledProvider.notifier).set(on: on),
               ),
             ),
-            SwitchTile(
-              leading: const LeadingIcon(AppIcons.show),
-              title: 'Mostrar montos en los widgets',
-              subtitle:
-                  'Si lo apagas, en la pantalla de inicio del teléfono no se '
-                  'ven tus cifras.',
-              value: ref.watch(widgetAmountsProvider),
-              onChanged: (on) => unawaited(
-                ref.read(widgetAmountsProvider.notifier).set(show: on),
+            // En Android todavía no hay widgets: no cambiaría nada.
+            if (context.isApple)
+              SwitchTile(
+                leading: const LeadingIcon(AppIcons.show),
+                title: 'Mostrar montos en los widgets',
+                subtitle:
+                    'Si lo apagas, en la pantalla de inicio del teléfono no se '
+                    'ven tus cifras.',
+                value: ref.watch(widgetAmountsProvider),
+                onChanged: (on) => unawaited(
+                  ref.read(widgetAmountsProvider.notifier).set(show: on),
+                ),
               ),
-            ),
           ],
         ),
         const SettingsBlock(title: 'Tu negocio', children: [BusinessTile()]),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -113,6 +114,24 @@ void main() {
       expect(find.text(gone), findsNothing, reason: gone);
     }
   });
+
+  testWidgets(
+    'los montos en los widgets se eligen solo donde hay widgets',
+    (tester) async {
+      await openProfile(tester);
+      expect(find.text('Vibración'), findsOneWidget);
+      expect(
+        find.text('Mostrar montos en los widgets'),
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? findsOneWidget
+            : findsNothing,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   group('Nombre y celular', () {
     testWidgets('se cambian y se guardan', (tester) async {
