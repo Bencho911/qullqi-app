@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -44,8 +45,14 @@ const String _undoLabel = 'Deshacer';
 /// Retira el aviso que haya, al empezar otra acción. Era de la anterior: quien
 /// acaba de borrar algo tocaría ese "Deshacer" creyendo que lo devuelve, y una
 /// falla que ya se resolvió quedaría encima de la pantalla siguiente.
-void clearToast(BuildContext context) =>
-    ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+void clearToast(BuildContext context) {
+  _actions++;
+  ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+}
+
+/// Cuántas acciones se han empezado: un aviso que espera a que se cierre una
+/// hoja ya no sale si después se empezó otra.
+int _actions = 0;
 
 /// Aviso breve abajo: confirma algo que ya pasó y, si se puede, ofrece
 /// deshacerlo. Nada que la persona deba atender vive solo aquí.
@@ -56,6 +63,9 @@ void clearToast(BuildContext context) =>
 ///
 /// La acción sirve una sola vez: un doble toque en "Deshacer" no puede deshacer
 /// dos veces.
+///
+/// Si hay una hoja al frente sale cuando se cierre: detrás de ella pasaría su
+/// tiempo sin que nadie lo viera, con su "Deshacer".
 void showToast(
   BuildContext context,
   String message, {
@@ -82,6 +92,25 @@ void showToast(
       return;
     }
   }
+  if (FailureInSheet.covering case final sheet?) {
+    final action = _actions;
+    return unawaited(
+      sheet.popped.then((_) {
+        if (!context.mounted || action != _actions) return;
+        _show(context, message, kind, actionLabel, onAction);
+      }),
+    );
+  }
+  _show(context, message, kind, actionLabel, onAction);
+}
+
+void _show(
+  BuildContext context,
+  String message,
+  ToastKind kind,
+  String? actionLabel,
+  VoidCallback? onAction,
+) {
   final hasAction = actionLabel != null;
   final keyboard =
       FocusManager.instance.highlightMode == FocusHighlightMode.traditional;

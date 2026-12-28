@@ -64,6 +64,61 @@ Future<void> _press(
 }
 
 void main() {
+  group('Si llega con una hoja al frente', () {
+    late BuildContext page;
+
+    Future<void> openSheet(WidgetTester tester) async {
+      await pumpScreen(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) {
+              page = context;
+              return TextButton(
+                onPressed: () => unawaited(
+                  showAppSheet<void>(
+                    context,
+                    title: 'Elige una cuenta',
+                    builder: (_) => const Text('Nequi'),
+                  ),
+                ),
+                child: const Text('Abrir'),
+              );
+            },
+          ),
+        ),
+      );
+      await tapText(tester, 'Abrir');
+    }
+
+    testWidgets('espera a que se cierre, con su «Deshacer»', (tester) async {
+      await openSheet(tester);
+      var undone = 0;
+      showToast(
+        page,
+        'Eliminamos el gasto',
+        actionLabel: 'Deshacer',
+        onAction: () => undone++,
+      );
+      // Detrás de la hoja se le acabaría el tiempo sin que nadie lo viera.
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('Eliminamos el gasto'), findsNothing);
+      await closeSheet(tester);
+      expect(find.text('Eliminamos el gasto'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(undone, 1);
+    });
+
+    testWidgets('no sale si después se empezó otra cosa', (tester) async {
+      await openSheet(tester);
+      showToast(page, 'Eliminamos el gasto', actionLabel: 'Deshacer');
+      clearToast(page);
+      await closeSheet(tester);
+      expect(find.text('Eliminamos el gasto'), findsNothing);
+    });
+  });
+
   testWidgets('con teclado, «Deshacer» espera lo mismo que con lector', (
     tester,
   ) async {

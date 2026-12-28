@@ -26,8 +26,9 @@ import 'package:inti/core/widgets/step_switcher.dart';
 /// cifra y los datos van a la izquierda y el teclado a la derecha.
 ///
 /// Sin internet lo dice en la franja del pie. Lo que no se pudo hacer sale
-/// debajo de los datos y no en el aviso breve, que taparía la última fila de
-/// teclas justo cuando hay que corregir o reintentar.
+/// debajo de los datos y no en el aviso breve, que se va solo. El aviso de lo
+/// que se hizo antes puede llegar con ella abierta: sale encima del teclado y
+/// no sobre sus teclas.
 class KeypadPage extends ConsumerStatefulWidget {
   const KeypadPage({
     required this.title,
@@ -65,6 +66,9 @@ class KeypadPage extends ConsumerStatefulWidget {
 class _KeypadPageState extends ConsumerState<KeypadPage> {
   /// Menos que esto y los datos no se alcanzan a leer.
   static const double _minFields = 104;
+
+  /// Lo que puede medir un aviso breve con su botón, con la letra normal.
+  static const double _maxToast = 170;
 
   /// En una tableta, los datos no se separan del teclado más que esto: lo que
   /// sobra se lo lleva el cielo.
@@ -273,6 +277,13 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
     return Scaffold(
       appBar: bar,
       bottomNavigationBar: withOfflineNote(ref, child: cta),
+      // El aviso breve sale encima de lo que flota. Esto no se ve ni se toca:
+      // le guarda su lugar al teclado.
+      floatingActionButton: SizedBox(
+        width: 1,
+        height: NumberPad.heightOf(context),
+      ),
+      floatingActionButtonLocation: _OnKeypad(_maxToast * scaler.scale(1)),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -387,6 +398,30 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
       ],
     );
   }
+}
+
+/// Donde está el teclado. Si encima no cabe un aviso de [toast] de alto (letra
+/// al doble en un teléfono pequeño, o el teclado se desliza con los datos), al
+/// pie, como en las demás pantallas.
+@immutable
+class _OnKeypad extends FloatingActionButtonLocation {
+  const _OnKeypad(this.toast);
+
+  final double toast;
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry g) {
+    final top = g.contentBottom - g.floatingActionButtonSize.height;
+    final fits =
+        top >= toast && top - g.contentTop >= _KeypadPageState._minFields;
+    return Offset(0, fits ? top : g.contentBottom);
+  }
+
+  @override
+  bool operator ==(Object other) => other is _OnKeypad && other.toast == toast;
+
+  @override
+  int get hashCode => toast.hashCode;
 }
 
 /// Los datos entre la cifra y el teclado. En un teléfono pequeño caben dos

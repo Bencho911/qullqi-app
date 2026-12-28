@@ -405,6 +405,38 @@ void main() {
     }
   });
 
+  // Con mala señal, lo que se eliminó antes se confirma cuando ya se escribe el
+  // monto: sobre las teclas, "42.000" quedaba en "42" y borrar era "Deshacer".
+  for (final (size, scale) in [
+    (const Size(360, 640), 1.0),
+    (phone, 1.0),
+    (phone, 1.3),
+    (const Size(412, 915), 1.0),
+  ]) {
+    testWidgets('un aviso que llega tarde deja libres las teclas '
+        '(${size.width}, x$scale)', (tester) async {
+      await openAt(tester, Routes.addExpense, size: size, textScale: scale);
+      showToast(
+        tester.element(find.byType(NumberPad)),
+        'Eliminamos Mercado del barrio',
+        actionLabel: 'Deshacer',
+        onAction: () => fail('se tocó una tecla'),
+      );
+      await tester.pumpAndSettle();
+      final toast = tester.getRect(find.byType(SnackBar));
+      final pad = tester.getRect(find.byType(NumberPad));
+      expect(toast.bottom, lessThanOrEqualTo(pad.top + 1));
+      expect(find.text('Deshacer').hitTestable(), findsOneWidget);
+      for (final key in ['4', '2', '000', '7', '8', '9', '0']) {
+        await tester.tap(_key(key));
+        await tester.pump();
+      }
+      await tester.tap(find.bySemanticsLabel(RegExp('^Borrar último')).last);
+      await tester.pumpAndSettle();
+      expect(find.text(r'$42.000.789').hitTestable(), findsOneWidget);
+    });
+  }
+
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {
     await pumpScreen(tester, const _Expense());
     await tester.tap(find.text('Guardar gasto'));

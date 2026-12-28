@@ -26,6 +26,13 @@ class FailureInSheet extends StatefulWidget {
     return sheet != null;
   }
 
+  /// La hoja que está al frente y tapa la pantalla de atrás, si hay. Una
+  /// pantalla de monto no tapa nada: es ella misma la que muestra los avisos.
+  static ModalRoute<void>? get covering => _open
+      .map((s) => ModalRoute.of(s.context))
+      .where((r) => r is PopupRoute && r.isCurrent)
+      .lastOrNull;
+
   @override
   State<FailureInSheet> createState() => _FailureInSheetState();
 }

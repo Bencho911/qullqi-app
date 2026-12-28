@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/page.dart' show hideKeyboard;
+import 'package:inti/core/widgets/toast.dart' show clearToast;
 
 /// Une las dos formas en que un teléfono pide menos movimiento: la de Android
 /// ("quitar animaciones") y la de iOS ("reducir movimiento"), que Flutter
@@ -229,7 +230,7 @@ class _FreshStartState extends State<_FreshStart> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+      if (mounted) clearToast(context);
     });
   }
 
