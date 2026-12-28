@@ -99,6 +99,7 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
     final twin = others
         .where(
           (u) =>
+              u.source != TransactionSource.manual &&
               u.accountId == t.accountId &&
               u.amount == t.amount &&
               u.date.isBefore(t.date) &&

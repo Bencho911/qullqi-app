@@ -533,6 +533,12 @@ void main() {
         ),
     ];
     expect(detectAnomalies(twice, now), isEmpty);
+    // Ni el que después trajo el banco: es el mismo, y lo cobró una vez.
+    final brought = [
+      twice.first,
+      tx('Tienda', 20000, DateTime(2026, 10, 24, 11)),
+    ];
+    expect(detectAnomalies(brought, now), isEmpty);
     // Si lo trae el banco, sí, y dice cuál es el otro.
     final charged = [
       for (final h in [9, 10]) tx('Tienda', 20000, DateTime(2026, 10, 24, h)),
