@@ -130,6 +130,33 @@ void main() {
       expect(find.text(unknown), findsNothing);
     });
 
+    for (final works in [true, false]) {
+      testWidgets('si un enlace la llevó a otra parte, allá se le dice que '
+          '${works ? 'quedó' : 'no se pudo'}', (tester) async {
+        final bank = _SlowBank();
+        final container = await openAt(
+          tester,
+          Routes.connectAccount,
+          overrides: [bankIs(bank)],
+        );
+        await _connectBbva(tester);
+        container.read(routerProvider).go(Routes.transactions);
+        await tester.pumpAndSettle();
+        works
+            ? bank.answer.complete()
+            : bank.answer.completeError(Exception('sin red'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            works
+                ? 'Conectamos BBVA'
+                : 'No pudimos conectar con BBVA. Intenta de nuevo.',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('el atrás del sistema siempre responde', (tester) async {
       await openAt(
         tester,

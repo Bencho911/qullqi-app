@@ -126,6 +126,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
         onDone: _succeed,
         onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
         onLimit: _giveUp,
+        onAway: tellFromAway(context, source.name),
       ),
     );
   }

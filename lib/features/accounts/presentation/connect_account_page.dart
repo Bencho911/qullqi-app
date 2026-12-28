@@ -168,6 +168,7 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         onDone: _succeed,
         onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
         onLimit: _giveUp,
+        onAway: tellFromAway(context, name),
       ),
     );
   }

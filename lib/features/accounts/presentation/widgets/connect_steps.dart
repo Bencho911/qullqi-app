@@ -131,16 +131,19 @@ const Duration connectTimeout = Duration(seconds: 30);
 /// dejar de esperar.
 ///
 /// Dejar de esperar no la cancela. Si la respuesta llega tarde y la persona
-/// sigue ahí, se le muestra; si ya pidió otra cosa, se ignora.
+/// sigue ahí, se le muestra; si ya pidió otra cosa, se ignora. Si un enlace la
+/// llevó a otra parte, se le dice allá cómo quedó.
 class BankCall {
   int _current = 0;
   Timer? _limit;
+  bool _left = false;
 
   Future<void> run<T>(
     Future<T> Function() work, {
     required ValueChanged<T> onDone,
     required ValueChanged<Object> onFailed,
     required VoidCallback onLimit,
+    required ValueChanged<bool> onAway,
   }) async {
     final mine = ++_current;
     _limit?.cancel();
@@ -151,20 +154,37 @@ class BankCall {
     } on Object catch (e) {
       if (mine != _current) return;
       _limit?.cancel();
-      return onFailed(e);
+      return _left ? onAway(false) : onFailed(e);
     }
     if (mine != _current) return;
     _limit?.cancel();
-    onDone(answer);
+    _left ? onAway(true) : onDone(answer);
   }
 
   /// La persona no quiere esperar más.
   void giveUp() => _limit?.cancel();
 
+  /// La pantalla se cerró.
   void dispose() {
-    _current++;
+    _left = true;
     _limit?.cancel();
   }
+}
+
+/// Dice cómo quedó la conexión con [source] a quien ya no está en su pantalla.
+/// Se arma con ella abierta: después no hay con qué.
+ValueChanged<bool> tellFromAway(BuildContext context, String source) {
+  final lasting = lastingContext(context);
+  return (ok) {
+    if (!lasting.mounted) return;
+    showToast(
+      lasting,
+      ok
+          ? 'Conectamos $source'
+          : 'No pudimos conectar con $source. Intenta de nuevo.',
+      kind: ok ? ToastKind.done : ToastKind.failed,
+    );
+  };
 }
 
 /// El banco está respondiendo. Si tarda, se puede dejar de esperar.
