@@ -160,6 +160,28 @@ void main() {
       );
     });
 
+    test('una pausa no lo descarta: se cuenta desde que volvió', () {
+      List<Transaction> netflix(List<int> months) => [
+        for (final m in months)
+          Transaction(
+            id: 'n$m',
+            title: 'Netflix',
+            amount: 38900,
+            kind: TransactionKind.expense,
+            accountId: 'visa',
+            categoryId: Categories.subscriptions.id,
+            ownership: Ownership.personal,
+            date: DateTime(2026, m, 20),
+          ),
+      ];
+      // Faltó el de agosto.
+      final found = detectRecurring(netflix([3, 4, 5, 6, 7, 9, 10]), now);
+      expect(found.single.nextDate, DateTime(2026, 11, 20));
+      expect(found.single.history, hasLength(7));
+      // Recién volvió: con uno solo todavía no se sabe.
+      expect(detectRecurring(netflix([3, 4, 5, 6, 7, 10]), now), isEmpty);
+    });
+
     test('un ingreso o un traslado no cuentan', () {
       expect(
         detectRecurring([

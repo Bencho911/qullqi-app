@@ -118,21 +118,25 @@ List<RecurringCharge> detectRecurring(List<Transaction> all, DateTime now) {
     final list = [...group]..sort((a, b) => a.date.compareTo(b.date));
     final category = list.last.categoryId;
     if (_neverFixed.contains(category)) continue;
-    if (list.length < _minCharges && !_fixedByNature.contains(category)) {
-      continue;
-    }
+    // Un mes sin pagarlo, o una suscripción que se canceló y volvió, no lo
+    // descarta: se cuenta desde que volvió.
+    var from = 0;
     var monthly = true;
     for (var i = 1; i < list.length; i++) {
       final gap = daysBetween(list[i - 1].date, list[i].date);
       final change = (list[i].amount - list[i - 1].amount).abs();
-      if (gap < _minGapDays ||
-          gap > _maxGapDays ||
+      if (gap > _maxGapDays) {
+        from = i;
+        monthly = true;
+      } else if (gap < _minGapDays ||
           change > list[i - 1].amount * _maxChange) {
         monthly = false;
-        break;
       }
     }
-    if (!monthly) continue;
+    final enough = _fixedByNature.contains(category)
+        ? _minChargesIfFixed
+        : _minCharges;
+    if (!monthly || list.length - from < enough) continue;
     final last = list.last;
     if (daysBetween(last.date, now) > _activeWithinDays) continue;
     final d = last.date;
