@@ -31,6 +31,7 @@ flutter run --dart-define=INTI_DEMO=false
 ## Documentos
 
 - [Sistema de diseño](docs/SISTEMA_DE_DISENO.md): reglas, componentes, estados y voz. Léelo antes de tocar una pantalla.
+- [Entrega del rediseño](docs/rediseno/ENTREGA.md): qué cambió, cómo se comprobó, qué se decidió y qué falta.
 - [Diagnóstico](docs/rediseno/DIAGNOSTICO.md) y [direcciones](docs/rediseno/DIRECCION.md) del rediseño.
 - [Hoja de ruta](docs/ROADMAP_FRONT.md) y [widgets, avisos y atajos](docs/WIDGETS_Y_ATAJOS.md).
 
