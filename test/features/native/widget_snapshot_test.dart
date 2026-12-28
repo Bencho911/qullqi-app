@@ -15,6 +15,7 @@ import 'package:inti/features/widgets/domain/widget_snapshot.dart';
 
 import '../../helpers/pump.dart';
 import '../../helpers/screens/app_screen.dart';
+import '../../helpers/screens/primeros_dias.dart';
 
 /// Las cuentas de siempre con [total] de plata: los pagos no cambian.
 Override withOnly(int total) => accountsAre(
@@ -199,6 +200,29 @@ void main() {
         json['spoken'],
         'Te faltan 4.471.328 pesos para cubrir lo que vence en los próximos '
         '30 días.',
+      );
+    });
+
+    testWidgets('en rojo sin pagos, no dice que es para pagar', (tester) async {
+      Future<Object?> spoken(String screen) async {
+        final json = await snapshot(
+          tester,
+          overrides: firstDaysScreens
+              .firstWhere((s) => s.name == screen)
+              .overrides,
+        );
+        return json['spoken'];
+      }
+
+      expect(
+        await spoken('100c-nueva-inicio-en-rojo'),
+        'Te faltan 25.000 pesos para salir del rojo. No tienes pagos en los '
+        'próximos 30 días.',
+      );
+      expect(
+        await spoken('100d-nueva-inicio-en-rojo-y-debe'),
+        'Te faltan 640.000 pesos para cubrir lo que vence en los próximos 30 '
+        'días y salir del rojo.',
       );
     });
 

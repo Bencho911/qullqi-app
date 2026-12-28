@@ -36,7 +36,8 @@ struct QSnapshot: Codable {
     var amountsHidden: Bool
     var runsShort: Bool
     var unread: Int
-    /// Negativo: es lo que falta para lo que vence.
+    /// Negativo: es lo que falta para lo que vence, o para salir del rojo si no
+    /// hay pagos.
     var available: Int?
     var perDay: Int?
     var perDayUntil: String?
@@ -347,7 +348,11 @@ struct QHint: View {
 
     var body: some View {
         if snapshot.isShort {
-            Text("para lo que vence en 30 días")
+            Text(
+                snapshot.payments.isEmpty
+                    ? "para salir del rojo"
+                    : "para lo que vence en 30 días"
+            )
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(QColor.heroMuted)
                 .lineLimit(2)

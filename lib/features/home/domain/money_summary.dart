@@ -8,6 +8,20 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 
+/// Para qué es la plata que falta, si hay [liquid] y el disponible da menos de
+/// cero. Las cuentas pueden estar en rojo sin que venza nada: decir que es para
+/// pagar mandaría a buscar una deuda que no existe. [when] es el plazo.
+String shortfallReason(
+  String when, {
+  required int liquid,
+  required int available,
+}) {
+  if (liquid >= 0) return 'para cubrir lo que vence $when.';
+  return liquid == available
+      ? 'para salir del rojo. No tienes pagos $when.'
+      : 'para cubrir lo que vence $when y salir del rojo.';
+}
+
 enum PaymentKind { card, bill, tax }
 
 /// Días para que un pago se marque como urgente.

@@ -204,10 +204,12 @@ String _answer(HomeData data, {required bool showAmounts}) {
   const horizon = 'los próximos ${MoneySummary.horizonDaysDefault} días';
   final available = data.summary.available;
   if (available < 0) {
-    return start(
-      'te faltan ${Cop.spoken(-available)} para cubrir lo que vence en '
-      '$horizon.',
+    final why = shortfallReason(
+      'en $horizon',
+      liquid: data.summary.liquid,
+      available: available,
     );
+    return start('te faltan ${Cop.spoken(-available)} $why');
   }
   if (available == 0) return start('no te queda nada disponible para gastar.');
   final said = StringBuffer(

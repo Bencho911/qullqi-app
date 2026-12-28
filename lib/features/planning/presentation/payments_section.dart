@@ -54,16 +54,21 @@ class _Due extends StatelessWidget {
     final d = data;
     final plan = PaymentPlan.of(d.summary, d.now);
     final h = plan.horizon;
+    final nothing = 'No tienes pagos pendientes en estos ${h.days} días.';
     return PlanHeader(
       child: Figure(
         // Otra vista es otra cifra: aparece, no cuenta desde la anterior.
         key: ValueKey(d.scope),
         label: 'Vence de aquí al ${Dates.dayMonth(h.dateOf(h.days))}',
         value: plan.due,
-        caption: plan.left < 0
-            ? 'Te faltan ${Cop.format(-plan.left)} para pagarlo todo.'
-            : plan.due == 0
-            ? 'No tienes pagos pendientes en estos ${h.days} días.'
+        caption: plan.due == 0
+            ? plan.left < 0
+                  ? '$nothing Tus cuentas están en rojo por '
+                        '${Cop.format(-plan.left)}.'
+                  : nothing
+            : plan.left < 0
+            ? 'Te faltan ${Cop.format(-plan.left)} para pagarlo todo'
+                  '${h.start < 0 ? ' y salir del rojo' : ''}.'
             : 'Después te quedan ${Cop.format(plan.left)} para gastar.',
         captionColor: plan.left < 0 ? context.colors.danger : null,
       ),
@@ -93,6 +98,19 @@ class PaymentsSliver extends ConsumerWidget {
               secondaryLabel: 'Empezar con efectivo',
               onSecondary: () => context.push(Routes.manualAccount),
             ),
+            // Lo que se le debe a un proveedor se anota sin tener cuentas.
+            if (value.summary.payments case final due when due.isNotEmpty)
+              Section(
+                title: 'Lo que viene',
+                children: [
+                  RowGroup(
+                    children: [
+                      for (final p in due)
+                        PaymentRow(payment: p, now: value.now),
+                    ],
+                  ),
+                ],
+              ),
             // Las fechas salen de la cédula o el NIT, no de las cuentas.
             const _Taxes(),
           ],

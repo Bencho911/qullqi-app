@@ -11,6 +11,7 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/home/data/horizon_hint.dart';
 import 'package:inti/features/home/domain/horizon.dart';
+import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 
 /// La respuesta de Inti: cuánto puedes gastar y por qué.
@@ -72,7 +73,11 @@ class _HorizonHeaderState extends ConsumerState<HorizonHeader> {
         label: 'Te faltan',
         value: -h.end,
         short: true,
-        caption: 'para cubrir lo que vence de aquí al $until.',
+        caption: shortfallReason(
+          'de aquí al $until',
+          liquid: h.start,
+          available: h.end,
+        ),
       );
     }
     return (
