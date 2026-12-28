@@ -55,6 +55,7 @@ class ChooseStep extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = problem;
     final file = locked;
+    void reload() => ref.invalidate(accountsProvider);
     return AppPage(
       title: 'Importar extracto',
       subtitle: file == null
@@ -105,8 +106,8 @@ class ChooseStep extends ConsumerWidget {
           value: accounts,
           what: 'tus cuentas',
           section: true,
-          onRetry: () => ref.invalidate(accountsProvider),
-          loading: const SkeletonRows(count: 1),
+          onRetry: reload,
+          loading: SkeletonRows(count: 1, onRetry: reload),
           builder: (_) => AccountChoice(
             label: '¿De qué cuenta es?',
             account: account,

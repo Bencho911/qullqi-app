@@ -133,7 +133,10 @@ class PaidWithField extends ConsumerWidget {
         ),
         _ => Semantics(
           label: 'Cargando tus cuentas',
-          child: const SkeletonRows(count: 1),
+          child: SkeletonRows(
+            count: 1,
+            onRetry: () => ref.invalidate(accountsProvider),
+          ),
         ),
       };
 }
