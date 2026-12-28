@@ -39,6 +39,16 @@ InvoiceTemplate template({
   lastIssued: lastIssued,
 );
 
+/// Desactivar un enlace espera a [gate].
+class _NoNetwork extends MockPaymentLinksRepository {
+  _NoNetwork() : super(now: () => testNow, latency: Duration.zero);
+
+  final gate = Completer<void>();
+
+  @override
+  Future<void> cancel(String id) => gate.future;
+}
+
 /// El teléfono no abre la hoja de compartir.
 class _BrokenShare extends SharedOut {
   @override
@@ -735,6 +745,27 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Compartir enlace').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('si no se pudo desactivar, lo dice aunque ya se salió', (
+      tester,
+    ) async {
+      final repo = _NoNetwork();
+      await openRoute(
+        tester,
+        Routes.paymentLinks,
+        overrides: [paymentLinksRepositoryProvider.overrideWithValue(repo)],
+      );
+      await tapText(tester, 'Anticipo del sitio web');
+      await tapText(tester, 'Desactivar enlace');
+      await tapText(tester, 'Desactivar enlace');
+      await goBack(tester);
+      repo.gate.completeError(Exception('sin red'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No pudimos desactivar el enlace. Sigue activo.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('desactivarlo pide confirmar', (tester) async {

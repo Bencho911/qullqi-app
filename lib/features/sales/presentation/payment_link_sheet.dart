@@ -51,12 +51,12 @@ Future<void> showPaymentLink(
     confirmLabel: 'Desactivar enlace',
   );
   if (!sure || !context.mounted) return;
-  final ok = await runOrExplain(
+  await changeAndTell(
     context,
     () => repo.cancel(link.id),
+    done: 'Desactivamos el enlace',
     failed: 'No pudimos desactivar el enlace. Sigue activo.',
   );
-  if (ok && context.mounted) showToast(context, 'Desactivamos el enlace');
 }
 
 class _LinkSheet extends ConsumerWidget {

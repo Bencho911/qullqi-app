@@ -195,14 +195,18 @@ class _WhyNot extends StatelessWidget {
 }
 
 /// Quién puede ver el negocio, e invitar a alguien más.
-class _People extends ConsumerWidget {
+class _People extends ConsumerStatefulWidget {
   const _People();
 
-  Future<void> _revoke(
-    BuildContext context,
-    WidgetRef ref,
-    AccountantInvite invite,
-  ) async {
+  @override
+  ConsumerState<_People> createState() => _PeopleState();
+}
+
+class _PeopleState extends ConsumerState<_People> {
+  /// A quiénes se les está quitando.
+  final _leaving = <String>{};
+
+  Future<void> _revoke(AccountantInvite invite) async {
     final pending = invite.status == InviteStatus.pending;
     final what = pending ? 'la invitación' : 'el acceso';
     final ok = await confirmDestructive(
@@ -215,19 +219,19 @@ class _People extends ConsumerWidget {
                 'cuando quieras.',
       confirmLabel: 'Quitar $what',
     );
-    if (!ok || !context.mounted) return;
+    if (!ok || !mounted) return;
     final repo = ref.read(accountantRepositoryProvider);
-    final done = await runOrExplain(
+    setState(() => _leaving.add(invite.id));
+    await changeAndTell(
       context,
       () => repo.revoke(invite.id),
+      done: 'Quitamos $what de ${invite.email}',
       failed: 'No pudimos quitar $what. Intenta de nuevo.',
     );
-    if (done && context.mounted) {
-      showToast(context, 'Quitamos $what de ${invite.email}');
-    }
+    if (mounted) setState(() => _leaving.remove(invite.id));
   }
 
-  Future<void> _invite(BuildContext context) async {
+  Future<void> _invite() async {
     final action = SheetAction(
       'Invitar a ver el negocio',
       busyLabel: 'Invitando…',
@@ -238,13 +242,13 @@ class _People extends ConsumerWidget {
       action: action,
       builder: (_) => _InviteForm(action),
     );
-    if (email != null && context.mounted) {
+    if (email != null && mounted) {
       showToast(context, 'Invitaste a $email');
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final invites = ref.watch(accountantInvitesProvider);
     void retry() => ref.invalidate(accountantInvitesProvider);
     return Section(
@@ -270,13 +274,14 @@ class _People extends ConsumerWidget {
                       _Person(
                         i,
                         now: ref.watch(nowProvider),
-                        onTap: () => _revoke(context, ref, i),
+                        leaving: _leaving.contains(i.id),
+                        onTap: () => _revoke(i),
                       ),
                     RowTile(
                       leading: const LeadingIcon(AppIcons.addPerson),
                       title: 'Invitar a tu contador',
                       subtitle: 'Con su correo',
-                      onTap: () => _invite(context),
+                      onTap: _invite,
                     ),
                   ],
                 ),
@@ -290,28 +295,39 @@ class _People extends ConsumerWidget {
 }
 
 class _Person extends StatelessWidget {
-  const _Person(this.invite, {required this.now, required this.onTap});
+  const _Person(
+    this.invite, {
+    required this.now,
+    required this.leaving,
+    required this.onTap,
+  });
 
   final AccountantInvite invite;
   final DateTime now;
+
+  /// Se le está quitando.
+  final bool leaving;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final i = invite;
     final pending = i.status == InviteStatus.pending;
-    final since =
-        '${pending ? 'Invitación pendiente desde' : 'Con acceso desde'} el '
-        '${Dates.day(i.createdAt, now)}';
+    final since = leaving
+        ? 'Quitando ${pending ? 'la invitación' : 'el acceso'}…'
+        : '${pending ? 'Invitación pendiente desde' : 'Con acceso desde'} el '
+              '${Dates.day(i.createdAt, now)}';
     final action = pending ? 'Quitar invitación' : 'Quitar acceso';
     return RowTile(
       leading: const LeadingIcon(AppIcons.person),
       title: _wrapEmail(i.email),
       subtitle: since,
-      semanticLabel: '${i.email}. $since. $action',
+      semanticLabel: leaving
+          ? '${i.email}. $since'
+          : '${i.email}. $since. $action',
       showChevron: false,
       trailing: Icon(AppIcons.removePerson, color: context.colors.inkMuted),
-      onTap: onTap,
+      onTap: leaving ? null : onTap,
     );
   }
 }

@@ -92,18 +92,20 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
 }
 
 /// Lo mismo para una acción suelta (una opción de una hoja que ya se cerró):
-/// si falla, lo dice en vez de quedarse callada.
+/// si falla, lo dice en vez de quedarse callada, también si la persona ya salió
+/// de la pantalla.
 Future<bool> runOrExplain(
   BuildContext context,
   Future<void> Function() action, {
   required String failed,
 }) async {
-  clearToast(context);
+  final root = lastingContext(context);
+  clearToast(root);
   try {
     await action();
     return true;
   } on Object {
-    if (context.mounted) showToast(context, failed, kind: ToastKind.failed);
+    if (root.mounted) showToast(root, failed, kind: ToastKind.failed);
     return false;
   }
 }

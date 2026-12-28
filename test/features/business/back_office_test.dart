@@ -41,6 +41,16 @@ Transaction deposit(
   note: note,
 );
 
+/// Quitar el acceso espera a [gate].
+class _NoNetwork extends MockAccountantRepository {
+  _NoNetwork() : super(now: () => testNow, latency: Duration.zero);
+
+  final gate = Completer<void>();
+
+  @override
+  Future<void> revoke(String id) => gate.future;
+}
+
 /// Deja pasar el instante en que un toque tardío no responde la siguiente.
 Future<void> settleQuestion(WidgetTester tester) =>
     tester.pump(AppMotion.reveal * 2);
@@ -716,6 +726,29 @@ void main() {
   });
 
   group('Tu contador (pantalla)', () {
+    testWidgets('si no se pudo quitar el acceso, lo dice aunque ya se salió', (
+      tester,
+    ) async {
+      final repo = _NoNetwork();
+      await openRoute(
+        tester,
+        Routes.accountant,
+        overrides: [accountantRepositoryProvider.overrideWithValue(repo)],
+      );
+      await tapText(tester, 'contadora@\u200Bestudiocontable\u200B.co');
+      await tapText(tester, 'Quitar el acceso');
+      // Mientras se guarda, se ve.
+      expect(find.text('Quitando el acceso…'), findsOneWidget);
+      await goBack(tester);
+      expect(find.text('Tu contador'), findsNothing);
+      repo.gate.completeError(Exception('sin red'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No pudimos quitar el acceso. Intenta de nuevo.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('dice quién ve el negocio, qué ve y hasta cuándo', (
       tester,
     ) async {
