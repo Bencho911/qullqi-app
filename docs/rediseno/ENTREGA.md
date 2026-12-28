@@ -70,6 +70,7 @@ La revisión también encontró fallas que venían de la versión anterior. Las 
 - El IVA de un bimestre desaparecía el día en que el bimestre se cerraba, 11 días antes de tener que pagarlo.
 - Un pago fijo ya pagado se restaba dos veces del disponible y nunca pasaba al mes siguiente.
 - Los resúmenes comparaban con meses que Inti había visto a medias, y mostraban ahorros que no existían.
+- Repetir un traslado que se quedó sin respuesta podía mandar la plata dos veces.
 - Un monto con decimales en una factura quedaba multiplicado por 100.
 - Al importar un extracto se podía leer la columna equivocada y cambiar el signo o el valor.
 - Deshacer un gasto hecho con tarjeta no dejaba la tarjeta como estaba.
@@ -82,9 +83,9 @@ La revisión también encontró fallas que venían de la versión anterior. Las 
 
 ## Cómo se comprobó
 
-- **Nueve revisiones de quienes no participaron.** La primera encontró 50 problemas graves; la segunda, 11; la tercera, 4; la cuarta, 1; la quinta, 6, casi todos por tocar dos cosas seguidas mientras la primera se guardaba; la sexta, 8, casi todos en los primeros días de alguien que llega sin nada; la séptima, 7, con el reloj andando y saliendo a mitad de un guardado; la octava, 2, los dos la otra mitad de algo ya corregido; la novena se detuvo antes de terminar. Cada arreglo quedó con su prueba.
-- **2.443 pruebas** pasan y el analizador no da avisos.
-- **374 pantallas y estados en doce teléfonos:** pequeño, acostado, dividido, tableta, iPhone de noche, negrita, letra al 130 y al 200 %, y con el teclado abierto. En cada una se revisa que nada se corte ni se tape, que ningún monto se parta, que cada control tenga nombre y mida 48 puntos, el contraste, lo que oye el lector y que el teclado no tape ni suelte ningún campo. Incluyen los primeros días: sin cuentas, con un solo gasto o en rojo.
+- **Nueve revisiones de quienes no participaron.** La primera encontró 50 problemas graves; la segunda, 11; la tercera, 4; la cuarta, 1; la quinta, 6, casi todos por tocar dos cosas seguidas mientras la primera se guardaba; la sexta, 8, casi todos en los primeros días de alguien que llega sin nada; la séptima, 7, con el reloj andando y saliendo a mitad de un guardado; la octava, 2, la otra mitad de algo ya corregido; la novena y última, 6, casi todos con un banco que deja de actualizarse. Cada arreglo quedó con su prueba.
+- **2.456 pruebas** pasan y el analizador no da avisos.
+- **376 pantallas y estados en doce teléfonos:** pequeño, acostado, dividido, tableta, iPhone de noche, negrita, letra al 130 y al 200 %, y con el teclado abierto. En cada una se revisa que nada se corte ni se tape, que ningún monto se parta, que cada control tenga nombre y mida 48 puntos, el contraste, lo que oye el lector y que el teclado no tape ni suelte ningún campo. Incluyen los primeros días: sin cuentas, con un solo gasto o en rojo.
 - **Vidas simuladas:** unas 175 personas inventadas que usan Inti al azar de octubre a marzo, unos 10.000 pasos. Después de cada uno se compara lo que dice la app con lo que debería.
 - **Decisiones cruzadas:** Más de 30.000 secuencias al azar de cobrar, pagar, corregir, borrar y deshacer sin esperar, con la red fallando en medio. Los saldos cuadraron con los movimientos en todas.
 - **La versión de tienda en un Android emulado:** entrar, crear el PIN, registrar un gasto con el teclado del teléfono, recordatorios, compartir, quedarse sin internet, girar, pasar a noche y agrandar la letra. Sin errores.
@@ -111,7 +112,7 @@ Se pueden cambiar; cada una está en un solo lugar del código.
 
 - Un pago vencido se sigue restando del disponible hasta que digas que ya lo hiciste. Si son varios meses del mismo pago, salen en un solo renglón con lo que suman, y se marcan de una vez o uno por uno.
 - Lo que gastas en un día típico no cuenta los pagos grandes y únicos (un proveedor, el IVA, un pago fijo). Quien lleva menos de una semana todavía no ve esa cifra ni con cuánto terminaría el mes: con dos días de datos sería inventada.
-- Los promedios, las comparaciones con el mes pasado y los topes sugeridos usan solo los días que Inti vio. Si empezaste el 24 de octubre, en noviembre dice que de octubre solo vio una parte, en vez de decir que gastaste muchísimo más. Tampoco cuentan como días sin gastar una pausa de más de dos semanas, ni lo que pasó después de que a un banco se le venciera el permiso.
+- Los promedios, las comparaciones con el mes pasado y los topes sugeridos usan solo los días que Inti vio. Si empezaste el 24 de octubre, en noviembre dice que de octubre solo vio una parte, en vez de decir que gastaste muchísimo más. Tampoco cuentan como días sin gastar una pausa de más de dos semanas, ni lo que pasó después de que a un banco se le venciera el permiso. Cuando un banco lleva una semana sin actualizarse, lo dicen también Movimientos, Presupuestos, Resúmenes y tu negocio.
 - Una cuenta que llevas a mano y queda en menos de cero sale en «Por resolver»: falta anotar plata que entró. Un toque lleva a registrar el ingreso, y con «Ya lo sé» no insiste, salvo que la cuenta se recupere y vuelva a caer.
 - Si repites «Ya lo pagué» con otra cuenta mientras se guarda, vale la última que dijiste y se descuenta una sola vez.
 - Una tarjeta pagada de más dice «A tu favor» y cuánto. No suma al patrimonio ni al disponible.
@@ -127,6 +128,8 @@ Se pueden cambiar; cada una está en un solo lugar del código.
 - Al abrir o cerrar una hoja, o al salir con un botón, los toques esperan 0,4 segundos: el segundo de un doble toque no puede elegir por ti.
 - Lo que decides mientras se guarda otra cosa espera su turno, en el orden en que lo pediste. Cómo quedó se dice aunque ya estés en otra pantalla.
 - Si dejas de esperar a un banco y lo conectas otra vez, es la misma conexión: la cuenta no queda repetida y vale lo último que respondiste.
+- Si repites un traslado que se quedó sin respuesta, es el mismo y no sale dos veces. Si tu saldo ya bajó, el primero salió y el que pides es otro.
+- Al conectar un banco que ya llevabas a mano, pregunta si es el mismo. No elimina nada sola: podrías tener dos cuentas ahí.
 - «Deshacer» dura 10 segundos, y 30 si usas lector de pantalla o teclado físico. Se va antes si empiezas otra cosa, porque parecería el de la nueva. Al completar una meta sale cuando vuelves de la celebración, porque allá taparía los botones.
 - El ajuste para mostrar montos en los widgets sale solo en iPhone: en Android todavía no hay widgets.
 
@@ -182,12 +185,13 @@ La app sigue hablando con las mismas interfaces (`*Repository`). Ninguna perdió
 
 **Son nuevas:** `DevicesRepository` (ver y cerrar otras sesiones). `ConnectionMonitor`, `PhoneSettings`, `PhoneTheme` y `ShareService` hablan con el teléfono y ya funcionan.
 
-**Cinco cuidados con la plata**
+**Seis cuidados con la plata**
 
 - Toda solicitud tiene que terminar, con respuesta o con error, en menos de 45 segundos: el límite lo pone el cliente de red, que además la cancela. La app manda de a uno todo lo que mueve plata; si uno se queda esperando para siempre, los demás también.
 - Si una solicitud falla, la app vuelve a leer para saber si de todos modos quedó. Por eso, al suscribirse, `watch()` tiene que traer lo que hay en el servidor y no una copia guardada en el teléfono.
 - `applyDelta` y `revertDelta` cambian el saldo por una diferencia. Si la respuesta se pierde y la app repite, el servidor podría sumar o restar dos veces. Lo más seguro es que el servidor mueva el saldo él mismo al guardar o borrar el movimiento, por su identificador.
 - Cobrar, pagarle a un proveedor, confirmar un pago, aceptar una cotización y registrar la factura del mes son dos guardados: el movimiento y el documento, o la factura y lo que la originó. Si la red se cae en medio, la app deshace el primero; si tampoco puede, queda uno solo. Lo más seguro es que el servidor los haga de una vez.
+- **Lo que anotas a mano en una cuenta de banco llega otra vez cuando el banco lo trae, y hoy Inti no los une:** quedarían los dos. La demostración no trae movimientos nuevos y por eso no se nota. Antes de conectar el servidor hay que decidir cómo se cruzan: misma cuenta, mismo valor y pocos días de diferencia, como ya hace `matchStatement` con los extractos. Lo mismo al conectar otra vez una cuenta que se había quitado.
 - La fecha de un pago fijo ya pagado no debe cambiar: Inti sabe que un mes está pagado por el pago y su fecha.
 
 El archivo para el contador cambió de formato: separa con punto y coma, que es lo que Excel espera en español, y trae más columnas.
@@ -219,3 +223,8 @@ No le dañan la plata ni la tarea a nadie. Los dejo escritos para que no sorpren
 - Si dos meses de un mismo pago fijo se pueden cubrir con el mismo gasto y las fechas no lo aclaran, Inti prefiere seguir restando de más.
 - El aviso breve muestra uno a la vez: el último reemplaza al anterior. En un formulario con el teclado del teléfono abierto, uno que llega tarde puede tapar un rato el campo siguiente.
 - Con dos facturas iguales del mismo cliente y mala señal, mientras se guarda el pago de una, la otra alcanza a preguntar si ese depósito la pagó. Si dices que sí, no la da por pagada y te lo dice.
+- Una tarjeta con el permiso vencido que pagas desde otro banco se sigue restando del disponible hasta que la reconectes.
+- La explicación del disponible y Siri no dicen de cuándo es el saldo de un banco que dejó de actualizarse. El Inicio y Cuentas sí.
+- Al quitar una cuenta baja la cuenta del 4x1000 de ese mes, aunque sus gastos se quedan.
+- Una inversión que ya venció deja de salir en Avisos; se sigue viendo en Inversiones.
+- En una pantalla de monto, si giras el iPhone con un aviso breve a la vista, el aviso tapa el 0 unos segundos.
