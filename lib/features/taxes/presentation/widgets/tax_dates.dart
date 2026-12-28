@@ -209,6 +209,7 @@ class _DateRow extends StatelessWidget {
         tint: soon ? Tint(c.warning, c.warningSoft) : null,
       ),
       title: d.title,
+      titleMaxLines: 3,
       subtitle: d.detail,
       tags: [
         if (soon)

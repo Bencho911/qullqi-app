@@ -254,7 +254,7 @@ class _IvaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i = invoice;
-    return RowTile(
+    return AmountRow(
       leading: const LeadingIcon(AppIcons.invoice),
       title: i.client,
       subtitle: '${i.number} por ${Cop.format(i.total)}',
@@ -264,7 +264,7 @@ class _IvaRow extends StatelessWidget {
         'Factura ${i.number} por ${Cop.format(i.total)}',
         'IVA: ${Cop.format(i.iva)}',
       ]),
-      value: RowAmount(i.iva),
+      amount: RowAmount(i.iva),
       onTap: () => context.push(Routes.invoice(i.id)),
     );
   }

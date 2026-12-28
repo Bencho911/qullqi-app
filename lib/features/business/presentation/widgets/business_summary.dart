@@ -76,6 +76,7 @@ class BusinessFigures extends ConsumerWidget {
     final c = context.colors;
     final m = month;
     final iva = m.iva;
+    final loss = m.profit < 0;
     final matches =
         ref.watch(reconcileSuggestionsProvider).value ??
         const <ReconcileSuggestion>[];
@@ -126,7 +127,7 @@ class BusinessFigures extends ConsumerWidget {
             onTap: () => open(Routes.invoiceTemplates),
           ),
         OwedRow(m, showAmount: showReceivable),
-        RowTile(
+        AmountRow(
           leading: const LeadingIcon(AppIcons.bill),
           title: 'Debes a proveedores',
           subtitle: bills.isEmpty
@@ -136,26 +137,27 @@ class BusinessFigures extends ConsumerWidget {
                   if (lateBills > 0) _count(lateBills, 'vencido', 'vencidos'),
                 ].join(', '),
           subtitleColor: lateBills > 0 ? c.danger : null,
-          value: RowAmount(bills.fold(0, (s, b) => s + b.amount)),
+          amount: RowAmount(bills.fold(0, (s, b) => s + b.amount)),
           onTap: () => open(Routes.bills),
         ),
-        RowTile(
-          leading: const LeadingIcon(AppIcons.report),
-          title: m.profit < 0
-              ? 'Pérdida de ${Dates.month(now)}'
-              : 'Ganancia de ${Dates.month(now)}',
+        AmountRow(
+          leading: LeadingIcon(
+            AppIcons.report,
+            tint: loss ? Tint(c.dangerInk, c.dangerSoft) : null,
+          ),
+          title: '${loss ? 'Pérdida' : 'Ganancia'} de ${Dates.month(now)}',
           subtitle:
               'Entraron ${Cop.format(m.income)} y salieron '
               '${Cop.format(m.expense)}',
-          value: RowAmount(m.profit.abs()),
+          amount: RowAmount(m.profit.abs(), lost: loss),
         ),
-        RowTile(
+        AmountRow(
           leading: const LeadingIcon(AppIcons.vat),
           title: 'IVA de ${iva.label}',
           subtitle: iva.toPay == 0
               ? 'Por ahora no tienes que pagar'
               : 'Estimado, para el ${_together(Dates.day(iva.due, now))}',
-          value: RowAmount(iva.toPay),
+          amount: RowAmount(iva.toPay),
           onTap: () => open(Routes.iva),
         ),
       ],
@@ -175,23 +177,35 @@ class OwedRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = month;
-    return RowTile(
-      leading: const LeadingIcon(AppIcons.invoice),
-      title: showAmount ? 'Te deben' : 'Facturas',
-      subtitle: m.openCount == 0
-          ? 'No tienes facturas sin pagar'
-          : [
-              if (showAmount)
-                _count(m.openCount, 'factura', 'facturas')
-              else
-                '${m.openCount} sin pagar',
-              if (m.overdueCount > 0)
-                _count(m.overdueCount, 'vencida', 'vencidas'),
-            ].join(', '),
-      subtitleColor: m.overdueCount > 0 ? context.colors.danger : null,
-      value: showAmount ? RowAmount(m.receivable) : null,
-      onTap: () => unawaited(context.push(Routes.invoices)),
-    );
+    const icon = LeadingIcon(AppIcons.invoice);
+    final detail = m.openCount == 0
+        ? 'No tienes facturas sin pagar'
+        : [
+            if (showAmount)
+              _count(m.openCount, 'factura', 'facturas')
+            else
+              '${m.openCount} sin pagar',
+            if (m.overdueCount > 0)
+              _count(m.overdueCount, 'vencida', 'vencidas'),
+          ].join(', ');
+    final color = m.overdueCount > 0 ? context.colors.danger : null;
+    void open() => unawaited(context.push(Routes.invoices));
+    return showAmount
+        ? AmountRow(
+            leading: icon,
+            title: 'Te deben',
+            subtitle: detail,
+            subtitleColor: color,
+            amount: RowAmount(m.receivable),
+            onTap: open,
+          )
+        : RowTile(
+            leading: icon,
+            title: 'Facturas',
+            subtitle: detail,
+            subtitleColor: color,
+            onTap: open,
+          );
   }
 }
 
