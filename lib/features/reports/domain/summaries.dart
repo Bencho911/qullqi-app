@@ -373,6 +373,7 @@ String summaryText(PeriodSummary s) {
     final what = s.toReview == 1 ? '1 movimiento' : '${s.toReview} movimientos';
     b.writeln('Sin contar $what por revisar.');
   }
+  if (!s.seen) b.writeln('Solo incluye una parte de ${s.inPhrase}.');
   final change = s.expenseChange;
   // Como en la pantalla: con un periodo visto a medias no se compara.
   if (s.comparable && s.previousExpense > 0 && change != 0) {

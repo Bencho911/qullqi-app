@@ -344,6 +344,11 @@ void main() {
           summaryText(s),
           compares ? contains('menos que') : isNot(contains('menos que')),
         );
+        const partly = 'Solo incluye una parte de noviembre.';
+        expect(
+          summaryText(s),
+          compares ? isNot(contains(partly)) : contains(partly),
+        );
       }
 
       final (nov30, dec2) = (DateTime(2026, 11, 30, 19), DateTime(2026, 12, 2));
