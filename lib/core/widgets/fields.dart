@@ -243,18 +243,34 @@ class FieldMessage extends StatelessWidget {
 /// el monto por cien. Un monto pegado se entiende como lo muestran los bancos:
 /// "1.234.567,00", "1,234,567.00" y "1234567.00" son lo mismo.
 class CopInputFormatter extends TextInputFormatter {
-  const CopInputFormatter();
+  const CopInputFormatter({this.withCents = false});
+
+  /// Se escriben centavos: el punto vale como coma. En un iPhone configurado en
+  /// inglés, el teclado de números no trae otra; sin esto, "300.50" serían
+  /// treinta mil. Los puntos de miles los pone el campo.
+  final bool withCents;
 
   static final RegExp _pastedCents = RegExp(r'[.,](\d{1,2})$');
 
   static String _digits(String s) => s.replaceAll(RegExp(r'\D'), '');
+
+  /// Lo escrito, con el punto que se acaba de teclear cambiado por una coma.
+  static String _dotAsComma(String before, TextEditingValue now) {
+    final text = now.text;
+    final at = now.selection.end - 1;
+    if (at < 0 || text[at] != '.') return text;
+    if (text.replaceRange(at, at + 1, '') != before) return text;
+    return text.replaceRange(at, at + 1, ',');
+  }
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final raw = newValue.text;
+    final raw = withCents
+        ? _dotAsComma(oldValue.text, newValue)
+        : newValue.text;
     var whole = raw;
     String? cents;
     // Escribir y borrar cambian de a un carácter; pegar, varios.
@@ -314,8 +330,9 @@ class MoneyField extends StatefulWidget {
 
   final String label;
 
-  /// Monto con el que empieza. Cambiarlo después no pisa lo que se escribe.
-  final int? initial;
+  /// Monto con el que empieza; con centavos si hay [onExact]. Cambiarlo después
+  /// no pisa lo que se escribe.
+  final num? initial;
 
   /// Signo de la moneda; para una cuenta en dólares, "USD".
   final String prefix;
@@ -341,10 +358,20 @@ class MoneyField extends StatefulWidget {
 
 class _MoneyFieldState extends State<MoneyField> {
   late final TextEditingController _c = TextEditingController(
-    text: widget.initial == null || widget.initial == 0
-        ? ''
-        : Cop.format(widget.initial!).substring(1),
+    text: _written(widget.initial ?? 0),
   );
+
+  bool get _cents => widget.onExact != null;
+
+  /// 1250000 -> "1.250.000"; 300.5 -> "300,50".
+  String _written(num amount) {
+    if (amount == 0) return '';
+    if (!_cents) return AmountInput.shown('${amount.truncate()}');
+    final digits = amount.toStringAsFixed(AmountInput.maxCents);
+    return AmountInput.shown(
+      digits.replaceFirst(RegExp(r'\.0+$'), '').replaceAll('.', ','),
+    );
+  }
 
   @override
   void dispose() {
@@ -361,11 +388,9 @@ class _MoneyFieldState extends State<MoneyField> {
     help: widget.help,
     error: widget.error,
     prefix: widget.prefix,
-    keyboardType: TextInputType.numberWithOptions(
-      decimal: widget.onExact != null,
-    ),
+    keyboardType: TextInputType.numberWithOptions(decimal: _cents),
     textInputAction: widget.textInputAction,
-    inputFormatters: const [CopInputFormatter()],
+    inputFormatters: [CopInputFormatter(withCents: _cents)],
     autofocus: widget.autofocus,
     onSubmitted: widget.onSubmitted,
     onChanged: (t) {

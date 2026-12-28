@@ -176,6 +176,15 @@ final List<AppScreen> accountScreens = [
     },
   ),
   const AppScreen('34-cuenta-manual', Routes.manualAccount),
+  AppScreen(
+    '34b-cuenta-manual-dolares',
+    Routes.manualAccount,
+    act: (t) async {
+      await tapOn(t, find.text('Dólares'));
+      await t.enterText(find.byType(EditableText).at(1), '300,50');
+      await t.pumpAndSettle();
+    },
+  ),
   const AppScreen('50-patrimonio', Routes.netWorth),
   const AppScreen('51-plan-deudas', Routes.debtPlan),
   AppScreen(

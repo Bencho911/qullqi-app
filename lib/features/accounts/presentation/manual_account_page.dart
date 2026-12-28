@@ -65,7 +65,9 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
   late AccountKind _kind = _firstKind;
   late Ownership _ownership = _firstOwnership;
   Currency _currency = Currency.cop;
-  int? _balance;
+
+  /// Lo que hay, en la moneda elegida: con centavos si los lleva.
+  num? _balance;
   bool _tried = false;
 
   bool get _isCash => _kind == AccountKind.cash;
@@ -101,6 +103,12 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
       _name.text = kind == AccountKind.cash ? AccountKind.cash.label : '';
     }
     _kind = kind;
+  });
+
+  void _pickCurrency(Currency currency) => setState(() {
+    _currency = currency;
+    // Los pesos van sin centavos: se guarda lo que se ve.
+    if (currency.isHome) _balance = _balance?.truncate();
   });
 
   Future<void> _save() async {
@@ -198,6 +206,9 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
                 ? TextInputAction.done
                 : TextInputAction.next,
             onChanged: (v) => setState(() => _balance = v),
+            onExact: _currency.isHome
+                ? null
+                : (v) => setState(() => _balance = v),
             onSubmitted: (_) =>
                 _isCash ? hideKeyboard() : _last4Focus.requestFocus(),
           ),
@@ -210,7 +221,7 @@ class _ManualAccountPageState extends ConsumerState<ManualAccountPage>
                 Choice(m, m.isHome ? 'Pesos' : m.label),
             ],
             selected: _currency,
-            onSelected: (m) => setState(() => _currency = m),
+            onSelected: _pickCurrency,
           ),
           if (!_isCash) ...[
             const SizedBox(height: AppSpace.md),
