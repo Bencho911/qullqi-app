@@ -13,6 +13,7 @@ import 'package:inti/features/business/presentation/widgets/totals.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/audit.dart';
 import '../../helpers/screens.dart';
 
@@ -176,6 +177,32 @@ void main() {
       }
     }
   });
+
+  for (final (name, route, field) in [
+    ('factura', Routes.newInvoice, 'Valor antes de IVA'),
+    ('cotización', Routes.newQuote, 'Valor'),
+  ]) {
+    testWidgets('tampoco el IVA en el total de una $name nueva', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await open(
+          tester,
+          route,
+          const [],
+          size: const Size(320, 640),
+          textScale: 1.15,
+        );
+        await writeIn(tester, field, '98765432101');
+        expect(find.textContaining(r'$18.765.432.099 de IVA'), findsOneWidget);
+        expect(await auditScreen(tester), isEmpty);
+      } finally {
+        resetPlatform();
+        handle.dispose();
+      }
+    });
+  }
 
   testWidgets('si cabe, el monto sigue al lado', (tester) async {
     try {

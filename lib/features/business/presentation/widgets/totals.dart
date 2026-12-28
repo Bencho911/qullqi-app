@@ -169,7 +169,7 @@ class TotalNote extends StatelessWidget {
                 // Con texto grande no sobra una línea: el IVA también se lee
                 // junto a su interruptor.
                 if (!isLargeText(context))
-                  Text(
+                  TitleText(
                     detail,
                     style: AppTypography.small.copyWith(color: c.inkMuted),
                   ),
