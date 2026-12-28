@@ -260,6 +260,16 @@ void main() {
       },
     );
 
+    test('uno que ya nombraba la factura no la nombra dos veces', () async {
+      final w = _World();
+      final s = await suggestion(w);
+      final named = s.deposit.copyWith(note: 'Llegó tarde. Factura F-0041');
+      await w.transactions.update(named);
+      await w.ledger.confirm(await suggestion(w));
+      expect((await w.movementsOf(1071000)).single.note, named.note);
+      expect((await w.invoice('f-41')).paidOn, s.deposit.date);
+    });
+
     test('deshacer devuelve la factura y el depósito', () async {
       final w = _World();
       final s = await suggestion(w);
@@ -527,16 +537,27 @@ void main() {
       expect((await w.bill('b-0')).paidOn, paid.paidOn);
     });
 
-    test('al quitar la nota, lo demás que decía se queda', () {
-      Invoice i(String number) => Invoice(
-        id: number,
-        client: 'Tienda Ruda',
-        number: number,
-        base: 1,
-        chargesIva: false,
-        issued: _now(),
-        due: _now(),
+    Invoice i(String number) => Invoice(
+      id: number,
+      client: 'Tienda Ruda',
+      number: number,
+      base: 1,
+      chargesIva: false,
+      issued: _now(),
+      due: _now(),
+    );
+
+    test('la nota nombra cada factura una sola vez', () {
+      expect(withPaymentNote(null, i('FE-12')), 'Factura FE-12');
+      expect(withPaymentNote('Abono', i('FE-12')), 'Abono. Factura FE-12');
+      expect(withPaymentNote('Factura FE-12', i('FE-12')), 'Factura FE-12');
+      expect(
+        withPaymentNote('Factura FE-123', i('FE-12')),
+        'Factura FE-123. Factura FE-12',
       );
+    });
+
+    test('al quitar la nota, lo demás que decía se queda', () {
       expect(withoutPaymentNote('Factura FE-12', i('FE-12')), '');
       expect(withoutPaymentNote('Abono. Factura FE-12', i('FE-12')), 'Abono.');
       expect(

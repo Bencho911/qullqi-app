@@ -211,7 +211,7 @@ abstract interface class InvoiceTemplatesRepository {
   /// marcada, no cambia nada. [on] es para devolver una fecha anterior.
   Future<void> markIssued(String id, {String? invoiceId, DateTime? on});
 
-  /// Su mes vuelve a quedar por registrar.
+  /// Su mes vuelve a quedar por registrar, y recuerda la del mes anterior.
   Future<void> release(String id);
 
   Future<void> delete(String id);

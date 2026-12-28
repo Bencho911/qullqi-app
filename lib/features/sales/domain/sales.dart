@@ -138,6 +138,7 @@ class InvoiceTemplate {
     this.active = true,
     this.lastIssued,
     this.lastInvoiceId,
+    this.before,
   });
 
   final String id;
@@ -156,6 +157,9 @@ class InvoiceTemplate {
   /// Última vez que se registró, y la factura que quedó (si se sabe).
   final DateTime? lastIssued;
   final String? lastInvoiceId;
+
+  /// La vez anterior a esa: si la última se elimina, vuelve a ser la última.
+  final ({DateTime on, String? invoiceId})? before;
 
   int get iva => chargesIva ? ivaOf(base) : 0;
   int get total => base + iva;
@@ -194,19 +198,33 @@ class InvoiceTemplate {
     active: active ?? this.active,
     lastIssued: lastIssued,
     lastInvoiceId: lastInvoiceId,
+    before: before,
   );
 
   /// La misma, ya registrada el día [on].
-  InvoiceTemplate issued(DateTime on, {String? invoiceId}) =>
-      _with(active: active, lastIssued: on, lastInvoiceId: invoiceId);
+  InvoiceTemplate issued(DateTime on, {String? invoiceId}) => _with(
+    active: active,
+    lastIssued: on,
+    lastInvoiceId: invoiceId,
+    before: switch (lastIssued) {
+      final last? => (on: last, invoiceId: lastInvoiceId),
+      null => null,
+    },
+  );
 
-  /// La misma, con su mes otra vez por registrar.
-  InvoiceTemplate released() => _with(active: active);
+  /// La misma, con su mes otra vez por registrar: como estaba antes de
+  /// registrarlo.
+  InvoiceTemplate released() => _with(
+    active: active,
+    lastIssued: before?.on,
+    lastInvoiceId: before?.invoiceId,
+  );
 
   InvoiceTemplate _with({
     required bool active,
     DateTime? lastIssued,
     String? lastInvoiceId,
+    ({DateTime on, String? invoiceId})? before,
   }) => InvoiceTemplate(
     id: id,
     client: client,
@@ -218,6 +236,7 @@ class InvoiceTemplate {
     active: active,
     lastIssued: lastIssued,
     lastInvoiceId: lastInvoiceId,
+    before: before,
   );
 }
 

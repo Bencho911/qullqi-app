@@ -189,6 +189,26 @@ void main() {
       expect([for (final m in s) m.id], ['1:d1', '2:d2']);
     });
 
+    test('el que ya dice qué factura pagó es de esa, no de la más vieja', () {
+      final september = invoice('1', 'Studio Norte', 800000, DateTime(2026, 9));
+      final october = invoice('2', 'Studio Norte', 800000, DateTime(2026, 10));
+      final s = suggestMatches(
+        invoices: [september, october],
+        transactions: [
+          deposit(
+            'd',
+            'Pago Studio Norte',
+            october.total,
+            DateTime(2026, 10, 20),
+            note: paymentNote(october),
+          ),
+        ],
+        now: now,
+      );
+      expect(s.single.id, '2:d');
+      expect(s.single.confidence, MatchConfidence.exact);
+    });
+
     test('el depósito que ya pagó una factura no sirve para otra igual', () {
       final g = invoice('2', 'Café Origen S.A.S.', 900000, f.issued);
       final paid = f.paid(DateTime(2026, 10, 22));

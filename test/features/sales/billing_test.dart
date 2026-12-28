@@ -203,6 +203,26 @@ void main() {
       expect(await w.of('Cliente Mensual'), hasLength(1));
     });
 
+    test('la mensual sigue recordando la del mes anterior', () async {
+      final w = _World();
+      final id = await w.monthly();
+      final september = DateTime(2026, 9, 10);
+      await w.templates.markIssued(id, invoiceId: 'f-30', on: september);
+      final invoice = await w.invoice((await w.billing.registerMonth(id))!);
+
+      final removed = await w.billing.remove(invoice);
+      final before = await w.template(id);
+      expect(before.lastIssued, september);
+      expect(before.lastInvoiceId, 'f-30');
+      expect(before.pendingThisMonth(_now()), isTrue);
+
+      // Se devuelve y se vuelve a eliminar: siempre queda igual.
+      await w.billing.restore(removed);
+      expect((await w.template(id)).lastInvoiceId, invoice.id);
+      await w.billing.remove(invoice);
+      expect((await w.template(id)).lastIssued, september);
+    });
+
     test('la cotización deja de decir que tiene factura', () async {
       final w = _World();
       final invoice = await w.invoice(await w.billing.accept('q-3'));

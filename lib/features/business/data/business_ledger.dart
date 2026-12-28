@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
-import 'package:inti/core/format/sentences.dart';
+
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
@@ -73,12 +73,10 @@ class BusinessLedger {
   /// movimientos: no se crea otro ingreso.
   Future<void> confirm(ReconcileSuggestion s) =>
       _once.run('factura:${s.invoice.id}', 'confirmar', () async {
-        final note = paymentNote(s.invoice);
+        final note = withPaymentNote(s.deposit.note, s.invoice);
         await invoices.markPaid(s.invoice.id, on: s.deposit.date);
         try {
-          await ledger.transactions.update(
-            s.deposit.copyWith(note: sentences([?s.deposit.note, note])),
-          );
+          await ledger.transactions.update(s.deposit.copyWith(note: note));
         } on Object {
           await invoices.reopen(s.invoice.id);
           rethrow;
