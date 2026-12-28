@@ -379,9 +379,10 @@ void main() {
         find.text('¿Ya se la enviaste a Boutique Chapinero?'),
         findsOneWidget,
       );
-      // La del aviso breve, sin buscar otra vez el botón.
-      await tester.tap(find.widgetWithText(TextButton, 'Ya se la envié'));
-      await tester.pumpAndSettle();
+      // Se responde en un solo sitio, el botón del pie, y el aviso no lo tapa.
+      expect(find.text('Ya se la envié'), findsOneWidget);
+      expect(find.text('Ya se la envié').hitTestable(), findsOneWidget);
+      await tapText(tester, 'Ya se la envié');
       expect(find.text('Quedó como enviada'), findsOneWidget);
       expect(find.text('El cliente la aceptó'), findsOneWidget);
       await tapText(tester, 'Deshacer');

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
-import 'package:inti/core/format/sentences.dart';
+
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
@@ -73,12 +73,10 @@ class BusinessLedger {
   /// movimientos: no se crea otro ingreso.
   Future<void> confirm(ReconcileSuggestion s) =>
       _once.run('factura:${s.invoice.id}', 'confirmar', () async {
-        final note = paymentNote(s.invoice);
+        final note = withPaymentNote(s.deposit.note, s.invoice);
         await invoices.markPaid(s.invoice.id, on: s.deposit.date);
         try {
-          await ledger.transactions.update(
-            s.deposit.copyWith(note: sentences([?s.deposit.note, note])),
-          );
+          await ledger.transactions.update(s.deposit.copyWith(note: note));
         } on Object {
           await invoices.reopen(s.invoice.id);
           rethrow;
@@ -148,6 +146,40 @@ class BusinessLedger {
       );
     },
   );
+
+  /// Borra muchos de una sola vez (lo que trajo un extracto) y devuelve las
+  /// facturas que vuelven a deberse, para poder decirlo: las que se confirmaron
+  /// con uno de esos depósitos. Si no, quedarían pagadas con una plata que ya
+  /// no está.
+  ///
+  /// Queda todo o no queda nada.
+  Future<List<Invoice>> removeMovements(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    // Dos listas distintas no son el mismo pedido: la segunda espera.
+    final request = 'eliminar ${Object.hashAllUnordered(wanted)}';
+    return _once.run('movimientos', request, () async {
+      final paid = (await currentOf(invoices.watch()))
+          .where(_isPaidInvoice)
+          .toList();
+      final collected = {
+        for (final t in await currentOf(ledger.transactions.watch()))
+          if (wanted.contains(t.id)) ...invoicesPaidBy(t, paid),
+      }.toList();
+      try {
+        // Las facturas primero: los movimientos ya se borran todos o ninguno.
+        for (final i in collected) {
+          await invoices.reopen(i.id);
+        }
+        await ledger.removeAll(wanted);
+      } on Object {
+        for (final i in collected) {
+          await invoices.markPaid(i.id, on: i.paidOn);
+        }
+        rethrow;
+      }
+      return collected;
+    });
+  }
 
   /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
   /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota

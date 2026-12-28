@@ -101,6 +101,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
     final left = {for (final s in pending) s.id, ?saving?.match.id}.length;
 
     if (current == null) {
+      void retry() => retryAll(ref, _sources);
       return AppPage.sky(
         title: 'Pagos por confirmar',
         header: suggestions.hasValue || suggestions.hasError
@@ -110,8 +111,8 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           AsyncView(
             value: suggestions,
             what: 'tus pagos por confirmar',
-            onRetry: () => retryAll(ref, _sources),
-            loading: const LoadingRows(count: 3),
+            onRetry: retry,
+            loading: LoadingRows(count: 3, onRetry: retry),
             builder: (_) => _Done(paid: _answers.values.toList()),
           ),
           FreshnessNotice(_sources),

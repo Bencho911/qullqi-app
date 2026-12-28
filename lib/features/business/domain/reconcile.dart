@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -29,6 +30,15 @@ bool _mentions(String note, String mark) {
     if (!_goesOn.hasMatch(note.substring(at + mark.length))) return true;
   }
   return false;
+}
+
+/// [note] con la factura que se pagó. Si ya la nombraba (era el pago de otra
+/// con el mismo número, que se eliminó), queda igual.
+String withPaymentNote(String? note, Invoice i) {
+  final mark = paymentNote(i);
+  return note != null && _mentions(note, mark)
+      ? note
+      : sentences([?note, mark]);
 }
 
 /// [note] sin lo que dice que pagó [i]: ese depósito era de otra cosa.
@@ -111,14 +121,20 @@ bool _names(Transaction deposit, String client) {
   return key.isNotEmpty && normalizeForSearch(deposit.title).contains(key);
 }
 
-/// Qué tan bien calza un depósito con una factura: 0 si trae el mismo valor y
-/// nombra al cliente, 1 si trae el mismo valor y 2 si se parece. `null` si no
-/// calza.
+/// Se parece, pero no trae el mismo valor (ver [_fit]).
+const int _similar = 3;
+
+/// Qué tan bien calza un depósito con una factura. Si trae el mismo valor: 0 si
+/// su nota ya dice que es esa, 1 si nombra al cliente y 2 si no. Si se parece,
+/// [_similar]. `null` si no calza.
 int? _fit(Transaction deposit, Invoice i) {
   final gap = (deposit.amount - i.total).abs();
-  if (gap == 0) return _names(deposit, i.client) ? 0 : 1;
+  if (gap == 0) {
+    if (invoicesPaidBy(deposit, [i]).isNotEmpty) return 0;
+    return _names(deposit, i.client) ? 1 : 2;
+  }
   final similar = gap <= i.total * _likelyTolerance;
-  return similar && _names(deposit, i.client) ? 2 : null;
+  return similar && _names(deposit, i.client) ? _similar : null;
 }
 
 /// Un depósito que calza con una factura: qué tan bien, y el puesto de ella
@@ -174,7 +190,7 @@ List<ReconcileSuggestion> suggestMatches({
             match: ReconcileSuggestion(
               invoice: i,
               deposit: d,
-              confidence: fit < 2
+              confidence: fit < _similar
                   ? MatchConfidence.exact
                   : MatchConfidence.likely,
             ),

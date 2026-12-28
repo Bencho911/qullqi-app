@@ -90,7 +90,7 @@ class IvaPage extends ConsumerWidget {
           value: open,
           what: 'tu IVA',
           onRetry: retry,
-          loading: const LoadingRows(),
+          loading: LoadingRows(onRetry: retry),
           builder: (_) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -196,9 +196,9 @@ class _IvaHeader extends StatelessWidget {
           TermMeter(
             from: closed ? period.end : period.start,
             to: closed ? period.due : _lastDay(period),
-            // La fecha es de referencia: pasada, no se dibuja como vencida.
-            now: closed && left < 0 ? period.due : now,
-            semanticLabel: closed ? 'Plazo para pagar' : 'Va del bimestre',
+            now: now,
+            reference: closed,
+            semanticLabel: closed ? 'Plazo para pagar' : 'Bimestre',
           ),
         ],
       ),
@@ -254,7 +254,7 @@ class _IvaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i = invoice;
-    return RowTile(
+    return AmountRow(
       leading: const LeadingIcon(AppIcons.invoice),
       title: i.client,
       subtitle: '${i.number} por ${Cop.format(i.total)}',
@@ -264,7 +264,7 @@ class _IvaRow extends StatelessWidget {
         'Factura ${i.number} por ${Cop.format(i.total)}',
         'IVA: ${Cop.format(i.iva)}',
       ]),
-      value: RowAmount(i.iva),
+      amount: RowAmount(i.iva),
       onTap: () => context.push(Routes.invoice(i.id)),
     );
   }

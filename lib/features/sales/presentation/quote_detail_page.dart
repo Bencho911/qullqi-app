@@ -31,6 +31,7 @@ class QuoteDetailPage extends ConsumerWidget {
     final quotes = ref.watch(quotesProvider);
     final quote = quotes.value?.where((q) => q.id == id).firstOrNull;
     if (quote != null) return _QuoteView(quote);
+    void retry() => ref.invalidate(quotesProvider);
     return AppPage.sky(
       title: 'Cotización',
       header: quotes.hasValue || quotes.hasError
@@ -40,8 +41,8 @@ class QuoteDetailPage extends ConsumerWidget {
         AsyncView(
           value: quotes,
           what: 'la cotización',
-          onRetry: () => ref.invalidate(quotesProvider),
-          loading: const LoadingRows(),
+          onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta cotización ya no está',
@@ -140,11 +141,11 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     );
   }
 
-  static const _sentDone = 'Quedó como enviada';
-  static const _sentFailed = 'No pudimos guardarlo. Sigue como borrador.';
-
-  Future<void> _markSent() =>
-      _setStatus(QuoteStatus.sent, done: _sentDone, failed: _sentFailed);
+  Future<void> _markSent() => _setStatus(
+    QuoteStatus.sent,
+    done: 'Quedó como enviada',
+    failed: 'No pudimos guardarlo. Sigue como borrador.',
+  );
 
   Future<void> _reject() => _setStatus(
     QuoteStatus.rejected,
@@ -162,13 +163,11 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
           copied: 'Copiamos la cotización para que la pegues en un mensaje',
         );
 
-  /// Al volver de compartir un borrador se ofrece marcarlo como enviado, en el
-  /// mismo paso. No se marca solo: abrir las opciones para compartir no prueba
-  /// que se envió.
+  /// Al volver de compartir un borrador se pregunta si ya lo envió. No se marca
+  /// solo: abrir las opciones para compartir no prueba que se envió. La
+  /// respuesta es el botón del pie, que queda justo debajo del aviso.
   Future<void> _shareDraft(BuildContext button) async {
     final q = _quote;
-    final repo = ref.read(quotesRepositoryProvider);
-    final root = lastingContext(context);
     final box = button.findRenderObject()! as RenderBox;
     final bool shown;
     try {
@@ -181,31 +180,20 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
             origin: box.localToGlobal(Offset.zero) & box.size,
           );
     } on Object {
-      if (!root.mounted) return;
+      if (!mounted) return;
       return showToast(
-        root,
+        context,
         'No pudimos abrir las opciones para compartir. Intenta de nuevo.',
         kind: ToastKind.failed,
       );
     }
-    if (!root.mounted) return;
+    if (!mounted) return;
     showToast(
-      root,
+      context,
       shown
           ? '¿Ya se la enviaste a ${q.client}?'
           : 'Copiamos la cotización para que la pegues en un mensaje',
       kind: ToastKind.info,
-      actionLabel: 'Ya se la envié',
-      onAction: () => unawaited(
-        changeAndTell(
-          root,
-          () => repo.setStatus(q.id, QuoteStatus.sent),
-          done: _sentDone,
-          undo: () => repo.setStatus(q.id, QuoteStatus.draft),
-          undone: 'La cotización ${q.number} quedó como estaba',
-          failed: _sentFailed,
-        ),
-      ),
     );
   }
 

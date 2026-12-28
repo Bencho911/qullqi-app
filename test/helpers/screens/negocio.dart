@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/share/share_service.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../pump.dart';
 import 'app_screen.dart';
@@ -64,6 +69,16 @@ final List<AppScreen> businessScreens = [
     Routes.businessHub,
     overrides: [_billsAre(_fails)],
   ),
+  AppScreen('75d-negocio-perdida', Routes.businessHub, overrides: [_loss]),
+  AppScreen(
+    '75e-negocio-demora',
+    Routes.businessHub,
+    overrides: [_billsAre(() => const Stream.empty())],
+    act: (t) async {
+      await t.pump(slowAfter + const Duration(seconds: 1));
+      await t.pumpAndSettle();
+    },
+  ),
 
   // Facturas.
   const AppScreen('76-cobros', Routes.invoices),
@@ -115,6 +130,11 @@ final List<AppScreen> businessScreens = [
     },
   ),
   const AppScreen('79-iva', Routes.iva),
+  AppScreen(
+    '79b-iva-fecha-pasada',
+    Routes.iva,
+    overrides: [nowProvider.overrideWith(_LateNovember.new)],
+  ),
 
   // Cotizaciones.
   const AppScreen('80-cotizaciones', Routes.quotes),
@@ -295,6 +315,32 @@ Future<void> _openBill(WidgetTester t) =>
 /// Con el negocio oculto desde el perfil.
 final Override _noBusiness = currentUserProvider.overrideWithValue(
   testUser.copyWith(hasBusiness: false),
+);
+
+/// Ocho días después de la fecha de referencia del IVA.
+class _LateNovember extends NowNotifier {
+  @override
+  DateTime build() => DateTime(2026, 11, 20, 9);
+}
+
+/// Un mes en que salió más de lo que entró, por miles de millones.
+final Override _loss = transactionsProvider.overrideWith(
+  (_) => Stream.value([
+    for (final (id, amount, kind) in [
+      ('salio', 4938786537, TransactionKind.expense),
+      ('entro', 76053, TransactionKind.income),
+    ])
+      Transaction(
+        id: id,
+        title: 'Maquinaria',
+        amount: amount,
+        kind: kind,
+        accountId: 'davivienda',
+        categoryId: Categories.software.id,
+        ownership: Ownership.business,
+        date: DateTime(2026, 10, 20, 9),
+      ),
+  ]),
 );
 
 Stream<List<T>> _none<T>() => Stream.value(const []);

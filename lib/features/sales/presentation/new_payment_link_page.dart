@@ -35,6 +35,7 @@ class NewPaymentLinkPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (invoiceId == null) return const _LinkForm();
     final invoices = ref.watch(invoicesProvider);
+    void retry() => ref.invalidate(invoicesProvider);
     // El valor viene de la factura: sin ella no hay con qué llenarlo.
     if (invoices.failed) {
       return AppPage.sky(
@@ -45,16 +46,16 @@ class NewPaymentLinkPage extends ConsumerWidget {
           LoadError(
             what: 'la factura',
             retrying: invoices.isLoading,
-            onRetry: () => ref.invalidate(invoicesProvider),
+            onRetry: retry,
           ),
         ],
       );
     }
     if (!invoices.hasValue) {
-      return const AppPage(
+      return AppPage(
         title: _title,
         modal: true,
-        children: [LoadingRows(what: 'la factura', count: 2)],
+        children: [LoadingRows(what: 'la factura', count: 2, onRetry: retry)],
       );
     }
     return _LinkForm(

@@ -65,9 +65,9 @@ class BusinessHubPage extends ConsumerWidget {
           value: month,
           what: 'las cuentas del negocio',
           onRetry: retry,
-          loading: const Padding(
-            padding: EdgeInsets.only(top: AppSpace.xs),
-            child: SkeletonRows(),
+          loading: Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: SkeletonRows(onRetry: retry),
           ),
           builder: (month) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
