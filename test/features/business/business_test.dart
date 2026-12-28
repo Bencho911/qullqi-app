@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
@@ -104,6 +105,19 @@ void main() {
       expect(find.text('Ganancia de octubre'), findsOneWidget);
       expect(find.text(r'$5.279.000'), findsOneWidget);
       expect(find.text('IVA de septiembre y octubre'), findsWidgets);
+    });
+
+    testWidgets('el IVA que ya pasó su fecha no se dice en futuro', (
+      tester,
+    ) async {
+      await openRoute(
+        tester,
+        Routes.businessHub,
+        clock: () => DateTime(2026, 11, 14, 9),
+      );
+      final day = Dates.whole('12 de noviembre');
+      expect(find.text('Era hacia el $day'), findsOneWidget);
+      expect(find.textContaining('Estimado, para el'), findsNothing);
     });
 
     testWidgets('cada herramienta abre desde ahí, sin otra pantalla en medio', (

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_colors.dart';
@@ -73,6 +74,7 @@ class BusinessFigures extends ConsumerWidget {
     final c = context.colors;
     final m = month;
     final iva = m.iva;
+    final ivaDay = Dates.whole(Dates.day(iva.due, now));
     final loss = m.profit < 0;
     final matches =
         ref.watch(reconcileSuggestionsProvider).value ??
@@ -154,7 +156,9 @@ class BusinessFigures extends ConsumerWidget {
           title: 'IVA de ${iva.label}',
           subtitle: iva.toPay == 0
               ? 'Por ahora no tienes que pagar'
-              : 'Estimado, para el ${Dates.whole(Dates.day(iva.due, now))}',
+              : daysBetween(now, iva.due) < 0
+              ? 'Era hacia el $ivaDay'
+              : 'Estimado, para el $ivaDay',
           amount: RowAmount(iva.toPay),
           onTap: () => open(Routes.iva),
         ),
