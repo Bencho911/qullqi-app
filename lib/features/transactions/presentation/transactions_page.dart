@@ -68,6 +68,7 @@ class TransactionsPage extends ConsumerWidget {
             ),
           ),
           SliverToBoxAdapter(child: FreshnessNotice(accountSources)),
+          const SliverToBoxAdapter(child: BehindNotice()),
         ],
         AsyncValue(:final value?) => [
           SliverToBoxAdapter(
@@ -138,6 +139,7 @@ class _Tools extends ConsumerWidget {
       children: [
         PeriodGround(flow: view.flow),
         FreshnessNotice(accountSources),
+        const BehindNotice(),
         TransactionsSearch(
           // Con letra grande, la pista completa se corta.
           hint: isLargeText(context) ? 'Buscar' : 'Comercio, cuenta o valor',

@@ -161,6 +161,11 @@ class _Detail extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FreshnessNotice(budgetSources),
+              BehindNotice(
+                scope: p.budget.ownership == Ownership.business
+                    ? Scope.business
+                    : Scope.personal,
+              ),
               const SizedBox(height: AppSpace.xs),
               SectionNote(_pace(p, month)),
               Section(

@@ -105,6 +105,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
         header: periods,
         children: [
           FreshnessNotice([transactionsProvider]),
+          const BehindNotice(),
           _Nothing(
             summary: summary,
             scope: scope,
@@ -127,6 +128,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
       footer: ActionBar(primary: _ShareButton(summary)),
       children: [
         FreshnessNotice([transactionsProvider]),
+        const BehindNotice(),
         WhereItWent(summary),
         WhatChanged(summary),
         // Con un solo gasto, ya está arriba.

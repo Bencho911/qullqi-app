@@ -121,6 +121,7 @@ class _BudgetsList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         FreshnessNotice(budgetSources),
+        const BehindNotice(),
         const SizedBox(height: AppSpace.md),
         // Cada fila lleva dos rayas: la del tope es la larga.
         TodayLegend(

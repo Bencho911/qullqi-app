@@ -8,6 +8,7 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -91,6 +92,7 @@ class _AccountantPageState extends ConsumerState<AccountantPage>
       ),
       children: [
         FreshnessNotice([..._sources, accountantInvitesProvider]),
+        const BehindNotice(scope: Scope.business),
         Section(
           title: 'Un archivo de Excel',
           first: true,

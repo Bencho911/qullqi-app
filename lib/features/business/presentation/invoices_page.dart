@@ -9,6 +9,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -110,6 +111,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage> {
                   children: [
                     // Los pagos por confirmar salen de los movimientos.
                     FreshnessNotice([invoicesProvider, transactionsProvider]),
+                    const BehindNotice(scope: Scope.business),
                     const _MatchNotice(),
                     if (value.length >= searchFrom)
                       Padding(

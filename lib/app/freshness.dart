@@ -3,10 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
+import 'package:go_router/go_router.dart';
 
+import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
@@ -65,6 +73,53 @@ class FreshnessNotice extends ConsumerWidget {
       sources: stale.values.toList(),
       what: _naming(stale.keys),
       onRetry: () => retryAll(ref, stale.keys.toList()),
+    );
+  }
+}
+
+/// Cuántos días puede llevar un banco sin actualizarse antes de decirlo en
+/// todas partes. El Inicio y Cuentas lo dicen desde el primero.
+const int _behindDays = 7;
+
+/// Dice qué banco dejó de actualizarse: lo que pasó después no está en la
+/// pantalla, y un $0 no quiere decir que no se haya gastado. Va donde las
+/// cifras salen de los movimientos.
+class BehindNotice extends ConsumerWidget {
+  const BehindNotice({super.key, this.scope});
+
+  /// De qué parte de la plata son las cifras. Por defecto, la que se está
+  /// viendo.
+  final Scope? scope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(nowProvider);
+    final part = scope ?? ref.watch<Scope>(scopeProvider);
+    final behind = [
+      for (final a
+          in ref.watch(visibleAccountsProvider).value ?? const <Account>[])
+        if (a.status == ConnectionStatus.needsReconnect &&
+            a.ownership.visibleIn(part) &&
+            daysBetween(a.lastSync, now) >= _behindDays)
+          a,
+    ];
+    if (behind.isEmpty) return const SizedBox.shrink();
+    final a = behind.first;
+    final only = behind.length == 1;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.md),
+      child: InlineNotice(
+        tone: MessageTone.warning,
+        title: only
+            ? '${a.shortName} no se actualiza desde el '
+                  '${Dates.day(a.lastSync, now)}'
+            : '${behind.length} de tus cuentas no se están actualizando',
+        message: 'Lo que pasó después no está aquí.',
+        actionLabel: only ? 'Reconectar' : 'Ver tus cuentas',
+        onAction: () => only
+            ? unawaited(context.push(Routes.reconnect(a.id)))
+            : context.go(Routes.accounts),
+      ),
     );
   }
 }

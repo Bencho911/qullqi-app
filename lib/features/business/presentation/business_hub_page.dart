@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:inti/app/freshness.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
@@ -73,6 +74,7 @@ class BusinessHubPage extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FreshnessNotice(_sources),
+              const BehindNotice(scope: Scope.business),
               const SizedBox(height: AppSpace.xs),
               BusinessFigures(month: month, now: now, showReceivable: false),
             ],
