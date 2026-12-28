@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -367,6 +369,40 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
     await tester.pumpAndSettle();
     expect(find.text(r'$7'), findsOneWidget);
+  });
+
+  testWidgets('con una hoja encima, el teclado del teléfono no mueve la '
+      'pantalla de atrás', (tester) async {
+    try {
+      await openScreen(
+        tester,
+        screens.firstWhere((s) => s.name == '21c-gasto-comercio'),
+        platform: TargetPlatform.iOS,
+      );
+      final pad = find.byType(NumberPad);
+      final before = tester.element(pad);
+      final place = tester.getRect(pad);
+      // Como el sistema: mientras sube, el margen de los gestos se va.
+      final ratio = tester.view.devicePixelRatio;
+      for (final up in [12.0, 34.0, 180.0, 336.0]) {
+        tester.view
+          ..viewInsets = FakeViewPadding(bottom: up * ratio)
+          ..padding = FakeViewPadding(
+            top: 59 * ratio,
+            bottom: math.max(0, 34 - up) * ratio,
+          );
+        await tester.pump();
+        expect(tester.element(pad), same(before), reason: 'a $up');
+        expect(tester.getRect(pad), place, reason: 'a $up');
+      }
+      // La hoja sí sube con él.
+      expect(
+        tester.getRect(find.text('Usar estos datos')).bottom,
+        lessThan(844 - 336),
+      );
+    } finally {
+      resetPlatform();
+    }
   });
 
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {

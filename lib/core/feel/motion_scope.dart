@@ -165,9 +165,37 @@ class _RiseTransitionState extends State<_RiseTransition> {
   );
 }
 
+/// El teclado del teléfono solo acomoda la pantalla que está al frente.
+///
+/// Con una hoja encima, es de ella. La de atrás se volvía a armar en cada
+/// cuadro mientras subía: no se ve, le quita fluidez a la hoja y, si algo suyo
+/// pide el foco, se lo quita al campo donde se está escribiendo.
+class FrontKeyboard extends StatelessWidget {
+  const FrontKeyboard({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = MediaQuery.of(context);
+    final front = ModalRoute.isCurrentOf(context) ?? true;
+    return MediaQuery(
+      data: front
+          ? data
+          : data.copyWith(
+              viewInsets: data.viewInsets.copyWith(bottom: 0),
+              padding: data.padding.copyWith(bottom: data.viewPadding.bottom),
+            ),
+      child: child,
+    );
+  }
+}
+
 /// Pantalla normal, apilada sobre la anterior.
-Page<void> stackedPage(LocalKey key, Widget child) =>
-    MaterialPage<void>(key: key, child: child);
+Page<void> stackedPage(LocalKey key, Widget child) => MaterialPage<void>(
+  key: key,
+  child: FrontKeyboard(child: child),
+);
 
 /// Pantalla que se abre como tarea y se cierra con X. En iOS es una hoja
 /// apilada que también se cierra arrastrando; en Android sube desde abajo.
@@ -175,7 +203,8 @@ Page<void> stackedPage(LocalKey key, Widget child) =>
 /// Al abrirse retira el aviso breve que hubiera: era de lo anterior y taparía
 /// las teclas o los campos.
 class TaskPage extends Page<void> {
-  TaskPage({required Widget child, super.key}) : child = _FreshStart(child);
+  TaskPage({required Widget child, super.key})
+    : child = _FreshStart(FrontKeyboard(child: child));
 
   final Widget child;
 

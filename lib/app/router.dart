@@ -158,8 +158,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       StatefulShellRoute(
         builder: (context, state, shell) => shell,
-        navigatorContainerBuilder: (context, shell, children) =>
-            AppShell(navigationShell: shell, children: children),
+        navigatorContainerBuilder: (context, shell, children) => FrontKeyboard(
+          child: AppShell(navigationShell: shell, children: children),
+        ),
         branches: [
           _tab(Routes.home, (_) => const HomePage()),
           _tab(Routes.transactions, (_) => const TransactionsPage()),
