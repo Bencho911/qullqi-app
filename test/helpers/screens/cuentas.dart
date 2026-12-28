@@ -161,6 +161,12 @@ final List<AppScreen> accountScreens = [
     act: (t) => _connect(t, 'BBVA'),
   ),
   AppScreen(
+    '33g-conectada-y-a-mano',
+    Routes.connectAccount,
+    overrides: [_accounts(_withBbvaByHand)],
+    act: (t) => _connect(t, 'BBVA'),
+  ),
+  AppScreen(
     '33d-conectar-falla',
     Routes.connectAccount,
     act: (t) => _connect(t, 'Lulo Bank'),
@@ -276,6 +282,20 @@ AccountsRepository withCash() {
 AccountsRepository withMinimumPaid() {
   final repo = _bank();
   unawaited(repo.applyDelta('visa', 180000));
+  return repo;
+}
+
+/// Lleva a mano una cuenta de un banco que también se puede conectar.
+AccountsRepository _withBbvaByHand() {
+  final repo = _bank();
+  unawaited(
+    repo.addManual(
+      name: 'BBVA nómina',
+      kind: AccountKind.savings,
+      balance: 850000,
+      ownership: Ownership.personal,
+    ),
+  );
   return repo;
 }
 

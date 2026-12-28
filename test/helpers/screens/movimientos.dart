@@ -11,6 +11,7 @@ import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
@@ -24,6 +25,24 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 import '../actions.dart';
 import '../pump.dart';
 import 'app_screen.dart';
+
+/// Bancolombia lleva dos semanas sin actualizarse.
+final Override _bankBehind = accountsAre(
+  () => MockAccountsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          for (final a in all)
+            if (a.id == 'bancolombia')
+              a.copyWith(
+                status: ConnectionStatus.needsReconnect,
+                lastSync: DateTime(2026, 10, 10, 9),
+              )
+            else
+              a,
+        ],
+      ),
+);
 
 /// Movimientos, registrar, importar, reglas y resúmenes.
 final List<AppScreen> transactionScreens = [
@@ -99,6 +118,11 @@ final List<AppScreen> transactionScreens = [
     '16m-movimientos-sin-red',
     Routes.transactions,
     overrides: [offline],
+  ),
+  AppScreen(
+    '16n-movimientos-banco-atrasado',
+    Routes.transactions,
+    overrides: [_bankBehind],
   ),
   const AppScreen('21-gasto', Routes.addExpense),
   AppScreen(
