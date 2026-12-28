@@ -148,32 +148,35 @@ class _Contents extends ConsumerWidget {
   final AsyncValue<AccountantExport> export;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: EdgeInsets.only(top: export.failed ? AppSpace.xs : 0),
-    child: AsyncView(
-      section: true,
-      value: export,
-      what: 'todo lo del negocio',
-      onRetry: () => retryAll(ref, _sources),
-      loading: const SkeletonRows(count: 3),
-      builder: (file) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FactList(
-            children: [
-              FactRow('Facturas', '${file.invoices}'),
-              FactRow('Compras a proveedores', '${file.bills}'),
-              FactRow('Ingresos y gastos', '${file.movements}'),
-            ],
-          ),
-          const SectionNote(
-            'Cada pago dice a qué factura o compra corresponde, para que esa '
-            'plata no se cuente dos veces.',
-          ),
-        ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    void retry() => retryAll(ref, _sources);
+    return Padding(
+      padding: EdgeInsets.only(top: export.failed ? AppSpace.xs : 0),
+      child: AsyncView(
+        section: true,
+        value: export,
+        what: 'todo lo del negocio',
+        onRetry: retry,
+        loading: SkeletonRows(count: 3, onRetry: retry),
+        builder: (file) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FactList(
+              children: [
+                FactRow('Facturas', '${file.invoices}'),
+                FactRow('Compras a proveedores', '${file.bills}'),
+                FactRow('Ingresos y gastos', '${file.movements}'),
+              ],
+            ),
+            const SectionNote(
+              'Cada pago dice a qué factura o compra corresponde, para que esa '
+              'plata no se cuente dos veces.',
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Por qué todavía no se puede exportar.
@@ -244,6 +247,7 @@ class _People extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final invites = ref.watch(accountantInvitesProvider);
+    void retry() => ref.invalidate(accountantInvitesProvider);
     return Section(
       title: 'Quién puede ver tu negocio',
       children: [
@@ -251,8 +255,8 @@ class _People extends ConsumerWidget {
           section: true,
           value: invites,
           what: 'quién tiene acceso',
-          onRetry: () => ref.invalidate(accountantInvitesProvider),
-          loading: const SkeletonRows(count: 1),
+          onRetry: retry,
+          loading: SkeletonRows(count: 1, onRetry: retry),
           builder: (all) {
             final people = all
                 .where((i) => i.status != InviteStatus.revoked)

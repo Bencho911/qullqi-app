@@ -42,6 +42,7 @@ class InvoiceDetailPage extends ConsumerWidget {
     final invoices = ref.watch(invoicesProvider);
     final invoice = invoices.value?.where((i) => i.id == id).firstOrNull;
     if (invoice != null) return _InvoiceView(invoice);
+    void retry() => ref.invalidate(invoicesProvider);
     return AppPage.sky(
       title: 'Factura',
       header: invoices.hasValue || invoices.hasError
@@ -51,8 +52,8 @@ class InvoiceDetailPage extends ConsumerWidget {
         AsyncView(
           value: invoices,
           what: 'la factura',
-          onRetry: () => ref.invalidate(invoicesProvider),
-          loading: const LoadingRows(),
+          onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta factura ya no está',

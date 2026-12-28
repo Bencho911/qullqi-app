@@ -47,6 +47,7 @@ class TaxesPage extends ConsumerWidget {
       iva: view.value?.iva,
     );
     final sources = taxSources(hasBusiness: hasBusiness);
+    void retry() => retryAll(ref, sources);
     return AppPage.sky(
       title: _title,
       header: NextTaxDate(date: dates.firstOrNull, now: now),
@@ -76,10 +77,10 @@ class TaxesPage extends ConsumerWidget {
             section: true,
             value: view,
             what: 'tus cifras de impuestos',
-            onRetry: () => retryAll(ref, sources),
-            loading: const Padding(
-              padding: EdgeInsets.only(top: AppSpace.section),
-              child: SkeletonRows(),
+            onRetry: retry,
+            loading: Padding(
+              padding: const EdgeInsets.only(top: AppSpace.section),
+              child: SkeletonRows(onRetry: retry),
             ),
             builder: (figures) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -57,6 +57,7 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
     final now = ref.watch(nowProvider);
     final all = txs.value;
     if (all == null) {
+      void retry() => ref.invalidate(transactionsProvider);
       return AppPage.sky(
         title: _title,
         actions: const [ScopeAction()],
@@ -67,10 +68,10 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
           AsyncView<List<Transaction>>(
             value: txs,
             what: 'tu resumen',
-            onRetry: () => ref.invalidate(transactionsProvider),
-            loading: const Padding(
-              padding: EdgeInsets.only(top: AppSpace.lg),
-              child: SkeletonRows(),
+            onRetry: retry,
+            loading: Padding(
+              padding: const EdgeInsets.only(top: AppSpace.lg),
+              child: SkeletonRows(onRetry: retry),
             ),
             builder: (_) => const SizedBox.shrink(),
           ),

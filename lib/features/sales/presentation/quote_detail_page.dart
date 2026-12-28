@@ -31,6 +31,7 @@ class QuoteDetailPage extends ConsumerWidget {
     final quotes = ref.watch(quotesProvider);
     final quote = quotes.value?.where((q) => q.id == id).firstOrNull;
     if (quote != null) return _QuoteView(quote);
+    void retry() => ref.invalidate(quotesProvider);
     return AppPage.sky(
       title: 'Cotización',
       header: quotes.hasValue || quotes.hasError
@@ -40,8 +41,8 @@ class QuoteDetailPage extends ConsumerWidget {
         AsyncView(
           value: quotes,
           what: 'la cotización',
-          onRetry: () => ref.invalidate(quotesProvider),
-          loading: const LoadingRows(),
+          onRetry: retry,
+          loading: LoadingRows(onRetry: retry),
           builder: (_) => StateView(
             mood: StateMood.nothing,
             title: 'Esta cotización ya no está',

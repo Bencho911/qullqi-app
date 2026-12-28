@@ -90,7 +90,7 @@ class IvaPage extends ConsumerWidget {
           value: open,
           what: 'tu IVA',
           onRetry: retry,
-          loading: const LoadingRows(),
+          loading: LoadingRows(onRetry: retry),
           builder: (_) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
