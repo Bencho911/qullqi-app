@@ -385,9 +385,15 @@ class _PartLegend extends StatelessWidget {
                   part.label,
                   style: AppTypography.small.copyWith(color: c.onSkyMuted),
                 ),
-                Text(
-                  Cop.format(part.value),
-                  style: AppTypography.amount.copyWith(color: c.ink),
+                // Miles de millones, con la letra al doble, no caben: se
+                // ajustan enteros.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    Cop.format(part.value),
+                    softWrap: false,
+                    style: AppTypography.amount.copyWith(color: c.ink),
+                  ),
                 ),
               ],
             ),

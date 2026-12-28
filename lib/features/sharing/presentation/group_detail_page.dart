@@ -366,7 +366,8 @@ class _TransferRow extends StatelessWidget {
       leading: PersonAvatar.of(from.isMe ? to : from),
       title: owesLine(from, to, transfer.amount),
       semanticLabel: owesLine(from, to, transfer.amount, pesos: Cop.spoken),
-      titleMaxLines: 3,
+      // El monto va al final: un nombre muy largo no lo puede cortar.
+      titleMaxLines: 8,
       actions: true,
       onTap: onTap,
     );
