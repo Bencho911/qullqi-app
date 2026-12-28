@@ -228,7 +228,7 @@ class _SheetFrame extends StatelessWidget {
     if (!floating) {
       return Padding(
         padding: EdgeInsets.only(bottom: keyboard),
-        child: content,
+        child: TapToHideKeyboard(child: content),
       );
     }
     return Padding(
@@ -245,7 +245,7 @@ class _SheetFrame extends StatelessWidget {
           borderRadius: AppRadius.floatingSheetAll,
         ),
         clipBehavior: Clip.antiAlias,
-        child: content,
+        child: TapToHideKeyboard(child: content),
       ),
     );
   }
