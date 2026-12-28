@@ -18,6 +18,7 @@ import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/theme_mode.dart';
+import 'package:inti/core/widgets/toast.dart';
 import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
@@ -83,7 +84,7 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
         }
         // Ni queda a la vista el último aviso, con su "Deshacer".
         if (next.status == SessionStatus.signedOut) {
-          _toasts.currentState?.clearSnackBars();
+          dropToasts(_toasts.currentState);
         }
       })
       ..listenManual(reminderPlanProvider, (_, plan) {

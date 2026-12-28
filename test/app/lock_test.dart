@@ -188,6 +188,32 @@ void main() {
     expect(find.text('Deshacer'), findsNothing);
   });
 
+  testWidgets('ni sale después uno que esperaba a que se cerrara una hoja', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    final page = tester.element(find.byType(AppPage).first);
+    unawaited(
+      showAppSheet<void>(
+        page,
+        title: 'Elige una cuenta',
+        builder: (_) => const Text('Nequi'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    showToast(
+      page,
+      'Ocultamos tu negocio',
+      actionLabel: 'Deshacer',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    unawaited(container.read(sessionProvider.notifier).signOut());
+    await tester.pumpAndSettle();
+    expect(find.text('Crear cuenta'), findsOneWidget);
+    expect(find.text('Deshacer'), findsNothing);
+  });
+
   testWidgets('lo que se abre estando bloqueada espera debajo', (tester) async {
     final container = await pumpApp(tester, lockOnStart: true);
     expect(find.byType(LockPage), findsOneWidget);

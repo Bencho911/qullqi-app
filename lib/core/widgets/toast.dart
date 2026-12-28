@@ -12,6 +12,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/failure_in_sheet.dart';
 import 'package:inti/core/widgets/page.dart' show hideKeyboard;
+import 'package:inti/core/widgets/undo.dart' show lastingContext;
 
 /// Cómo salió lo que se confirma en el aviso.
 enum ToastKind {
@@ -45,9 +46,14 @@ const String _undoLabel = 'Deshacer';
 /// Retira el aviso que haya, al empezar otra acción. Era de la anterior: quien
 /// acaba de borrar algo tocaría ese "Deshacer" creyendo que lo devuelve, y una
 /// falla que ya se resolvió quedaría encima de la pantalla siguiente.
-void clearToast(BuildContext context) {
+void clearToast(BuildContext context) =>
+    dropToasts(ScaffoldMessenger.maybeOf(context));
+
+/// Lo mismo desde donde no hay pantalla, al cerrar la sesión. También se olvida
+/// el que esperaba a que se cerrara una hoja.
+void dropToasts(ScaffoldMessengerState? messenger) {
   _actions++;
-  ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+  messenger?.clearSnackBars();
 }
 
 /// Cuántas acciones se han empezado: un aviso que espera a que se cierre una
@@ -97,10 +103,12 @@ void showToast(
     return _show(context, message, kind, actionLabel, onAction);
   }
   final action = _actions;
+  // Quien avisa puede ser la misma hoja que se está cerrando.
+  final root = lastingContext(context);
   unawaited(
     _untilClear().then((_) {
-      if (!context.mounted || action != _actions) return;
-      _show(context, message, kind, actionLabel, onAction);
+      if (!root.mounted || action != _actions) return;
+      _show(root, message, kind, actionLabel, onAction);
     }),
   );
 }
