@@ -23,6 +23,17 @@ class _StepSwitcherState extends State<StepSwitcher> {
   /// Ya se pasó de un paso a otro.
   bool _moved = false;
 
+  /// Los pasos que se van, cada uno una sola vez. Ir y volver antes de que
+  /// termine el fundido deja el mismo paso repetido, y dos iguales no pueden
+  /// estar juntos: queda el más reciente.
+  static Iterable<Widget> _once(List<Widget> leaving) {
+    final seen = <Key?>{};
+    return leaving.reversed
+        .where((step) => seen.add(step.key))
+        .toList()
+        .reversed;
+  }
+
   @override
   void didUpdateWidget(StepSwitcher old) {
     super.didUpdateWidget(old);
@@ -36,7 +47,7 @@ class _StepSwitcherState extends State<StepSwitcher> {
     // Opaco hasta el final.
     switchOutCurve: const Threshold(0),
     layoutBuilder: (current, previous) =>
-        Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        Stack(fit: StackFit.expand, children: [..._once(previous), ?current]),
     child: KeyedSubtree(
       key: ValueKey(widget.step),
       child: StepScope(arrived: _moved, child: widget.child),
