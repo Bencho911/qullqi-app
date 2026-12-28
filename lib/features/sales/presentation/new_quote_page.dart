@@ -35,7 +35,7 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
   final _client = TextEditingController();
   final _lines = [LineDraft()];
   final _request = RequestKey();
-  late final DateTime _today = dateOnly(ref.read(nowProvider));
+  late DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _until = daysAfter(_today, _usualTerm);
   late final bool _usualIva = usuallyChargesIva(ref);
   late bool _iva = _usualIva;
@@ -113,8 +113,16 @@ class _NewQuotePageState extends ConsumerState<NewQuotePage> with BusyAction {
     context.finishTo(Routes.quote(quote.id));
   }
 
+  /// Quedó abierta de un día para otro: "15 días" se cuentan desde hoy.
+  void _onToday(DateTime now) => setState(() {
+    final term = daysBetween(_today, _until);
+    _today = dateOnly(now);
+    if (_terms.contains(term)) _until = daysAfter(_today, term);
+  });
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(nowProvider, (_, now) => _onToday(now));
     return DiscardGuard(
       dirty: _dirty,
       busy: busy,

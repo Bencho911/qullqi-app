@@ -89,7 +89,7 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
   final _amountFocus = FocusNode();
   final _request = RequestKey();
   late int _amount = _firstAmount;
-  late final DateTime _today = dateOnly(ref.read(nowProvider));
+  late DateTime _today = dateOnly(ref.read(nowProvider));
   late DateTime _until = daysAfter(_today, _usualTerm);
   bool _tried = false;
 
@@ -132,8 +132,16 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
     if (mounted) context.finish();
   }
 
+  /// Quedó abierta de un día para otro: "8 días" se cuentan desde hoy.
+  void _onToday(DateTime now) => setState(() {
+    final term = daysBetween(_today, _until);
+    _today = dateOnly(now);
+    if (_terms.contains(term)) _until = daysAfter(_today, term);
+  });
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(nowProvider, (_, now) => _onToday(now));
     final i = _invoice;
     return DiscardGuard(
       dirty: _dirty,

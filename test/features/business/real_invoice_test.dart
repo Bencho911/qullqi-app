@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
@@ -205,6 +206,24 @@ void main() {
         container.read(nowProvider.notifier).refresh();
         await tester.pumpAndSettle();
         expect(find.textContaining('$made 24 de octubre.'), findsOneWidget);
+      });
+    }
+
+    for (final (route, says, days) in [
+      (Routes.newQuote, 'Es válida hasta el', 8),
+      (Routes.newPaymentLink, 'Sirve hasta el', 30),
+    ]) {
+      testWidgets('$route: los días se cuentan desde hoy', (tester) async {
+        var today = testNow;
+        final container = await openRoute(tester, route, clock: () => today);
+        await tapText(tester, 'En $days días');
+        String until(DateTime from) =>
+            '$says ${Dates.dayMonth(daysAfter(from, days))}.';
+        expect(find.textContaining(until(today)), findsOneWidget);
+        today = DateTime(2026, 10, 25, 8);
+        container.read(nowProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+        expect(find.textContaining(until(today)), findsOneWidget);
       });
     }
   });
