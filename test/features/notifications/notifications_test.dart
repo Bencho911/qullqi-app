@@ -19,6 +19,7 @@ import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/notifications/data/notices.dart';
+import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
@@ -157,6 +158,68 @@ void main() {
       container.read(routerProvider).state.uri.toString(),
       Routes.reconcile,
     );
+    handle.dispose();
+  });
+
+  testWidgets('lo que ofrece cada aviso se encuentra al llegar, con ese '
+      'nombre', (tester) async {
+    // Qué se busca en la pantalla que abre cada botón.
+    const there = {
+      'Reconectar': 'Reconectar ',
+      'Pagar': 'Pagar tarjeta',
+      'Confirmar': 'Pagos por confirmar',
+      'Revisar': 'Traslados por revisar',
+      'Ver cobro': 'cobrado dos veces',
+      'Ver factura': 'Factura F-',
+      'Ver fechas': 'Tus fechas',
+      'Ver inversión': 'Cuándo vence',
+      'Ver pago': 'Pagos a proveedores',
+    };
+    final handle = tester.ensureSemantics();
+    final container = await pumpApp(
+      tester,
+      size: const Size(390, 2400),
+      // Cinco días antes de una fecha de impuestos.
+      clock: () => DateTime(2026, 11, 4, 9),
+      prefs: {'tax_document': '{"type":"cedula","number":"1032454242"}'},
+    );
+    List<Notice> pending() => [
+      for (final n in container.read(noticesProvider).requireValue)
+        if (n.actionable) n,
+    ];
+    final seen = <String>{};
+    Future<void> visit(Notice n) async {
+      if (!seen.add(n.actionLabel!)) return;
+      final expected = there[n.actionLabel];
+      expect(expected, isNotNull, reason: '«${n.actionLabel}» es nuevo');
+      final router = container.read(routerProvider);
+      unawaited(router.push<void>(n.route));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel(RegExp(expected!)),
+        findsWidgets,
+        reason: '${n.title}: ${n.actionLabel}',
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+
+    for (final n in pending()) {
+      await visit(n);
+    }
+    // Si el depósito no era de esa factura, la vencida vuelve a avisar.
+    unawaited(
+      container
+          .read(dismissedReconcileProvider.notifier)
+          .add(
+            container.read(reconcileSuggestionsProvider).requireValue.single.id,
+          ),
+    );
+    await tester.pumpAndSettle();
+    for (final n in pending()) {
+      await visit(n);
+    }
+    expect(seen, there.keys.toSet());
     handle.dispose();
   });
 

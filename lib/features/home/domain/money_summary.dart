@@ -63,8 +63,8 @@ class UpcomingPayment {
   /// "Vence en 3 días", "Era hacia el 12 de noviembre".
   String dueLabel(DateTime now) {
     if (daysBetween(now, due) >= 0) return Dates.dueLabel(due, now);
-    if (kind == PaymentKind.tax) return 'Era hacia el ${Dates.dayMonth(due)}';
-    if (minimumCovered) return 'Era hasta el ${Dates.dayMonth(due)}';
+    if (kind == PaymentKind.tax) return 'Era hacia el ${Dates.day(due, now)}';
+    if (minimumCovered) return 'Era hasta el ${Dates.day(due, now)}';
     return Dates.dueLabel(due, now);
   }
 

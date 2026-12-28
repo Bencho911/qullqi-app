@@ -160,6 +160,10 @@ class Notice {
   final Ownership? ownership;
 
   /// Qué hay que hacer ("Reconectar"). `null` si solo informa.
+  ///
+  /// Promete lo que se encuentra al llegar a [route], con ese nombre: el botón
+  /// ("Pagar" lleva a "Pagar tarjeta") o, si no hay uno, lo que se ve ("Ver
+  /// factura").
   final String? actionLabel;
 
   /// Cómo darlo por visto. `null` si se va solo al resolver su causa.
@@ -219,7 +223,7 @@ List<Notice> buildNotices({
           title: 'Reconecta ${a.shortName}',
           body:
               'Venció el permiso: el saldo es del '
-              '${Dates.dayMonth(a.lastSync)}.',
+              '${Dates.day(a.lastSync, now)}.',
           icon: AppIcons.disconnect,
           tone: NoticeTone.danger,
           route: Routes.reconnect(a.id),
@@ -259,7 +263,7 @@ List<Notice> buildNotices({
             tone: NoticeTone.warning,
             route: Routes.investment(i.id),
             ownership: i.ownership,
-            actionLabel: 'Decidir',
+            actionLabel: 'Ver inversión',
             dismissal: NoticeDismissal.known,
           ),
     if (enabled.contains(NoticeKind.recurring))
@@ -332,7 +336,7 @@ List<Notice> buildNotices({
                 : NoticeTone.warning,
             route: Routes.transaction(a.transaction.id),
             ownership: a.transaction.ownership,
-            actionLabel: a.kind == AnomalyKind.duplicate ? 'Revisar' : null,
+            actionLabel: a.kind == AnomalyKind.duplicate ? 'Ver cobro' : null,
             dismissal: a.kind == AnomalyKind.duplicate
                 ? NoticeDismissal.twoPurchases
                 : null,
@@ -386,7 +390,7 @@ List<Notice> buildNotices({
             tone: NoticeTone.danger,
             route: Routes.invoice(i.id),
             ownership: Ownership.business,
-            actionLabel: 'Cobrar',
+            actionLabel: 'Ver factura',
           ),
     if (enabled.contains(NoticeKind.payments))
       for (final p in upcomingPayments(

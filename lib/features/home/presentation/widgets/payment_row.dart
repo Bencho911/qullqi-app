@@ -178,7 +178,7 @@ class _FixedPaymentState extends ConsumerState<_FixedPayment> {
         : 'Lo restamos de tu disponible cuando falten $horizon días.';
     final then = next == null
         ? ''
-        : ' Cuando lo pagues, pasa al ${Dates.dayMonth(next)}.';
+        : ' Cuando lo pagues, pasa al ${Dates.day(next, now)}.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -186,7 +186,7 @@ class _FixedPaymentState extends ConsumerState<_FixedPayment> {
           children: [
             FactRow(
               p.overdueOn(now) ? 'Venció el' : 'Vence el',
-              Dates.dayMonth(p.due),
+              Dates.day(p.due, now),
             ),
             FactRow.money('Valor', p.amount),
           ],
