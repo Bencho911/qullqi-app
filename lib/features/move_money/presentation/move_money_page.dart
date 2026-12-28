@@ -150,9 +150,9 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
     if (id == null || !mounted || id == to?.id) return;
     setState(() {
       _toId = id;
-      // El valor de una tarjeta no es el de otra.
-      final card = _find(all, id)?.isCard ?? false;
-      if (card || _fromOption) _digits = null;
+      // Lo que escribió la persona se queda. Lo que puso una opción, o nada, da
+      // paso a lo que proponga esta: el valor de una tarjeta no es el de otra.
+      if (_fromOption || (_digits ?? '').isEmpty) _digits = null;
       _fromOption = false;
     });
   }
