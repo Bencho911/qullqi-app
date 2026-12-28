@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -73,6 +76,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(tab('Cuentas')), before);
     });
+
+    for (final (name, size, platform) in [
+      ('un iPhone de pie', const Size(390, 844), TargetPlatform.iOS),
+      ('un iPhone acostado', const Size(844, 390), TargetPlatform.iOS),
+      ('un Android acostado', const Size(800, 360), TargetPlatform.android),
+    ]) {
+      testWidgets('en $name el teclado sube de a poco sin dañar la barra', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        await pumpApp(tester, size: size);
+        final ratio = tester.view.devicePixelRatio;
+        // Como el sistema: el margen de los gestos se va mientras sube.
+        const safe = 24.0;
+        for (var up = 0.0; up <= 40; up++) {
+          tester.view
+            ..viewPadding = FakeViewPadding(bottom: safe * ratio)
+            ..padding = FakeViewPadding(bottom: math.max(0, safe - up) * ratio)
+            ..viewInsets = FakeViewPadding(bottom: up * ratio);
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'a $up');
+        }
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
 
     testWidgets('atrás desde otra pestaña vuelve a Inicio', (tester) async {
       await pumpApp(tester);

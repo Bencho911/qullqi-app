@@ -210,7 +210,7 @@ class _AppleBar extends StatelessWidget {
         AppSpace.xs,
         margin,
         // El indicador de inicio ya deja aire.
-        safe > 0 ? safe - AppSpace.xs : AppSpace.sm,
+        safe > AppSpace.xs ? safe - AppSpace.xs : AppSpace.sm,
       ),
       child: Row(
         children: [

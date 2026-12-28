@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -107,9 +109,10 @@ class AppShell extends ConsumerWidget {
                 onSelect: select,
                 onAdd: add,
                 // Lo que ya dejaba libre para los gestos no se cuenta otra vez.
-                behindKeyboard: keyboard == 0
-                    ? 0
-                    : keyboard - MediaQuery.viewPaddingOf(context).bottom,
+                behindKeyboard: math.max(
+                  0,
+                  keyboard - MediaQuery.viewPaddingOf(context).bottom,
+                ),
               ),
             Expanded(
               // Las medidas de aquí adentro ya cuentan la barra y el teclado.
