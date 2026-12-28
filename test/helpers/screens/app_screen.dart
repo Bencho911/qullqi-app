@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:inti/core/widgets/widgets.dart' show slowAfter;
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 
@@ -42,12 +41,6 @@ Future<void> tapOn(WidgetTester tester, Finder f) async {
   await tester.pumpAndSettle();
   expect(f.hitTestable(), findsWidgets, reason: 'no se puede tocar: $f');
   await tester.tap(f.hitTestable().first);
-  await tester.pumpAndSettle();
-}
-
-/// Deja pasar lo que una carga normal: la pantalla dice que está tardando.
-Future<void> waitTooLong(WidgetTester tester) async {
-  await tester.pump(slowAfter);
   await tester.pumpAndSettle();
 }
 

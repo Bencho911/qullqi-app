@@ -120,6 +120,20 @@ Override _onlyWith(int total) => accountsProvider.overrideWith(
       ),
 );
 
+/// Un solo pago fijo, sin pagar desde [due].
+Override _owing(DateTime due) => commitmentsProvider.overrideWith(
+  (ref) => Stream.value([
+    Commitment(
+      id: 'administracion',
+      title: 'Administración',
+      amount: 320000,
+      due: due,
+      ownership: Ownership.personal,
+      kind: CommitmentKind.bill,
+    ),
+  ]),
+);
+
 /// Lo que se está dibujando.
 LandscapeScene _scene(WidgetTester tester) => tester
     .widgetList<CustomPaint>(
@@ -860,27 +874,13 @@ void main() {
       );
     });
 
-    /// Un solo pago fijo, sin pagar desde mayo.
-    final sixMonths = commitmentsProvider.overrideWith(
-      (ref) => Stream.value([
-        Commitment(
-          id: 'administracion',
-          title: 'Administración',
-          amount: 320000,
-          due: DateTime(2026, 5, 5),
-          ownership: Ownership.personal,
-          kind: CommitmentKind.bill,
-        ),
-      ]),
-    );
-
     testWidgets('en un teléfono pequeño con letra grande, la hoja de un pago '
         'deja sus botones a la vista', (tester) async {
       final container = await pumpApp(
         tester,
         size: const Size(320, 640),
         textScale: 2,
-        overrides: [sixMonths],
+        overrides: [_owing(DateTime(2026, 5, 5))],
       );
       container.read(routerProvider).go(Routes.payments);
       await tester.pumpAndSettle();
@@ -890,13 +890,40 @@ void main() {
       expect(find.text('Ya pagué uno').hitTestable(), findsOne);
     });
 
+    testWidgets('al pagar uno de dos meses, la hoja no cambia mientras se va', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        size: tall,
+        animations: true,
+        sheetArrival: Duration.zero,
+        overrides: [_owing(DateTime(2026, 9, 5))],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Administración');
+      expect(find.text('Meses vencidos'), findsOneWidget);
+      await tapText(tester, 'Ya pagué uno');
+      await tapText(tester, 'El de septiembre');
+      await tester.tap(find.text('Bancolombia'));
+      // De ahí a que se cierre, nunca parece un solo mes que vale por dos.
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.text('Valor'), findsNothing);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Meses vencidos'), findsNothing);
+      expect(find.text('Venció hace 19 días'), findsOneWidget);
+    });
+
     testWidgets('seis meses del mismo pago ocupan un renglón, no seis', (
       tester,
     ) async {
       final container = await pumpApp(
         tester,
         size: tall,
-        overrides: [sixMonths],
+        overrides: [_owing(DateTime(2026, 5, 5))],
       );
       const six = '6 meses vencidos, desde el 5 de mayo';
       expect(

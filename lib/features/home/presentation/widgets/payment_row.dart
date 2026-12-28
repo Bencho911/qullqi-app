@@ -101,69 +101,84 @@ void openPayment(BuildContext context, UpcomingPayment p) {
     unawaited(context.push(route));
     return;
   }
+  // Como están al abrir la hoja: al pagar un mes, no cambian mientras se va.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final now = container.read(nowProvider);
+  final open = [
+    for (final c
+        in container.read(openCommitmentsProvider).value ??
+            const <Commitment>[])
+      if (c.id == p.commitment?.id) c,
+  ];
+  final months = p.months < 2
+      ? [?p.commitment]
+      : [
+          for (final c in open)
+            if (daysBetween(now, c.due) < 0) c,
+        ];
   unawaited(
     showAppSheet<void>(
       context,
       title: p.title,
-      builder: (_) => _FixedPayment(p),
-      footer: p.commitment == null ? null : (_) => _SettleActions(p),
+      builder: (_) => _FixedPayment(
+        payment: p,
+        months: months,
+        now: now,
+        // El mes que sigue ya puede tener su propia fila.
+        next: open.any((c) => c.due.isAfter(p.due))
+            ? null
+            : p.commitment?.inMonths(1).due,
+      ),
+      footer: months.isEmpty ? null : (_) => _SettleActions(months),
     ),
-  );
-}
-
-/// Los meses de un pago fijo que siguen por pagar, y cuáles ya se vencieron.
-({List<Commitment> open, List<Commitment> overdue}) _monthsOf(
-  WidgetRef ref,
-  UpcomingPayment p,
-) {
-  final now = ref.watch(nowProvider);
-  final all = ref.watch(openCommitmentsProvider).value ?? const <Commitment>[];
-  final open = [...all.where((c) => c.id == p.commitment?.id)];
-  return (
-    open: open,
-    overdue: [...open.where((c) => daysBetween(now, c.due) < 0)],
   );
 }
 
 /// Un pago fijo: cuándo vence y cuánto es. De varios meses vencidos, cuántos
 /// son y cuánto suman.
-class _FixedPayment extends ConsumerWidget {
-  const _FixedPayment(this.payment);
+class _FixedPayment extends StatelessWidget {
+  const _FixedPayment({
+    required this.payment,
+    required this.months,
+    required this.now,
+    required this.next,
+  });
 
   final UpcomingPayment payment;
 
+  /// Lo que se paga aquí: un mes, o todos los vencidos.
+  final List<Commitment> months;
+  final DateTime now;
+
+  /// A qué fecha pasa al pagarlo, si no se ve ya en otra fila.
+  final DateTime? next;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final p = payment;
-    final now = ref.watch(nowProvider);
-    final (:open, :overdue) = _monthsOf(ref, p);
-    if (overdue.length > 1 && p.overdueOn(now)) {
-      final total = overdue.fold(0, (sum, c) => sum + c.amount);
+    if (months.length > 1) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FactList(
             children: [
-              FactRow('Meses vencidos', '${overdue.length}'),
-              FactRow('Desde el', Dates.day(overdue.first.due, now)),
-              FactRow.money('Cada mes', overdue.first.amount),
-              FactRow.money('En total', total, emphasis: true),
+              FactRow('Meses vencidos', '${months.length}'),
+              FactRow('Desde el', Dates.day(p.due, now)),
+              FactRow.money('Cada mes', months.first.amount),
+              FactRow.money('En total', p.amount, emphasis: true),
             ],
           ),
           const SectionNote('Ya los restamos de tu disponible para gastar.'),
         ],
       );
     }
-    final next = open.any((c) => c.due.isAfter(p.due))
-        ? null
-        : p.commitment?.inMonths(1).due;
     const horizon = MoneySummary.horizonDaysDefault;
     final counted = daysBetween(now, p.due) <= horizon
         ? 'Ya lo restamos de tu disponible para gastar.'
         : 'Lo restamos de tu disponible cuando falten $horizon días.';
     final then = next == null
         ? ''
-        : ' Cuando lo pagues, pasa al ${Dates.day(next, now)}.';
+        : ' Cuando lo pagues, pasa al ${Dates.day(next!, now)}.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -184,9 +199,9 @@ class _FixedPayment extends ConsumerWidget {
 
 /// "Ya lo pagué". Con varios meses vencidos, todos o uno.
 class _SettleActions extends ConsumerStatefulWidget {
-  const _SettleActions(this.payment);
+  const _SettleActions(this.months);
 
-  final UpcomingPayment payment;
+  final List<Commitment> months;
 
   @override
   ConsumerState<_SettleActions> createState() => _SettleActionsState();
@@ -211,13 +226,13 @@ class _SettleActionsState extends ConsumerState<_SettleActions> {
     if (paid && mounted) context.finish();
   }
 
-  Future<void> _payOne(List<Commitment> months) async {
+  Future<void> _payOne() async {
     final now = ref.read(nowProvider);
     final paid = await pickFromSheet<Commitment>(
       context,
       title: '¿Cuál pagaste?',
       options: [
-        for (final c in months)
+        for (final c in widget.months)
           PickOption(value: c, title: 'El de ${Dates.monthOf(c.due, now)}'),
       ],
     );
@@ -225,7 +240,8 @@ class _SettleActionsState extends ConsumerState<_SettleActions> {
   }
 
   /// Ya los pagó y no lo había dicho: se cierran de una vez, sin gastos.
-  Future<void> _closeAll(List<Commitment> months) async {
+  Future<void> _closeAll() async {
+    final months = widget.months;
     final payments = ref.read(commitmentPaymentsProvider);
     final title = months.first.title;
     final root = lastingContext(context);
@@ -242,31 +258,29 @@ class _SettleActionsState extends ConsumerState<_SettleActions> {
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.payment;
-    final (open: _, :overdue) = _monthsOf(ref, p);
-    final several = overdue.length > 1 && p.overdueOn(ref.watch(nowProvider));
+    final months = widget.months;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpace.xs,
       children: [
-        if (several) ...[
+        if (months.length > 1) ...[
           AppButton(
-            label: 'Ya pagué los ${overdue.length} vencidos',
-            onPressed: _saving ? null : () => unawaited(_closeAll(overdue)),
+            label: 'Ya pagué los ${months.length} vencidos',
+            onPressed: _saving ? null : () => unawaited(_closeAll()),
           ),
           AppButton.secondary(
             label: 'Ya pagué uno',
             loading: _saving,
             loadingLabel: 'Anotando…',
-            onPressed: () => unawaited(_payOne(overdue)),
+            onPressed: () => unawaited(_payOne()),
           ),
         ] else
           AppButton(
             label: 'Ya lo pagué',
             loading: _saving,
             loadingLabel: 'Anotando…',
-            onPressed: () => unawaited(_pay(p.commitment!)),
+            onPressed: () => unawaited(_pay(months.single)),
           ),
       ],
     );

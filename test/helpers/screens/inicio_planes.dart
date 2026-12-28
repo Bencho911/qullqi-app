@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart' show slowAfter;
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
@@ -17,6 +18,12 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 import '../pump.dart' show testNow;
 import 'app_screen.dart';
+
+/// Deja pasar lo que dura una carga normal: la pantalla dice que está tardando.
+Future<void> waitTooLong(WidgetTester t) async {
+  await t.pump(slowAfter);
+  await t.pumpAndSettle();
+}
 
 /// Las cuentas de siempre con [total] de plata en una sola: los pagos no
 /// cambian, así se ve el Inicio cuando no alcanza.

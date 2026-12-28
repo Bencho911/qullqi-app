@@ -11,6 +11,7 @@ import 'package:inti/features/sales/data/sales_repositories.dart';
 
 import '../actions.dart';
 import 'app_screen.dart';
+import 'inicio_planes.dart' show waitTooLong;
 
 /// Escribe un PIN y espera a que se revise.
 Future<void> _pin(WidgetTester t, String pin) async {
