@@ -595,7 +595,54 @@ Iterable<Object?> valuesIn(Object? v) => switch (v) {
   _ => [v],
 };
 
+/// La misma copia, con lo que se mandó y ya se venció sin respuesta.
+Map<String, dynamic> _late() => jsonDecode(
+  buildDataExport(
+    user: testUser,
+    now: testNow,
+    accounts: const [],
+    transactions: const [],
+    budgets: const [],
+    goals: const [],
+    rules: const [],
+    investments: const [],
+    invoices: const [],
+    bills: const [],
+    quotes: [
+      Quote(
+        id: 'q-9',
+        client: 'Boutique',
+        number: 'C-0009',
+        lines: const [QuoteLine(description: 'Logo', amount: 450000)],
+        chargesIva: false,
+        issued: DateTime(2026, 9),
+        validUntil: DateTime(2026, 9, 24),
+        status: QuoteStatus.sent,
+      ),
+    ],
+    paymentLinks: [
+      PaymentLink(
+        id: 'pl-9',
+        concept: 'Anticipo',
+        amount: 250000,
+        createdAt: DateTime(2026, 9),
+        expiresAt: DateTime(2026, 9, 24),
+        status: PaymentLinkStatus.active,
+        url: 'https://pago.inti.app/l/zz9',
+      ),
+    ],
+  ).json,
+) as Map<String, dynamic>;
+
 void main() {
+  test('lo que se venció sale vencido, como en la app', () {
+    final late = _late();
+    String state(String section) =>
+        ((late[section] as List).single as Map)['estado'] as String;
+    expect(state('cotizaciones'), QuoteStatus.expired.label);
+    expect(state('enlaces_de_pago'), PaymentLinkStatus.expired.label);
+  });
+
   group('La copia trae todo lo que se guarda', () {
     for (final MapEntry(key: name, value: (file, section, fields))
         in saved.entries) {
