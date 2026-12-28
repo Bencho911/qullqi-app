@@ -176,6 +176,23 @@ final List<AppScreen> transactionScreens = [
     overrides: [cannotAdd, offline],
     act: _failToSave,
   ),
+  AppScreen(
+    '21o-gasto-cuenta-en-rojo',
+    Routes.addExpense,
+    overrides: [
+      accountsAre(() => Stream.value([_overdrawn])),
+    ],
+  ),
+  AppScreen(
+    '21p-gasto-cuentas-tardan',
+    Routes.addExpense,
+    settle: false,
+    overrides: [accountsAre(() => StreamController<List<Account>>().stream)],
+    act: (t) async {
+      await _appear(t);
+      await t.pump(slowAfter);
+    },
+  ),
   const AppScreen('22-ingreso', Routes.addIncome),
   const AppScreen('24-escanear', Routes.scanReceipt),
   AppScreen(
@@ -275,6 +292,23 @@ final List<AppScreen> transactionScreens = [
     Routes.accountTransactions('otra'),
   ),
   AppScreen(
+    '30b-cuenta-movimientos-efectivo',
+    Routes.accountTransactions('efectivo'),
+    overrides: [
+      accountsAre(() => Stream.value([_cash, _overdrawn])),
+      _transactionsAre(_withdrawn),
+    ],
+  ),
+  AppScreen(
+    '30b-cuenta-movimientos-efectivo-cuenta',
+    Routes.accountTransactions('efectivo'),
+    overrides: [
+      accountsAre(() => Stream.value([_cash, _overdrawn])),
+      _transactionsAre(_withdrawn),
+    ],
+    act: (t) => tapNamed(t, 'Cómo lo calculamos'),
+  ),
+  AppScreen(
     '30b-cuenta-movimientos-carga',
     Routes.accountTransactions('nequi'),
     overrides: [_transactionsWait],
@@ -294,6 +328,11 @@ final List<AppScreen> transactionScreens = [
   ),
   AppScreen('35d-movimiento-ingreso', Routes.transaction('t9')),
   AppScreen('35e-movimiento-ya-no-esta', Routes.transaction('no')),
+  AppScreen(
+    '35i-movimiento-pago-de-factura',
+    Routes.transaction('pago'),
+    overrides: [_transactionsAre(_invoicePaid)],
+  ),
   AppScreen(
     '35f-movimiento-carga',
     Routes.transaction('t1'),
@@ -569,6 +608,61 @@ final Account _cash = Account(
   status: ConnectionStatus.manual,
   lastSync: DateTime(2026, 10, 24),
 );
+
+/// Una cuenta sobregirada.
+final Account _overdrawn = Account(
+  id: 'nequi',
+  institution: 'Nequi',
+  kind: AccountKind.wallet,
+  last4: '8901',
+  ownership: Ownership.personal,
+  balance: -350000,
+  status: ConnectionStatus.connected,
+  lastSync: DateTime(2026, 10, 24),
+);
+
+/// Un gasto anotado a mano que resultó ser plata sacada de Nequi, y lo que se
+/// pagó con ella.
+final List<Transaction> _withdrawn = [
+  Transaction(
+    id: 'a',
+    title: 'Gasto',
+    amount: 60000,
+    kind: TransactionKind.transfer,
+    accountId: 'nequi',
+    categoryId: Categories.internal.id,
+    ownership: Ownership.personal,
+    date: DateTime(2026, 10, 23, 10, 20),
+    source: TransactionSource.manual,
+    counterpartId: 'efectivo',
+  ),
+  Transaction(
+    id: 'b',
+    title: 'Panadería La Espiga',
+    amount: 8000,
+    kind: TransactionKind.expense,
+    accountId: 'efectivo',
+    categoryId: 'mercado',
+    ownership: Ownership.personal,
+    date: DateTime(2026, 10, 23, 11, 5),
+    source: TransactionSource.manual,
+  ),
+];
+
+/// El depósito con el que pagaron una factura, con lo que anotó la persona.
+final List<Transaction> _invoicePaid = [
+  Transaction(
+    id: 'pago',
+    title: 'Transferencia Studio Norte',
+    amount: 2380000,
+    kind: TransactionKind.income,
+    accountId: 'davivienda',
+    categoryId: 'honorarios',
+    ownership: Ownership.business,
+    date: DateTime(2026, 10, 4, 9, 40),
+    note: 'Llegó un día tarde. Factura F-0040',
+  ),
+];
 
 final Account _dollars = Account(
   id: 'wise',
