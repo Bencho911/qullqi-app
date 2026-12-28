@@ -90,10 +90,12 @@ class TaxesPage extends ConsumerWidget {
                   now: now,
                   whose: _whose(hasBusiness, hidden: figures.hiddenInGmf),
                 ),
-                _IncomeTax(
-                  year: figures.year,
-                  whose: _whose(hasBusiness, hidden: figures.hiddenInYear),
-                ),
+                for (final (:summary, :hidden) in figures.years)
+                  _IncomeTax(
+                    year: summary,
+                    now: now,
+                    whose: _whose(hasBusiness, hidden: hidden),
+                  ),
               ],
             ),
           ),
@@ -202,14 +204,27 @@ class _FourPerThousand extends StatelessWidget {
 }
 
 class _IncomeTax extends StatelessWidget {
-  const _IncomeTax({required this.year, required this.whose});
+  const _IncomeTax({
+    required this.year,
+    required this.now,
+    required this.whose,
+  });
 
   final YearSummary year;
+  final DateTime now;
   final String? whose;
+
+  /// "La renta de 2027" también es la que se presenta en 2027, que es la de
+  /// 2026: mientras se declara esa, cada año se nombra por lo que es.
+  String get _title => !declaresLastYear(now)
+      ? 'Para tu renta de ${year.year}'
+      : year.year < now.year
+      ? 'Para declarar ${year.year}'
+      : 'Lo que va de ${year.year}';
 
   @override
   Widget build(BuildContext context) => Section(
-    title: 'Para tu renta de ${year.year}',
+    title: _title,
     children: [
       FactList(
         children: [

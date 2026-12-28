@@ -10,12 +10,14 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
@@ -404,6 +406,89 @@ void main() {
       expect(find.textContaining('UVT'), findsNothing);
       expect(find.text('Para tu renta de 2026'), findsOneWidget);
       expect(find.text(r'$8.071.000'), findsOneWidget);
+    });
+
+    testWidgets('en enero sigue a la mano el año que se va a declarar', (
+      tester,
+    ) async {
+      final paid = Transaction(
+        id: 'x',
+        title: 'Honorarios',
+        amount: 4000000,
+        kind: TransactionKind.income,
+        accountId: 'nequi',
+        categoryId: Categories.fees.id,
+        ownership: Ownership.personal,
+        date: DateTime(2026, 5, 10),
+      );
+      Future<void> on(DateTime day) async {
+        final container = await pumpApp(
+          tester,
+          size: _tall,
+          clock: () => day,
+          prefs: {'tax_document': _cedula42},
+          overrides: [
+            transactionsProvider.overrideWith((_) => Stream.value([paid])),
+          ],
+        );
+        unawaited(container.read(routerProvider).push<void>(Routes.taxes));
+        await tester.pumpAndSettle();
+      }
+
+      await on(DateTime(2026, 12, 31));
+      expect(find.text('Para tu renta de 2026'), findsOneWidget);
+      await on(DateTime(2027));
+      expect(find.text('Para declarar 2026'), findsOneWidget);
+      expect(find.text(r'$4.000.000'), findsWidgets);
+      expect(find.text('Lo que va de 2027'), findsOneWidget);
+      // Cuando se le vence a la última cédula, sigue la de este año.
+      await on(DateTime(2027, 11, 20));
+      expect(find.text('Para declarar 2026'), findsNothing);
+      expect(find.text('Para tu renta de 2027'), findsOneWidget);
+    });
+
+    testWidgets('lo que se paga en efectivo no tiene 4x1000', (tester) async {
+      Account account(String id, AccountKind kind) => Account(
+        id: id,
+        institution: id,
+        kind: kind,
+        last4: '',
+        ownership: Ownership.personal,
+        balance: 500000,
+        status: ConnectionStatus.manual,
+        lastSync: now,
+      );
+      Transaction spent(String account, int amount) => Transaction(
+        id: account,
+        title: 'Mercado',
+        amount: amount,
+        kind: TransactionKind.expense,
+        accountId: account,
+        categoryId: Categories.groceries.id,
+        ownership: Ownership.personal,
+        date: DateTime(2026, 10, 20),
+      );
+      await openRoute(
+        tester,
+        Routes.taxes,
+        prefs: {'tax_document': _cedula42},
+        overrides: [
+          accountsProvider.overrideWith(
+            (_) => Stream.value([
+              account('Nequi', AccountKind.wallet),
+              account('Efectivo', AccountKind.cash),
+            ]),
+          ),
+          transactionsProvider.overrideWith(
+            (_) => Stream.value([
+              spent('Nequi', 100000),
+              spent('Efectivo', 85000),
+            ]),
+          ),
+        ],
+      );
+      expect(find.text(r'$100.000'), findsOneWidget);
+      expect(find.text(r'$400'), findsOneWidget);
     });
 
     testWidgets('4x1000 y renta suman toda la plata en cualquier vista', (

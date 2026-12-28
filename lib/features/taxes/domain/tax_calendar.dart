@@ -143,6 +143,16 @@ DateTime _addBusinessDays(DateTime from, int n) {
   return d;
 }
 
+/// Hasta cuándo se declara la renta en [year], según los dos últimos dígitos
+/// ([TaxDocument.order]): de agosto a octubre, de a dos por día.
+DateTime _incomeTaxDue(int year, int order) =>
+    _addBusinessDays(nthBusinessDay(year, 8, 8), (order - 1) ~/ 2);
+
+/// Si en [now] se declara la renta del año pasado: hasta que se le vence a la
+/// última cédula. Después, la que sigue es la de este año.
+bool declaresLastYear(DateTime now) =>
+    !dateOnly(now).isAfter(_incomeTaxDue(now.year, 100));
+
 /// Calendario de referencia según tu documento.
 ///
 /// Sigue la mecánica de la DIAN (el día lo decide el último dígito o los dos
@@ -157,10 +167,9 @@ List<Obligation> buildTaxCalendar({
   final today = dateOnly(now);
   final out = <Obligation>[];
 
-  // Renta de personas naturales: agosto a octubre, de a dos dígitos por día.
+  // Renta de personas naturales.
   for (final year in [now.year, now.year + 1]) {
-    final start = nthBusinessDay(year, 8, 8);
-    final due = _addBusinessDays(start, (document.order - 1) ~/ 2);
+    final due = _incomeTaxDue(year, document.order);
     if (!due.isBefore(today)) {
       out.add(
         Obligation(
@@ -303,7 +312,8 @@ class GmfEstimate {
     return GmfEstimate(base: base, estimated: base * gmfPerThousand ~/ 1000);
   }
 
-  /// Lo que salió de tus cuentas (no de tarjetas) en el mes.
+  /// Lo que salió de bancos y billeteras (no de tarjetas ni en efectivo) en el
+  /// mes.
   final int base;
   final int estimated;
 }
@@ -322,13 +332,16 @@ class YearSummary {
     required this.health,
   });
 
+  /// El de [year] o, si no se dice, el del año en curso.
   factory YearSummary.of(
     List<Transaction> all, {
     required Scope scope,
     required DateTime now,
+    int? year,
   }) {
+    final wanted = year ?? now.year;
     final inYear = all.where(
-      (t) => t.date.year == now.year && t.ownership.visibleIn(scope),
+      (t) => t.date.year == wanted && t.ownership.visibleIn(scope),
     );
     final incomes = inYear.where((t) => t.isIncome);
     final byCat = <String, int>{};
@@ -338,7 +351,7 @@ class YearSummary {
     final ranked = byCat.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return YearSummary(
-      year: now.year,
+      year: wanted,
       income: incomes.fold(0, (s, t) => s + t.amount),
       incomeByCategory: [
         for (final e in ranked) (Categories.byId(e.key), e.value),
@@ -355,4 +368,7 @@ class YearSummary {
   /// De mayor a menor.
   final List<(Category, int)> incomeByCategory;
   final int health;
+
+  /// No hay nada que sirva para declararlo.
+  bool get isEmpty => income == 0 && health == 0;
 }

@@ -50,31 +50,34 @@ class AccountantInvite {
 enum ExportPeriod {
   thisMonth('Este mes'),
   lastMonth('Mes pasado'),
-  thisYear('Este año');
+  thisYear('Este año'),
+  lastYear('Año pasado');
 
   ExportPeriod(this.label);
 
   final String label;
+
+  /// Es un año entero.
+  bool get _wholeYear =>
+      this == ExportPeriod.thisYear || this == ExportPeriod.lastYear;
 
   /// Primer día del periodo.
   DateTime start(DateTime now) => switch (this) {
     ExportPeriod.thisMonth => DateTime(now.year, now.month),
     ExportPeriod.lastMonth => DateTime(now.year, now.month - 1),
     ExportPeriod.thisYear => DateTime(now.year),
+    ExportPeriod.lastYear => DateTime(now.year - 1),
   };
 
   bool contains(DateTime d, DateTime now) {
     final from = start(now);
-    return d.year == from.year &&
-        (this == ExportPeriod.thisYear || d.month == from.month);
+    return d.year == from.year && (_wholeYear || d.month == from.month);
   }
 
   /// "octubre de 2026", "2026".
   String nameAt(DateTime now) {
     final from = start(now);
-    return this == ExportPeriod.thisYear
-        ? '${from.year}'
-        : Dates.monthYear(from);
+    return _wholeYear ? '${from.year}' : Dates.monthYear(from);
   }
 
   /// "inti-movimientos-octubre-2026.csv".

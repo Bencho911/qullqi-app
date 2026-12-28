@@ -64,6 +64,10 @@ class _AccountantPageState extends ConsumerState<AccountantPage>
     final now = ref.watch(nowProvider);
     final export = ref.watch(accountantExportProvider(_period));
     final file = export.value;
+    // Se ofrece si hay algo de ese año: a quien apenas empieza no le dice nada.
+    final last = ref
+        .watch(accountantExportProvider(ExportPeriod.lastYear))
+        .value;
     return AppPage(
       title: 'Tu contador',
       subtitle:
@@ -94,7 +98,9 @@ class _AccountantPageState extends ConsumerState<AccountantPage>
             ChoiceChips<ExportPeriod>(
               label: 'Qué periodo exportar',
               options: [
-                for (final p in ExportPeriod.values) Choice(p, p.label),
+                for (final p in ExportPeriod.values)
+                  if (p != ExportPeriod.lastYear || (last?.rows ?? 0) > 0)
+                    Choice(p, p.label),
               ],
               selected: _period,
               onSelected: (p) => setState(() => _period = p),

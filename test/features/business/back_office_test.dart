@@ -378,6 +378,15 @@ void main() {
       expect(last.nameAt(jan), 'diciembre de 2026');
     });
 
+    test('en enero también se puede el año que se cerró', () {
+      final jan = DateTime(2027, 1, 10);
+      const last = ExportPeriod.lastYear;
+      expect(last.contains(DateTime(2026, 1, 5), jan), isTrue);
+      expect(last.contains(DateTime(2026, 12, 31), jan), isTrue);
+      expect(last.contains(DateTime(2027, 1, 5), jan), isFalse);
+      expect(last.fileName(jan), 'inti-movimientos-2026.csv');
+    });
+
     test('el nombre del archivo dice de cuándo es', () {
       expect(
         ExportPeriod.thisMonth.fileName(now),
@@ -745,6 +754,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text('No pudimos quitar el acceso. Intenta de nuevo.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('el año pasado se ofrece si hay algo de él', (tester) async {
+      await openRoute(tester, Routes.accountant);
+      expect(find.text('Año pasado'), findsNothing);
+      await openRoute(
+        tester,
+        Routes.accountant,
+        overrides: [
+          transactionsProvider.overrideWith(
+            (_) => Stream.value([
+              deposit('d', 'Asesoría', 500000, DateTime(2025, 5, 3)),
+            ]),
+          ),
+        ],
+      );
+      await tapText(tester, 'Año pasado');
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FactRow, 'Ingresos y gastos'),
+          matching: find.text('1'),
+        ),
         findsOneWidget,
       );
     });
