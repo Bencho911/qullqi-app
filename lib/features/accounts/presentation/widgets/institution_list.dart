@@ -41,9 +41,7 @@ class InstitutionList extends ConsumerWidget {
         .toList();
     final ready = found.where((i) => i.available).toList();
     final later = found.where((i) => !i.available).toList();
-    final linked = (ref.watch(accountsProvider).value ?? const <Account>[])
-        .where((a) => !a.isManual)
-        .toList();
+    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     return AppPage(
       title: 'Conectar un banco',
       subtitle: 'O una billetera. Inti nunca te pide la clave.',
@@ -70,12 +68,7 @@ class InstitutionList extends ConsumerWidget {
           ),
         ],
         if (ready.isNotEmpty)
-          RowGroup(
-            children: [
-              for (final i in ready)
-                _bank(i, linked.where((a) => a.institution == i.name).toList()),
-            ],
-          ),
+          RowGroup(children: [for (final i in ready) _bank(i, accounts)]),
         if (later.isNotEmpty)
           Section(
             title: 'Todavía no se conectan',
@@ -109,7 +102,11 @@ class InstitutionList extends ConsumerWidget {
     );
   }
 
-  Widget _bank(Institution i, List<Account> mine) {
+  Widget _bank(Institution i, List<Account> accounts) {
+    final mine = accounts.where((a) => !a.isManual && a.institution == i.name);
+    final byHand = accounts.any(
+      (a) => a.isManual && namesBank(a.institution, i.name),
+    );
     final expired = mine
         .where((a) => a.status == ConnectionStatus.needsReconnect)
         .firstOrNull;
@@ -121,6 +118,8 @@ class InstitutionList extends ConsumerWidget {
           ? const Tag('Permiso vencido', tone: TagTone.danger)
           : mine.isNotEmpty
           ? const Tag('Ya conectado', tone: TagTone.info)
+          : byHand
+          ? const Tag('La llevas a mano')
           : null,
       onTap: expired != null ? () => onReconnect(expired) : () => onPick(i),
     );

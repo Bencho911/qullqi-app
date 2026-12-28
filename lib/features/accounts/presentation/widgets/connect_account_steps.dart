@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
@@ -10,6 +13,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 import 'package:inti/features/accounts/presentation/data_age.dart';
@@ -161,6 +165,16 @@ class AccountConnected extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final a = account;
     final fresh = onAnother != null;
+    final byHand = a == null || !fresh
+        ? null
+        : (ref.watch(accountsProvider).value ?? const <Account>[])
+              .where(
+                (o) =>
+                    o.isManual &&
+                    o.isCard == a.isCard &&
+                    namesBank(o.institution, a.institution),
+              )
+              .firstOrNull;
     void see() => context.finishTo(Routes.account(a!.id));
     final (label, action) = onUse != null
         ? ('Usar esta cuenta', onUse!)
@@ -174,10 +188,22 @@ class AccountConnected extends ConsumerWidget {
         message: message,
         extra: a == null
             ? null
-            : AccountRow(
-                account: a,
-                now: ref.watch(nowProvider),
-                onTap: onUse ?? see,
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AccountRow(
+                    account: a,
+                    now: ref.watch(nowProvider),
+                    onTap: onUse ?? see,
+                  ),
+                  if (byHand != null)
+                    AlreadyByHand(
+                      title:
+                          '¿Es la misma ${byHand.shortName} que llevas a mano?',
+                      onSee: () =>
+                          unawaited(context.push(Routes.account(byHand.id))),
+                    ),
+                ],
               ),
         actionLabel: label,
         onAction: action,

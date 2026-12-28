@@ -5,6 +5,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/domain/institution.dart' show namesBank;
 import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
@@ -34,10 +35,8 @@ class SourceList extends ConsumerWidget {
         .toList();
     final ready = found.where((s) => s.available).toList();
     final later = found.where((s) => !s.available).toList();
-    final linked =
-        (ref.watch(investmentsProvider).value ?? const <Investment>[])
-            .where((i) => !i.isManual)
-            .toList();
+    final investments =
+        ref.watch(investmentsProvider).value ?? const <Investment>[];
     return AppPage(
       title: 'Conectar un banco o fondo',
       subtitle: 'Para ver tus inversiones. Inti no compra ni vende.',
@@ -65,14 +64,7 @@ class SourceList extends ConsumerWidget {
         ],
         if (ready.isNotEmpty)
           RowGroup(
-            children: [
-              for (final s in ready)
-                _source(
-                  context,
-                  s,
-                  linked.where((i) => i.institution == s.name).toList(),
-                ),
-            ],
+            children: [for (final s in ready) _source(context, s, investments)],
           ),
         if (later.isNotEmpty)
           Section(
@@ -110,8 +102,14 @@ class SourceList extends ConsumerWidget {
   Widget _source(
     BuildContext context,
     InvestmentSource s,
-    List<Investment> mine,
+    List<Investment> investments,
   ) {
+    final mine = investments.where(
+      (i) => !i.isManual && i.institution == s.name,
+    );
+    final byHand = investments.any(
+      (i) => i.isManual && namesBank(i.institution ?? '', s.name),
+    );
     final expired = mine.where((i) => i.needsReconnect).firstOrNull;
     return SourceRow(
       name: s.name,
@@ -121,6 +119,8 @@ class SourceList extends ConsumerWidget {
           ? const Tag('Permiso vencido', tone: TagTone.danger)
           : mine.isNotEmpty
           ? const Tag('Ya conectado', tone: TagTone.info)
+          : byHand
+          ? const Tag('La llevas a mano')
           : null,
       onTap: expired != null
           // Ahí mismo se reconecta.

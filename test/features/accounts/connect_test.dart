@@ -298,6 +298,46 @@ void main() {
       expect(_bbva(container), hasLength(1));
     });
 
+    testWidgets('si ya la llevaba a mano, pregunta si es la misma', (
+      tester,
+    ) async {
+      final bank = _SlowBank()..answer.complete();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      expect(find.text('La llevas a mano'), findsNothing);
+      unawaited(
+        bank.addManual(
+          name: 'Mi BBVA',
+          kind: AccountKind.savings,
+          balance: 850000,
+          ownership: Ownership.personal,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('La llevas a mano'), findsOneWidget);
+      await _connectBbva(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      const question = '¿Es la misma Mi BBVA que llevas a mano?';
+      expect(find.text(question), findsOneWidget);
+      await expectAccessible(tester);
+      await tapText(tester, 'Ver la que llevas a mano');
+      expect(
+        container.read(routerProvider).state.uri.path,
+        startsWith('/cuenta/manual-'),
+      );
+      // Al eliminarla ya no pregunta.
+      await tapText(tester, 'Eliminar Mi BBVA');
+      await tester.tap(find.text('Eliminar Mi BBVA').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(find.text(question), findsNothing);
+      expect(_bbva(container), hasLength(1));
+    });
+
     testWidgets('quien la quita y la conecta de nuevo pide otra', (
       tester,
     ) async {

@@ -229,6 +229,28 @@ class ConnectWait extends StatelessWidget {
   );
 }
 
+/// Lo que se acaba de conectar ya se llevaba a mano. Si es lo mismo, esa plata
+/// está contando dos veces; no se da por hecho, porque se pueden tener dos.
+class AlreadyByHand extends StatelessWidget {
+  const AlreadyByHand({required this.title, required this.onSee, super.key});
+
+  /// "¿Es la misma Nequi que llevas a mano?".
+  final String title;
+  final VoidCallback onSee;
+
+  @override
+  Widget build(BuildContext context) => InlineNotice(
+    tone: MessageTone.warning,
+    margin: AppSpace.side.copyWith(top: AppSpace.sm),
+    title: title,
+    message:
+        'Si es la misma, elimina la que llevas a mano: su plata está contando '
+        'dos veces.',
+    actionLabel: 'Ver la que llevas a mano',
+    onAction: onSee,
+  );
+}
+
 /// Cómo salió, a pantalla completa.
 class ConnectOutcome extends StatelessWidget {
   const ConnectOutcome({required this.state, super.key});

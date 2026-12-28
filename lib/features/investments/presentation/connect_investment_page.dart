@@ -16,6 +16,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart'
     show ConnectionFailure;
+import 'package:inti/features/accounts/domain/institution.dart' show namesBank;
 import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
@@ -317,6 +318,9 @@ class _Done extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final n = created.length;
     final now = ref.watch(nowProvider);
+    final byHand = (ref.watch(investmentsProvider).value ?? const [])
+        .where((i) => i.isManual && namesBank(i.institution ?? '', source))
+        .firstOrNull;
     return ConnectOutcome(
       state: StateView(
         mood: StateMood.success,
@@ -324,14 +328,25 @@ class _Done extends ConsumerWidget {
         message: n == 1
             ? 'Trajimos 1 inversión. Ya cuenta en tu patrimonio.'
             : 'Trajimos $n inversiones. Ya cuentan en tu patrimonio.',
-        extra: RowGroup(
+        extra: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final i in created)
-              InvestmentRow(
-                investment: i,
-                now: now,
-                showOwnership: false,
-                onTap: () => context.finishTo(Routes.investment(i.id)),
+            RowGroup(
+              children: [
+                for (final i in created)
+                  InvestmentRow(
+                    investment: i,
+                    now: now,
+                    showOwnership: false,
+                    onTap: () => context.finishTo(Routes.investment(i.id)),
+                  ),
+              ],
+            ),
+            if (byHand != null)
+              AlreadyByHand(
+                title: '¿Es la misma «${byHand.name}» que llevas a mano?',
+                onSee: () =>
+                    unawaited(context.push(Routes.investment(byHand.id))),
               ),
           ],
         ),
