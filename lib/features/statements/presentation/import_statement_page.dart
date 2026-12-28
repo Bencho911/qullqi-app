@@ -8,11 +8,14 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/statements/domain/statement_table.dart';
@@ -21,7 +24,6 @@ import 'package:inti/features/statements/presentation/widgets/choose_step.dart';
 import 'package:inti/features/statements/presentation/widgets/columns_page.dart';
 import 'package:inti/features/statements/presentation/widgets/import_done.dart';
 import 'package:inti/features/statements/presentation/widgets/review_step.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
@@ -293,8 +295,11 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
   /// como estaba, por si solo había que corregir algo.
   Future<void> _undo() async {
     final count = _added.length;
+    var owed = const <Invoice>[];
     final ok = await runBusy(
-      () => ref.read(ledgerProvider).removeAll([for (final t in _added) t.id]),
+      () async => owed = await ref.read(businessLedgerProvider).removeMovements(
+        [for (final t in _added) t.id],
+      ),
       failed: 'No pudimos deshacerla. Los movimientos siguen ahí.',
     );
     if (!ok || !mounted) return;
@@ -305,9 +310,15 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
     });
     showToast(
       context,
-      count == 1
-          ? 'Quitamos el movimiento que habías traído'
-          : 'Quitamos los $count movimientos que habías traído',
+      sentences([
+        if (count == 1)
+          'Quitamos el movimiento que habías traído'
+        else
+          'Quitamos los $count movimientos que habías traído',
+        // Se había confirmado con uno de esos depósitos.
+        for (final i in owed)
+          'La factura ${i.number} vuelve a quedar pendiente',
+      ]),
     );
   }
 

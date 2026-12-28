@@ -13,6 +13,10 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/reports/domain/summaries.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
@@ -880,6 +884,53 @@ void main() {
       expect(importedIn(container), 2);
       await tapText(tester, 'Deshacer la importación');
       expect(importedIn(container), 0);
+    });
+
+    testWidgets('deshacerla deja pendiente la factura que pagó', (
+      tester,
+    ) async {
+      final container = await openImport(
+        tester,
+        file(
+          'davivienda.csv',
+          'Fecha;Descripción;Valor\n'
+              '22/10/2026;Consignación Estudio Alameda;1.785.000\n'
+              '21/10/2026;Compra papelería;-12.345',
+        ),
+        account: 'davivienda',
+      );
+      await tapText(tester, 'Elegir archivo');
+      await tapText(tester, 'Importar 2');
+      Invoice invoice() => container
+          .read(invoicesProvider)
+          .requireValue
+          .firstWhere((i) => i.id == 'f-42');
+      expect(invoice().paidOn, isNull);
+      // Con la importación abierta, se confirma que ese depósito la pagó.
+      final deposit = container
+          .read(transactionsProvider)
+          .requireValue
+          .firstWhere((t) => t.amount == 1785000);
+      final paid = container
+          .read(businessLedgerProvider)
+          .confirm(
+            ReconcileSuggestion(
+              invoice: invoice(),
+              deposit: deposit,
+              confidence: MatchConfidence.values.first,
+            ),
+          );
+      await tester.pumpAndSettle();
+      await paid;
+      expect(invoice().paidOn, isNotNull);
+
+      await tapText(tester, 'Deshacer la importación');
+      expect(importedIn(container), 0);
+      expect(invoice().paidOn, isNull);
+      expect(
+        find.textContaining('La factura F-0042 vuelve a quedar pendiente'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('deshacer también devuelve lo que un traslado movió', (
