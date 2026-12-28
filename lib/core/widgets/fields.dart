@@ -266,6 +266,21 @@ class CopInputFormatter extends TextInputFormatter {
     return text.replaceRange(at, at + 1, ',');
   }
 
+  /// Lo pegado y lo que lo rodea, sin los puntos de miles que ya había: los
+  /// puso el campo, y ninguno puede pasar por la coma de los centavos.
+  static String _withoutOwnDots(TextEditingValue before, String now) {
+    if (!before.selection.isValid) return now;
+    final left = before.selection.textBefore(before.text);
+    final right = before.selection.textAfter(before.text);
+    if (now.length < left.length + right.length ||
+        !now.startsWith(left) ||
+        !now.endsWith(right)) {
+      return now;
+    }
+    final pasted = now.substring(left.length, now.length - right.length);
+    return left.replaceAll('.', '') + pasted + right.replaceAll('.', '');
+  }
+
   /// Borrar un punto de miles borra la cifra de antes: el punto lo pone el
   /// campo, así que solo volvería a salir y la tecla parecería dañada.
   static TextEditingValue _pastDot(
@@ -299,7 +314,10 @@ class CopInputFormatter extends TextInputFormatter {
         ? oldValue.selection.end - oldValue.selection.start
         : 0;
     if (raw.length - (oldValue.text.length - replaced) > 1) {
-      final typed = raw.replaceAll(RegExp('[^0-9.,]'), '');
+      final typed = _withoutOwnDots(
+        oldValue,
+        raw,
+      ).replaceAll(RegExp('[^0-9.,]'), '');
       final match = _pastedCents.firstMatch(typed);
       whole = match == null ? typed : typed.substring(0, match.start);
       cents = match?.group(1);

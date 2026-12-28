@@ -87,6 +87,39 @@ void main() {
       expect(change(before, all(before), '7').text, '7');
     });
 
+    test('pegar sobre una parte cambia esa parte, y no inventa centavos', () {
+      for (final cents in [false, true]) {
+        final value = change(
+          '12.345',
+          const TextSelection(baseOffset: 3, extentOffset: 6),
+          '12.67',
+          cents: cents,
+        );
+        expect(value.text, '1.267');
+        expect(value.selection.end, 5);
+      }
+      // En medio, las cifras de los lados siguen en su sitio.
+      expect(
+        change(
+          '1.234.567',
+          const TextSelection(baseOffset: 2, extentOffset: 5),
+          '1.89.567',
+          caret: 4,
+        ).text,
+        '189.567',
+      );
+      // Los centavos pegados al final sí lo son.
+      expect(
+        change(
+          '12.345',
+          const TextSelection.collapsed(offset: 6),
+          '12.345,50',
+          cents: true,
+        ).text,
+        '12.345,50',
+      );
+    });
+
     test('borrar justo después de un punto borra la cifra de antes', () {
       final value = change(
         '1.234.567',
