@@ -59,8 +59,9 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
 
   final _call = BankCall();
 
-  /// Uno por cada vez que se elige un banco: reintentar no las duplica.
-  RequestKey _key = RequestKey();
+  /// El número de esta conexión: reintentar no las duplica, ni salir y volver a
+  /// pedirla.
+  String? _requestId;
 
   /// Las que ya estaban al pedir la conexión: las nuevas del mismo banco son
   /// las que se estaban esperando. `null` si no se sabía cuáles había.
@@ -76,9 +77,18 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
     super.dispose();
   }
 
+  RequestKey get _key =>
+      ref.read(connectKeyProvider('inversiones ${_source?.id}'));
+
   void _choose(InvestmentSource source) => setState(() {
     _source = source;
-    _key = RequestKey();
+    _requestId = _key.of(
+      [
+        for (final i
+            in ref.read(investmentsProvider).value ?? const <Investment>[])
+          if (!i.isManual && i.institution == source.name) i.id,
+      ].join(' '),
+    );
     _accepted = false;
     _tried = false;
     _step = _Step.consent;
@@ -118,15 +128,11 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
       _call.run<List<Investment>>(
         () => ref
             .read(investmentsRepositoryProvider)
-            .connect(
-              source,
-              ownership: _ownership,
-              requestId: _key.of((source.id, _ownership)),
-            ),
+            .connect(source, ownership: _ownership, requestId: _requestId),
         onDone: _succeed,
         onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
         onLimit: _giveUp,
-        onAway: tellFromAway(context, source.name),
+        onAway: tellFromAway(context, source.name, key: _key),
       ),
     );
   }
@@ -134,6 +140,7 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
   void _succeed(List<Investment> created) {
     // Pudo saberse antes, al volver a pedirlas.
     if (_step == _Step.done) return;
+    _key.renew();
     Haptics.success();
     setState(() {
       _created = created;

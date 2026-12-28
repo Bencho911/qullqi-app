@@ -230,6 +230,176 @@ void main() {
       expect(_bbva(container), hasLength(1));
     });
 
+    testWidgets('salir y conectarla otra vez no la deja dos veces', (
+      tester,
+    ) async {
+      final bank = _SlowBank();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      Future<void> leave() async {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tapText(tester, 'Ver tus cuentas');
+        expect(find.text('Tus cuentas'), findsOneWidget);
+      }
+
+      // Deja de esperar, no la ve en Cuentas y la conecta otra vez.
+      await _connectBbva(tester);
+      await leave();
+      expect(_bbva(container), isEmpty);
+      await push(tester, container, Routes.connectAccount);
+      await _connectBbva(tester);
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(bank.requests, hasLength(2));
+      expect(_bbva(container), hasLength(1));
+
+      // Otra cuenta del mismo banco sí es otra, y tampoco queda dos veces.
+      await tapText(tester, 'Conectar otro banco');
+      bank.answer = Completer<void>();
+      await _connectBbva(tester);
+      await leave();
+      await push(tester, container, Routes.connectAccount);
+      await _connectBbva(tester);
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(bank.requests.toSet(), hasLength(2));
+      expect(_bbva(container), hasLength(2));
+    });
+
+    testWidgets('si la de antes queda mientras la autoriza otra vez, es la '
+        'misma', (tester) async {
+      final bank = _SlowBank();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      await _connectBbva(tester);
+      final first = bank.answer;
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus cuentas');
+      await push(tester, container, Routes.connectAccount);
+      await tapText(tester, 'BBVA');
+      first.complete();
+      await tester.pumpAndSettle();
+      expect(_bbva(container), hasLength(1));
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conectar BBVA').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(_bbva(container), hasLength(1));
+    });
+
+    testWidgets('quien la quita y la conecta de nuevo pide otra', (
+      tester,
+    ) async {
+      final bank = _SlowBank();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      await _connectBbva(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus cuentas');
+      // Quedó cuando ya no estaba mirando.
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsOneWidget);
+      unawaited(bank.remove(_bbva(container).single.id));
+      await tester.pumpAndSettle();
+      expect(_bbva(container), isEmpty);
+      await push(tester, container, Routes.connectAccount);
+      await _connectBbva(tester);
+      await tester.pumpAndSettle();
+      expect(bank.requests.toSet(), hasLength(2));
+      expect(_bbva(container), hasLength(1));
+    });
+
+    testWidgets('si la segunda vez no deja mover plata, no queda permitido', (
+      tester,
+    ) async {
+      final bank = _SlowBank();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      await tapText(tester, 'BBVA');
+      await tester.ensureVisible(find.byType(Switch));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conectar BBVA').last);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus cuentas');
+      await push(tester, container, Routes.connectAccount);
+      await _connectBbva(tester);
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(_bbva(container).single.paymentsEnabled, isFalse);
+    });
+
+    testWidgets('si la segunda vez dice que es del negocio, vale eso', (
+      tester,
+    ) async {
+      final bank = _SlowBank();
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      await _connectBbva(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus cuentas');
+      await push(tester, container, Routes.connectAccount);
+      await tapText(tester, 'BBVA');
+      await tapText(tester, 'Negocio');
+      await tester.ensureVisible(find.byType(CheckMark));
+      await tester.tap(find.byType(CheckMark));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conectar BBVA').last);
+      await tester.pump();
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(_bbva(container).single.ownership, Ownership.business);
+    });
+
+    testWidgets('si la respuesta se perdió pero quedó, otra cuenta del mismo '
+        'banco sí es otra', (tester) async {
+      final bank = _SlowBank()..worksAnyway = true;
+      final container = await openAt(
+        tester,
+        Routes.connectAccount,
+        overrides: [bankIs(bank)],
+      );
+      await _connectBbva(tester);
+      await tester.pump(connectTimeout);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Conectar otro banco');
+      await _connectBbva(tester);
+      bank.answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos BBVA'), findsWidgets);
+      expect(_bbva(container), hasLength(2));
+    });
+
     testWidgets('otra cuenta del mismo banco sí se puede conectar', (
       tester,
     ) async {

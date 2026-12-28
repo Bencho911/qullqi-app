@@ -74,9 +74,9 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
 
   final _call = BankCall();
 
-  /// Uno por cada vez que se elige un banco: reintentar no la duplica, y
-  /// conectar otra cuenta del mismo banco sí es otra.
-  RequestKey _key = RequestKey();
+  /// El número de esta conexión: reintentar no la duplica, ni salir y volver a
+  /// pedirla.
+  String? _requestId;
 
   /// Las que ya estaban al pedir la conexión: una nueva del mismo banco es la
   /// que se estaba esperando. `null` si no se sabía cuáles había: ahí ninguna
@@ -98,9 +98,16 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   Account? _find(String? id) =>
       ref.watch(accountsProvider).value?.where((a) => a.id == id).firstOrNull;
 
+  RequestKey get _key => ref.read(connectKeyProvider('cuenta ${_bank?.id}'));
+
   void _choose(Institution bank) => setState(() {
     _bank = bank;
-    _key = RequestKey();
+    _requestId = _key.of(
+      [
+        for (final a in ref.read(accountsProvider).value ?? const <Account>[])
+          if (!a.isManual && a.institution == bank.name) a.id,
+      ].join(' '),
+    );
     _payments = false;
     _accepted = false;
     _tried = false;
@@ -152,30 +159,53 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
     final repo = ref.read(accountsRepositoryProvider);
     unawaited(
       _call.run<String>(
-        () async {
-          if (reconnect != null) {
-            await repo.reconnect(reconnect);
-            return reconnect;
-          }
-          final account = await repo.connect(
-            _bank!,
-            payments: _payments,
-            ownership: _ownership,
-            requestId: _key.of((_bank!.id, _payments, _ownership)),
-          );
-          return account.id;
-        },
+        reconnect == null
+            ? _ask(repo)
+            : () async {
+                await repo.reconnect(reconnect);
+                return reconnect;
+              },
         onDone: _succeed,
         onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
         onLimit: _giveUp,
-        onAway: tellFromAway(context, name),
+        onAway: tellFromAway(
+          context,
+          name,
+          key: reconnect == null ? _key : null,
+        ),
       ),
     );
+  }
+
+  /// La conexión nueva, con lo que se respondió hasta ahora: mientras el banco
+  /// contesta se puede elegir otro.
+  Future<String> Function() _ask(AccountsRepository repo) {
+    final (bank, id) = (_bank!, _requestId);
+    final (ownership, payments) = (_ownership, _payments);
+    return () async {
+      final account = await repo.connect(
+        bank,
+        payments: payments,
+        ownership: ownership,
+        requestId: id,
+      );
+      // Si ya la había pedido con otras respuestas, valen las de ahora: la de
+      // una pantalla que se cerró no cambia nada.
+      if (!mounted) return account.id;
+      if (account.ownership != ownership) {
+        await repo.setOwnership(account.id, ownership);
+      }
+      if (account.paymentsEnabled && !payments) {
+        await repo.setPaymentsEnabled(account.id, enabled: false);
+      }
+      return account.id;
+    };
   }
 
   void _succeed(String id) {
     // Pudo saberse antes, al volver a pedir las cuentas.
     if (_step == _Step.done) return;
+    _key.renew();
     Haptics.success();
     setState(() {
       _connectedId = id;

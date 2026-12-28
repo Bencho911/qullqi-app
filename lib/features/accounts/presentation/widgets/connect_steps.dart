@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/institution_colors.dart';
@@ -11,6 +14,16 @@ import 'package:inti/core/widgets/widgets.dart';
 
 /// Piezas que comparten "Conectar un banco" y "Conectar tus inversiones":
 /// elegir, entender el permiso, esperar y ver el resultado.
+
+/// El número de la conexión que se le pide a cada banco ("cuenta bbva"), según
+/// lo que ya se veía de él al elegirlo. Va con el banco y no con la pantalla:
+/// quien deja de esperar, no la ve en sus cuentas y la conecta otra vez pide la
+/// misma, y no queda repetida. Otra cuenta del mismo banco sí es otra.
+///
+/// Se estrena cuando se sabe que quedó, también si la persona ya no estaba
+/// mirando: quien la quita y la conecta de nuevo pide una nueva.
+final ProviderFamily<RequestKey, String> connectKeyProvider =
+    Provider.family<RequestKey, String>((ref, bank) => RequestKey());
 
 /// Un banco o fondo para elegir.
 class SourceRow extends StatelessWidget {
@@ -172,10 +185,15 @@ class BankCall {
 }
 
 /// Dice cómo quedó la conexión con [source] a quien ya no está en su pantalla.
-/// Se arma con ella abierta: después no hay con qué.
-ValueChanged<bool> tellFromAway(BuildContext context, String source) {
+/// Se arma con ella abierta: después no hay con qué. Si quedó, [key] ya sirvió.
+ValueChanged<bool> tellFromAway(
+  BuildContext context,
+  String source, {
+  RequestKey? key,
+}) {
   final lasting = lastingContext(context);
   return (ok) {
+    if (ok) key?.renew();
     if (!lasting.mounted) return;
     showToast(
       lasting,

@@ -1096,6 +1096,42 @@ void main() {
       );
     });
 
+    testWidgets('salir y conectarlo otra vez no lo trae dos veces', (
+      tester,
+    ) async {
+      final fund = _Fund()..hold = Completer<void>();
+      final container = await openRoute(
+        tester,
+        Routes.connectInvestment,
+        overrides: [_fund(fund)],
+      );
+      final before = container.read(investmentsProvider).requireValue.length;
+      Future<void> connect() async {
+        await tapText(tester, 'Davivienda');
+        await accept(tester);
+        await tester.tap(find.text('Conectar Davivienda').last);
+        await tester.pump();
+      }
+
+      await connect();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus inversiones');
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.connectInvestment),
+      );
+      await tester.pumpAndSettle();
+      await connect();
+      fund.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Conectamos Davivienda'), findsWidgets);
+      expect(fund.calls.where((c) => c.startsWith('connect')), hasLength(2));
+      expect(
+        container.read(investmentsProvider).requireValue,
+        hasLength(before + 1),
+      );
+    });
+
     testWidgets('el atrás del sistema responde mientras conecta', (
       tester,
     ) async {
