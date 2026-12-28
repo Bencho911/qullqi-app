@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
 import '../../helpers/money_flows.dart';
@@ -272,6 +274,47 @@ void main() {
         handle.dispose();
       });
     }
+  });
+
+  testWidgets('la falla no deja un dato a medio ver', (tester) async {
+    await openAt(
+      tester,
+      Routes.addExpense,
+      size: const Size(320, 480),
+      overrides: [cannotAdd, offline],
+    );
+    final account = find.text('Pagaste con', skipOffstage: false);
+    await typeAmount(tester, '85400');
+    await tester.tap(find.widgetWithText(AppButton, 'Registrar gasto'));
+    await tester.pumpAndSettle();
+    // Queda menos que un control entre la barra y el aviso.
+    final free =
+        tester.getRect(find.byType(InlineNotice)).top -
+        tester.getRect(find.byType(AppBar)).bottom;
+    expect(free, inExclusiveRange(0, AppSize.touch));
+    expect(find.byType(PickField), findsNothing);
+    expect(account, findsOneWidget);
+    // Lo escrito sigue a la vista, en la barra, y al tocar vuelve todo.
+    expect(find.text(r'$85.400').hitTestable(), findsOneWidget);
+    await tester.tap(_key('0'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PickField), findsWidgets);
+    expect(find.text(r'$854.000').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('con un teclado físico, corregir también quita la falla', (
+    tester,
+  ) async {
+    await openAt(tester, Routes.addExpense, overrides: [cannotAdd]);
+    await typeAmount(tester, '85400');
+    await tester.tap(find.widgetWithText(AppButton, 'Registrar gasto'));
+    await tester.pumpAndSettle();
+    final said = find.textContaining('No pudimos guardar el gasto');
+    expect(said, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pumpAndSettle();
+    expect(find.text(r'$8.540'), findsOneWidget);
+    expect(said, findsNothing);
   });
 
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {

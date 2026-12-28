@@ -74,7 +74,20 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
   bool _amountHidden = false;
 
   /// La falla sigue a la vista aunque se gire el teléfono.
-  final GlobalKey _failure = GlobalKey();
+  GlobalKey _failure = GlobalKey();
+
+  static String? _digitsOf(KeypadPage page) => switch (page.keypad) {
+    AmountKeypad(:final digits) => digits,
+    _ => null,
+  };
+
+  @override
+  void didUpdateWidget(KeypadPage old) {
+    super.didUpdateWidget(old);
+    // Con el lector o un teclado de verdad no hay un toque que quite la falla:
+    // corregir el monto también dice que ya se leyó.
+    if (_digitsOf(old) != _digitsOf(widget)) _failure = GlobalKey();
+  }
 
   /// Los datos se movieron, con la cifra encima: mide [sky] y termina en [end].
   /// Se pierde de vista por arriba o, si un aviso deja poco lugar, por abajo.
@@ -92,7 +105,18 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
         builder: (context, box) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: child),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, room) => Offstage(
+                  // La mitad de un control parece dañada: si no cabe uno, es
+                  // mejor nada por un momento. El lector sí llega a todos.
+                  offstage:
+                      room.maxHeight < AppSize.touch &&
+                      !MediaQuery.accessibleNavigationOf(context),
+                  child: child,
+                ),
+              ),
+            ),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: box.maxHeight),
               child: Padding(
