@@ -36,7 +36,7 @@ class _UpdateInvestmentValuePageState
     }
     final ok = await runBusy(
       () => ref.read(investmentsRepositoryProvider).updateValue(i.id, _amount),
-      failed: 'No pudimos guardar el valor. Lo que escribiste sigue aquí.',
+      failed: 'No pudimos actualizar el valor. Lo que escribiste sigue aquí.',
     );
     if (!ok || !mounted) return;
     showToast(context, 'Actualizamos ${i.name}');
@@ -92,9 +92,9 @@ class _UpdateInvestmentValuePageState
           onChanged: (d) => setState(() => _digits = d),
         ),
         action: AppButton(
-          label: 'Guardar valor',
+          label: 'Actualizar valor',
           loading: busy,
-          loadingLabel: 'Guardando…',
+          loadingLabel: 'Actualizando…',
           onPressed: () => _save(i),
         ),
       ),

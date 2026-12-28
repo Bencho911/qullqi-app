@@ -224,12 +224,12 @@ class ConnectUnknown extends StatelessWidget {
   final VoidCallback onCheck;
   final VoidCallback onRetry;
 
-  /// Lo principal es volver a intentar: hay algo a medias esperando la cuenta.
+  /// Lo principal es reintentar: hay algo a medias esperando la cuenta.
   final bool retryFirst;
 
   @override
   Widget build(BuildContext context) {
-    const retry = 'Volver a intentar';
+    const retry = 'Reintentar';
     return ConnectOutcome(
       state: StateView(
         mood: StateMood.nothing,

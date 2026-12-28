@@ -121,7 +121,9 @@ class _RenewFormState extends ConsumerState<_RenewForm> with BusyAction {
     if (!ok || !mounted) return;
     showUndo(
       context,
-      'Renovamos ${i.name} hasta el ${Dates.day(after.maturity!, now)}',
+      // La renovación la hizo la persona en su banco: aquí solo se guarda.
+      'Guardamos la renovación de ${i.name} hasta el '
+      '${Dates.day(after.maturity!, now)}',
       undo: () => repo.update(i),
       undone: '${i.name} quedó como estaba',
     );
