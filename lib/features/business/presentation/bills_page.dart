@@ -37,8 +37,8 @@ class BillsPage extends ConsumerStatefulWidget {
 }
 
 class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
-  /// El que se está registrando como pagado: su fila lo muestra.
-  String? _paying;
+  /// Los que se están registrando como pagados: su fila lo muestra.
+  final Set<String> _paying = {};
 
   void _create() => unawaited(context.push(Routes.newBill));
 
@@ -73,18 +73,21 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       ref,
       title: '¿De qué cuenta salió la plata?',
     );
-    if (account == null || !mounted || busy) return;
+    if (account == null || !mounted || !_paying.add(b.id)) return;
     final ledger = ref.read(businessLedgerProvider);
-    setState(() => _paying = b.id);
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
+    setState(() {});
     final ok = await runBusy(
       () => ledger.pay(b.id, accountId: account.id),
       failed: 'No pudimos registrar el pago. Sigue pendiente.',
+      inTurn: true,
     );
-    if (!mounted) return;
-    setState(() => _paying = null);
-    if (!ok) return;
+    _paying.remove(b.id);
+    if (mounted) setState(() {});
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'Salieron ${Cop.format(b.amount)} de ${account.shortName}',
       undo: () => ledger.undoPay(b.id),
       undone: 'El pago a ${b.supplier} sigue pendiente',
@@ -94,16 +97,17 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
 
   /// Se marcó por error, o el pago se devolvió.
   Future<void> _stillOwed(Bill b) async {
-    if (busy) return;
     final ledger = ref.read(businessLedgerProvider);
+    final lasting = lastingContext(context);
     late final Reopened reopened;
     final ok = await runBusy(
       () async => reopened = await ledger.stillOwedTo(b),
       failed: 'No pudimos cambiarlo. El pago sigue registrado.',
+      inTurn: true,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'El pago a ${b.supplier} vuelve a quedar pendiente',
       undo: reopened.undo,
       undone: 'El pago a ${b.supplier} quedó registrado otra vez',
@@ -157,7 +161,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
             builder: (i) => _BillRow(
               items[i],
               now: now,
-              paying: items[i].id == _paying,
+              paying: _paying.contains(items[i].id),
               onTap: () => _open(items[i], now),
             ),
           ),

@@ -89,26 +89,34 @@ class _QuoteView extends ConsumerStatefulWidget {
 class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
   Quote get _quote => widget.quote;
 
+  /// Lo que se guarda es la aceptación, que registra su factura.
+  bool _accepting = false;
+
   Future<void> _accept() async {
+    if (busy) return;
     final id = _quote.id;
     final billing = ref.read(billingProvider);
     final router = GoRouter.of(context);
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     late final String invoiceId;
+    _accepting = true;
     final ok = await runBusy(
       () async => invoiceId = await billing.accept(id),
       failed:
           'No pudimos registrar la factura. Intenta de nuevo: no se va a '
           'repetir.',
     );
-    if (!ok || !mounted) return;
+    _accepting = false;
+    if (!ok) return;
     // Se dibuja ya aceptada antes de abrir la factura encima. Si cambia justo
     // cuando la tapan, con el teléfono acostado el lector de pantalla se queda
     // sin leerla al volver.
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!lasting.mounted) return;
     final invoice = Routes.invoice(invoiceId);
     showUndo(
-      context,
+      lasting,
       'Registramos su factura',
       undo: () async {
         // La factura que se abrió deja de existir: se vuelve a la cotización.
@@ -118,7 +126,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
       undone: 'La cotización sigue esperando respuesta',
       failed: 'No pudimos deshacerlo. La factura sigue en tu lista.',
     );
-    unawaited(router.push<void>(invoice));
+    if (mounted) unawaited(router.push<void>(invoice));
   }
 
   Future<void> _setStatus(
@@ -128,13 +136,14 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
   }) async {
     final q = _quote;
     final repo = ref.read(quotesRepositoryProvider);
+    final lasting = lastingContext(context);
     final ok = await runBusy(
       () => repo.setStatus(q.id, status),
       failed: failed,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       done,
       undo: () => repo.setStatus(q.id, q.status),
       undone: 'La cotización ${q.number} quedó como estaba',
@@ -267,7 +276,7 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
           primary: AppButton(
             label: 'El cliente la aceptó',
             loading: busy,
-            loadingLabel: 'Registrando la factura…',
+            loadingLabel: _accepting ? 'Registrando la factura…' : 'Guardando…',
             onPressed: _accept,
           ),
           secondary: _shareButton(primary: false),

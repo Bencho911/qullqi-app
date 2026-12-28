@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -360,6 +361,25 @@ void main() {
       await tapText(tester, 'Deshacer');
       expect(find.text('Pagada el 24 de octubre.'), findsOneWidget);
       expect(await income(), 1);
+    });
+
+    testWidgets('cómo quedó se dice aunque ya no esté ahí', (tester) async {
+      final container = await openRoute(
+        tester,
+        Routes.invoice('f-42'),
+        overrides: [slowInvoices()],
+      );
+      await tapText(tester, 'Ya me pagaron');
+      await tester.tap(find.text('Daviplata'));
+      await tester.pump();
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Factura F-0042'), findsNothing);
+      expect(find.text(r'Entraron $1.785.000 a Daviplata'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('La factura F-0042 sigue sin pagar'), findsOneWidget);
     });
 
     testWidgets('mientras se guarda lo dice, y otro toque no hace nada', (

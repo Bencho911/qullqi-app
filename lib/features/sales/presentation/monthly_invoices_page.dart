@@ -39,8 +39,8 @@ class RecurringInvoicesPage extends ConsumerStatefulWidget {
 
 class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
     with BusyAction {
-  /// La que se está registrando: su fila lo muestra.
-  String? _working;
+  /// Las que se están registrando: su fila lo muestra.
+  final Set<String> _working = {};
 
   void _create() => unawaited(context.push(Routes.newInvoiceTemplate));
 
@@ -68,23 +68,26 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
   }
 
   Future<void> _register(InvoiceTemplate t, DateTime now) async {
-    if (busy) return;
+    if (!_working.add(t.id)) return;
     final billing = ref.read(billingProvider);
     final router = GoRouter.of(context);
     final month = Dates.month(now);
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     String? id;
-    setState(() => _working = t.id);
+    setState(() {});
     final ok = await runBusy(
       () async => id = await billing.registerMonth(t.id),
       failed:
           'No pudimos registrar la de $month. Intenta de nuevo: no se va a '
           'repetir.',
+      inTurn: true,
     );
-    if (!mounted) return;
-    setState(() => _working = null);
-    if (!ok) return;
+    _working.remove(t.id);
+    if (mounted) setState(() {});
+    if (!ok || !lasting.mounted) return;
     showToast(
-      context,
+      lasting,
       id == null
           ? 'La de $month ya estaba registrada'
           : 'Registramos la de $month. Envíasela tú a ${t.client}',
@@ -97,16 +100,17 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
 
   Future<void> _toggle(InvoiceTemplate t) async {
     final repo = ref.read(invoiceTemplatesRepositoryProvider);
+    final lasting = lastingContext(context);
     final ok = await runOrExplain(
-      context,
+      lasting,
       () => repo.setActive(t.id, active: !t.active),
       failed: t.active
           ? 'No pudimos pausarla. Sigue activa.'
           : 'No pudimos reanudarla. Sigue en pausa.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showToast(
-      context,
+      lasting,
       t.active
           ? 'Pausamos la factura mensual de ${t.client}'
           : 'Reanudamos la factura mensual de ${t.client}',
@@ -155,7 +159,7 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
             builder: (i) => _MonthlyRow(
               items[i],
               now: now,
-              working: items[i].id == _working,
+              working: _working.contains(items[i].id),
               onTap: () => _open(items[i], now),
             ),
           ),

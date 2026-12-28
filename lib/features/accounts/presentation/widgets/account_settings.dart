@@ -58,15 +58,18 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
     Future<void> Function() action, {
     required String failed,
   }) async {
-    if (busy) return false;
+    // Actualizar dos veces seguidas es lo mismo que una. Lo demás se decidió
+    // aparte: espera a que termine lo que haya.
+    final again = what == _Doing.refresh;
+    if (busy && again) return false;
     setState(() => _doing = what);
-    final ok = await runBusy(action, failed: failed);
-    if (mounted) setState(() => _doing = null);
+    final ok = await runBusy(action, failed: failed, inTurn: !again);
+    if (mounted && _doing == what) setState(() => _doing = null);
     return ok;
   }
 
   Future<void> _togglePayments(bool enable) async {
-    if (busy) return;
+    if (_payments != null) return;
     if (enable) {
       final sure = await confirmIdentity(
         context,
@@ -76,17 +79,18 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       );
       if (!sure || !mounted) return;
     }
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     setState(() => _payments = enable);
     final ok = await _run(
       _Doing.payments,
       () => _repo.setPaymentsEnabled(a.id, enabled: enable),
       failed: 'No pudimos cambiar el permiso. Sigue como estaba.',
     );
-    if (!mounted) return;
-    setState(() => _payments = null);
-    if (!ok) return;
+    if (mounted) setState(() => _payments = null);
+    if (!ok || !lasting.mounted) return;
     showToast(
-      context,
+      lasting,
       enable
           ? 'Ya puedes mover plata desde ${a.shortName}'
           : 'Ya no se puede mover plata desde ${a.shortName}',
@@ -152,7 +156,7 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
   }
 
   Future<void> _remove() async {
-    if (busy) return;
+    if (_doing == _Doing.remove) return;
     final name = a.shortName;
     final kept = a.isCard
         ? 'Tu tarjeta sigue igual en ${a.institution}.'
@@ -168,6 +172,7 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
       confirmLabel: a.isManual ? 'Eliminar $name' : 'Quitar $name',
     );
     if (!sure || !mounted) return;
+    final lasting = lastingContext(context);
     final ok = await _run(
       _Doing.remove,
       () => _repo.remove(a.id),
@@ -175,9 +180,9 @@ class _AccountSettingsState extends ConsumerState<AccountSettings>
           ? 'No pudimos eliminar $name. Sigue aquí.'
           : 'No pudimos quitar $name. Sigue conectada.',
     );
-    if (!ok || !mounted) return;
-    showToast(context, a.isManual ? 'Eliminamos $name' : 'Quitamos $name');
-    widget.onRemoved();
+    if (!ok || !lasting.mounted) return;
+    showToast(lasting, a.isManual ? 'Eliminamos $name' : 'Quitamos $name');
+    if (mounted) widget.onRemoved();
   }
 
   @override

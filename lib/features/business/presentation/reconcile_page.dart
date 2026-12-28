@@ -64,6 +64,7 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
     if (busy || !_settled) return;
     final ledger = ref.read(businessLedgerProvider);
     final dismissed = ref.read(dismissedReconcileProvider.notifier);
+    final lasting = lastingContext(context);
     final number = s.invoice.number;
     _saving = (match: s, yes: yes);
     final ok = await runBusy(
@@ -72,17 +73,18 @@ class _ReconcilePageState extends ConsumerState<ReconcilePage> with BusyAction {
           ? 'No pudimos confirmarlo. La factura sigue sin pagar.'
           : 'No pudimos guardar tu respuesta. Intenta de nuevo.',
     );
-    if (!mounted) return;
-    setState(() {
-      _saving = null;
-      if (ok) _answers[s.id] = yes ? s.deposit.amount : 0;
-      _settling = Timer(AppMotion.reveal, () {});
-    });
-    if (!ok) return;
-    final scroll = PrimaryScrollController.maybeOf(context);
-    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+    if (mounted) {
+      setState(() {
+        _saving = null;
+        if (ok) _answers[s.id] = yes ? s.deposit.amount : 0;
+        _settling = Timer(AppMotion.reveal, () {});
+      });
+      final scroll = PrimaryScrollController.maybeOf(context);
+      if (ok && scroll != null && scroll.hasClients) scroll.jumpTo(0);
+    }
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       yes ? 'La factura $number quedó pagada' : 'Listo, no es el de $number',
       undo: () async {
         await (yes ? ledger.undoConfirm(s) : dismissed.remove(s.id));

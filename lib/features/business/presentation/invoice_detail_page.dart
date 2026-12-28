@@ -104,13 +104,15 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     );
     if (account == null || !mounted) return;
     final ledger = ref.read(businessLedgerProvider);
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     final ok = await runBusy(
       () => ledger.collect(i.id, accountId: account.id),
       failed: 'No pudimos registrar el pago. La factura sigue sin pagar.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'Entraron ${Cop.format(i.total)} a ${account.shortName}',
       undo: () => ledger.undoCollect(i.id),
       undone: 'La factura ${i.number} sigue sin pagar',
@@ -120,13 +122,14 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
 
   Future<void> _confirm(ReconcileSuggestion s) async {
     final ledger = ref.read(businessLedgerProvider);
+    final lasting = lastingContext(context);
     final ok = await runBusy(
       () => ledger.confirm(s),
       failed: 'No pudimos confirmar el pago. La factura sigue sin pagar.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'La factura ${s.invoice.number} quedó pagada',
       undo: () => ledger.undoConfirm(s),
       undone: 'La factura ${s.invoice.number} sigue sin pagar',
@@ -136,13 +139,14 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
 
   Future<void> _dismiss(ReconcileSuggestion s) async {
     final dismissed = ref.read(dismissedReconcileProvider.notifier);
+    final lasting = lastingContext(context);
     final ok = await runBusy(
       () => dismissed.add(s.id),
       failed: 'No pudimos guardar tu respuesta. Intenta de nuevo.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'Listo, no es el de ${s.invoice.number}',
       undo: () => dismissed.remove(s.id),
       undone: 'Te lo preguntamos otra vez',
@@ -161,14 +165,15 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
   Future<void> _stillOwed() async {
     final i = _invoice;
     final ledger = ref.read(businessLedgerProvider);
+    final lasting = lastingContext(context);
     late final Reopened reopened;
     final ok = await runBusy(
       () async => reopened = await ledger.stillOwed(i),
       failed: 'No pudimos cambiarla. La factura sigue pagada.',
     );
-    if (!ok || !mounted) return;
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       'La factura ${i.number} vuelve a quedar pendiente',
       undo: reopened.undo,
       undone: 'La factura ${i.number} quedó pagada otra vez',

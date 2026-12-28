@@ -81,10 +81,12 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
     required Future<void> Function() undo,
     required String undoFailed,
   }) async {
-    final ok = await runBusy(action, failed: failed);
-    if (!ok || !mounted) return;
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
+    final ok = await runBusy(action, failed: failed, inTurn: true);
+    if (!ok || !lasting.mounted) return;
     showUndo(
-      context,
+      lasting,
       done,
       undo: undo,
       undone: 'La deuda quedó como estaba',

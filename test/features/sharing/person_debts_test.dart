@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
@@ -241,5 +244,36 @@ void main() {
       await closeTask(tester);
       expect(find.text('¿Descartar esta deuda?'), findsOneWidget);
     });
+  });
+
+  testWidgets('dos deudas seguidas quedan las dos, aunque tarde', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      latency: const Duration(seconds: 6),
+      settle: false,
+    );
+    await tester.pump(const Duration(seconds: 7));
+    unawaited(container.read(routerProvider).push<void>(Routes.personDebts));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    Future<void> settle(String who, String how) async {
+      for (final text in [who, how]) {
+        await tester.tap(find.text(text).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle('Andrés', 'Ya me pagó');
+    await settle('Laura', 'Ya le pagué');
+    for (var i = 0; i < 9; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(
+      container.read(personDebtsProvider).requireValue.every((d) => d.settled),
+      isTrue,
+    );
   });
 }

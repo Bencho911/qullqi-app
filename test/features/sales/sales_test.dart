@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/widgets/widgets.dart';
@@ -429,6 +432,29 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('mientras guarda el rechazo no dice que la factura', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        latency: const Duration(milliseconds: 700),
+        settle: false,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      unawaited(container.read(routerProvider).push<void>(Routes.quote('q-3')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      final reject = find.text('El cliente la rechazó');
+      await tester.ensureVisible(reject);
+      await tester.pump();
+      await tester.tap(reject);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Guardando…'), findsOneWidget);
+      expect(find.text('Registrando la factura…'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('No la aceptó.'), findsOneWidget);
     });
 
     testWidgets('rechazarla se puede deshacer', (tester) async {
