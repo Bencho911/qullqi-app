@@ -269,6 +269,19 @@ class Goal {
     contributions: [c, ...contributions],
     deadline: deadline,
   );
+
+  /// La misma sin [c]: vuelve a como estaba antes de separarlo.
+  Goal withoutContribution(Contribution c) => Goal(
+    id: id,
+    name: name,
+    target: target,
+    ownership: ownership,
+    contributions: [
+      for (final other in contributions)
+        if (!identical(other, c)) other,
+    ],
+    deadline: deadline,
+  );
 }
 
 /// Promedio mensual de lo separado en los últimos 3 meses (el "ritmo").

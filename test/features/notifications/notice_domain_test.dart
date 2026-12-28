@@ -94,6 +94,7 @@ void main() {
         accounts: [late],
         commitments: const [],
         scope: Scope.all,
+        now: _now,
       ).single;
       expect(payment.overdueOn(_now), isFalse);
       expect(payment.dueLabel(_now), 'Era hasta el 22 de octubre');
@@ -104,10 +105,41 @@ void main() {
         accounts: [_visa(minimum: 180000, due: DateTime(2026, 10, 22))],
         commitments: const [],
         scope: Scope.all,
+        now: _now,
       ).single;
       expect(payment.overdueOn(_now), isTrue);
       expect(payment.dueLabel(_now), 'Venció hace 2 días');
     });
+  });
+
+  test('un saldo o un pago del año pasado dice de qué año es', () {
+    Account bank(DateTime lastSync) => Account(
+      id: 'davivienda',
+      institution: 'Davivienda',
+      kind: AccountKind.savings,
+      last4: '7788',
+      ownership: Ownership.personal,
+      balance: 100000,
+      status: ConnectionStatus.needsReconnect,
+      lastSync: lastSync,
+    );
+    expect(
+      _notices(accounts: [bank(DateTime(2025, 9, 19))]).single.body,
+      'Venció el permiso: el saldo es del 19 de septiembre de 2025.',
+    );
+    expect(
+      _notices(accounts: [bank(DateTime(2026, 9, 19))]).single.body,
+      'Venció el permiso: el saldo es del 19 de septiembre.',
+    );
+    final iva = UpcomingPayment(
+      id: 'iva:2025-9',
+      title: 'IVA de septiembre y octubre',
+      amount: 190000,
+      due: DateTime(2025, 11, 12),
+      ownership: Ownership.business,
+      kind: PaymentKind.tax,
+    );
+    expect(iva.dueLabel(_now), 'Era hacia el 12 de noviembre de 2025');
   });
 
   group('Los que no se van solos se pueden cerrar', () {

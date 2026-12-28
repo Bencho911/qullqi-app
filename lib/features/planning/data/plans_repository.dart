@@ -37,6 +37,11 @@ abstract interface class PlansRepository {
   /// Separa plata para la meta. La plata sigue en tu cuenta: es un
   /// compromiso contigo, no un movimiento.
   Future<void> contribute(String goalId, int amount, {String? requestId});
+
+  /// Deshace [contribute]: quita de la meta lo que se separó con ese
+  /// [requestId]. Repetirlo no quita nada más, y ese número ya no vuelve a
+  /// servir para separar: un intento que llegue tarde tampoco cuenta.
+  Future<void> undoContribution(String goalId, {required String requestId});
   Future<void> deleteGoal(String id);
 }
 
@@ -67,6 +72,9 @@ class MockPlansRepository implements PlansRepository {
 
   /// Lo que ya se guardó con cada `requestId`: el presupuesto o la meta.
   final Map<String, String> _byRequest = {};
+
+  /// Lo que se separó con cada `requestId`, para quitar justo eso.
+  final Map<String, Contribution> _separated = {};
 
   List<Budget> _budgets = const [
     Budget(
@@ -190,13 +198,30 @@ class MockPlansRepository implements PlansRepository {
   }) async {
     await Future<void>.delayed(latency ~/ 2);
     if (_byRequest.containsKey(requestId)) return;
-    if (requestId != null) _byRequest[requestId] = goalId;
+    final separated = Contribution(amount: amount, date: now());
+    if (requestId != null) {
+      _byRequest[requestId] = goalId;
+      _separated[requestId] = separated;
+    }
+    _changeGoal(goalId, (g) => g.withContribution(separated));
+  }
+
+  @override
+  Future<void> undoContribution(
+    String goalId, {
+    required String requestId,
+  }) async {
+    await Future<void>.delayed(latency ~/ 2);
+    _byRequest[requestId] = goalId;
+    final undone = _separated.remove(requestId);
+    if (undone == null) return;
+    _changeGoal(goalId, (g) => g.withoutContribution(undone));
+  }
+
+  void _changeGoal(String id, Goal Function(Goal g) change) {
     _goals = [
       for (final g in _goals)
-        if (g.id == goalId)
-          g.withContribution(Contribution(amount: amount, date: now()))
-        else
-          g,
+        if (g.id == id) change(g) else g,
     ];
     _goalChanges.add(_goals);
   }

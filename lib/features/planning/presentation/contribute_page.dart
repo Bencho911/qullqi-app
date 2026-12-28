@@ -39,7 +39,7 @@ class _ContributePageState extends ConsumerState<ContributePage>
   ({String id, Goal before})? _attempt;
 
   /// La meta antes y después, si esto la completó.
-  (Goal, Goal)? _completed;
+  ({Goal before, Goal after, VoidCallback onLeave})? _completed;
 
   /// La meta como estaba al guardar: mientras la pantalla se va, "te faltan"
   /// no cambia bajo lo que se acaba de escribir.
@@ -59,10 +59,9 @@ class _ContributePageState extends ConsumerState<ContributePage>
     if (_attempt?.id != id) _attempt = (id: id, before: g);
     final before = _attempt!.before;
     _sent = before;
+    final plans = ref.read(plansRepositoryProvider);
     final ok = await runBusy(
-      () => ref
-          .read(plansRepositoryProvider)
-          .contribute(g.id, amount, requestId: id),
+      () => plans.contribute(g.id, amount, requestId: id),
       failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
     );
     if (!ok) _sent = null;
@@ -70,11 +69,26 @@ class _ContributePageState extends ConsumerState<ContributePage>
     final after = before.withContribution(
       Contribution(amount: amount, date: now),
     );
+    // Un cero de más se nota al ver la meta: ahí mismo se deshace.
+    void tell() {
+      final money = Cop.format(amount);
+      showUndo(
+        context,
+        'Separaste $money para ${g.name}',
+        undo: () => plans.undoContribution(g.id, requestId: id),
+        undone: '${g.name} quedó como estaba',
+        failed:
+            'No pudimos deshacerlo. Siguen separados $money para ${g.name}.',
+      );
+    }
+
     if (after.done && !before.done) {
-      setState(() => _completed = (before, after));
+      setState(
+        () => _completed = (before: before, after: after, onLeave: tell),
+      );
       return;
     }
-    showToast(context, 'Separaste ${Cop.format(amount)} para ${g.name}');
+    tell();
     context.finish();
   }
 
@@ -85,8 +99,8 @@ class _ContributePageState extends ConsumerState<ContributePage>
 
   @override
   Widget build(BuildContext context) {
-    if (_completed case (final before, final after)) {
-      return GoalCelebration(before: before, after: after);
+    if (_completed case (:final before, :final after, :final onLeave)) {
+      return GoalCelebration(before: before, after: after, onLeave: onLeave);
     }
     final goals = ref.watch(goalsProvider);
     final goal =

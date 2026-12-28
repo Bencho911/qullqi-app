@@ -92,6 +92,67 @@ void main() {
     });
   });
 
+  group('Varios meses vencidos del mismo pago', () {
+    Commitment bill(String id, DateTime due, {int amount = 320000}) =>
+        Commitment(
+          id: id,
+          title: id,
+          amount: amount,
+          due: due,
+          ownership: Ownership.personal,
+          kind: CommitmentKind.bill,
+        );
+    MoneySummary of(List<Commitment> all) => MoneySummary.compute(
+      accounts: accounts,
+      commitments: all,
+      scope: Scope.personal,
+      now: now,
+    );
+    final months = [
+      for (final m in [10, 7, 5, 6, 8, 9])
+        bill('administración', DateTime(2026, m, 5)),
+    ];
+
+    test('salen en uno solo, con lo que suman y desde cuándo', () {
+      final all = of([
+        ...months,
+        bill('administración', DateTime(2026, 11, 5)),
+        bill('gas', DateTime(2026, 9, 12), amount: 40000),
+      ]).payments.where((p) => p.kind == PaymentKind.bill).toList();
+      expect(all.map((p) => (p.id, p.months, p.amount)), [
+        ('administración', 6, 1920000),
+        ('gas', 1, 40000),
+        // El que sigue no está vencido: va aparte.
+        ('administración', 1, 320000),
+      ]);
+      expect(all.first.due, DateTime(2026, 5, 5));
+      expect(all.first.commitment!.due, DateTime(2026, 5, 5));
+      expect(all.first.dueLabel(now), '6 meses vencidos, desde el 5 de mayo');
+      expect(all.first.overdueOn(now), isTrue);
+    });
+
+    test('no cambian lo que vence ni lo disponible', () {
+      // Los mismos, sin nada que los junte.
+      final apart = [
+        for (final (i, c) in months.indexed) bill('mes $i', c.due),
+      ];
+      expect(of(months).payments.length, lessThan(of(apart).payments.length));
+      expect(of(months).committed, of(apart).committed);
+      expect(of(months).available, of(apart).available);
+    });
+
+    test('de otro año, dicen cuál', () {
+      final old = of([
+        bill('administración', DateTime(2025, 12, 5)),
+        bill('administración', DateTime(2026, 1, 5)),
+      ]).payments.first;
+      expect(
+        old.dueLabel(now),
+        '2 meses vencidos, desde el 5 de diciembre de 2025',
+      );
+    });
+  });
+
   group('Próximos pagos', () {
     test('ordenados por vencimiento y filtrados por vista', () {
       final p = summary(Scope.all).payments;
@@ -128,6 +189,7 @@ void main() {
           accounts: noDebt,
           commitments: const [],
           scope: Scope.all,
+          now: now,
         ),
         isEmpty,
       );

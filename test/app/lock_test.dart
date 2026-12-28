@@ -115,6 +115,36 @@ void main() {
     expect(router.state.uri.toString(), Routes.profile);
   });
 
+  testWidgets('bloqueada, Ctrl + Z no deshace lo que quedó debajo', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    var undone = 0;
+    final page = tester.element(find.byType(AppPage).first);
+    showToast(
+      page,
+      'Eliminamos la factura F-0042',
+      actionLabel: 'Deshacer',
+      onAction: () => undone++,
+    );
+    await tester.pumpAndSettle();
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    _lock(container);
+    await tester.pumpAndSettle();
+    await undo();
+    expect(undone, 0);
+    _unlock(container);
+    await tester.pumpAndSettle();
+    await undo();
+    expect(undone, 1);
+  });
+
   testWidgets('lo que se abre estando bloqueada espera debajo', (tester) async {
     final container = await pumpApp(tester, lockOnStart: true);
     expect(find.byType(LockPage), findsOneWidget);

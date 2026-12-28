@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart' show slowAfter;
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/commitments/data/commitments_repository.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
 import 'package:inti/features/home/presentation/widgets/horizon_chart.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
@@ -15,6 +18,12 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 import '../pump.dart' show testNow;
 import 'app_screen.dart';
+
+/// Deja pasar lo que dura una carga normal: la pantalla dice que está tardando.
+Future<void> waitTooLong(WidgetTester t) async {
+  await t.pump(slowAfter);
+  await t.pumpAndSettle();
+}
 
 /// Las cuentas de siempre con [total] de plata en una sola: los pagos no
 /// cambian, así se ve el Inicio cuando no alcanza.
@@ -45,6 +54,7 @@ final List<AppScreen> homeScreens = [
     Routes.home,
     overrides: [_withOnly(4450000)],
   ),
+  AppScreen('10e-inicio-meses-vencidos', Routes.home, overrides: [_owing(6)]),
   AppScreen(
     '10d-inicio-otro-dia',
     Routes.home,
@@ -72,6 +82,12 @@ final List<AppScreen> homeScreens = [
     settle: false,
     overrides: [accountsAre(() => const Stream.empty())],
   ),
+  AppScreen(
+    '15b-inicio-carga-lenta',
+    Routes.home,
+    overrides: [accountsAre(() => const Stream.empty())],
+    act: waitTooLong,
+  ),
   ..._planScreens,
   const AppScreen('17-planes', Routes.planning),
   const AppScreen('17b-planes-pagos', Routes.payments),
@@ -88,6 +104,11 @@ final List<AppScreen> homeScreens = [
   const AppScreen('43-meta-nueva', Routes.newGoal),
   AppScreen('44-meta-aportar', Routes.contribute('g-emergencia')),
   const AppScreen('45-recurrentes', Routes.recurring),
+  AppScreen(
+    '97b-avisos-meses-vencidos',
+    Routes.notifications,
+    overrides: [_owing(6)],
+  ),
 ];
 
 /// Hojas, pasos y estados de Planes.
@@ -113,6 +134,31 @@ final List<AppScreen> _planScreens = [
     act: (t) async {
       await _tapBelow(t, find.text('Arriendo'));
       await tapOn(t, find.text('Ya lo pagué'));
+    },
+  ),
+  AppScreen(
+    '17p-pagos-2-meses-vencidos',
+    Routes.payments,
+    overrides: [_owing(2)],
+  ),
+  AppScreen(
+    '17q-pagos-6-meses-vencidos',
+    Routes.payments,
+    overrides: [_owing(6)],
+  ),
+  AppScreen(
+    '17r-pago-6-meses-vencidos',
+    Routes.payments,
+    overrides: [_owing(6)],
+    act: _openOwed,
+  ),
+  AppScreen(
+    '17s-pago-cual-mes',
+    Routes.payments,
+    overrides: [_owing(6)],
+    act: (t) async {
+      await _openOwed(t);
+      await tapOn(t, find.text('Ya pagué uno'));
     },
   ),
   AppScreen(
@@ -160,6 +206,12 @@ final List<AppScreen> _planScreens = [
     Routes.payments,
     overrides: [taxDocumentProvider.overrideWith(_KnownDocument.new)],
     act: (t) => _scrollTo(t, find.text('Todo lo de impuestos')),
+  ),
+  AppScreen(
+    '17o-metas-carga-lenta',
+    Routes.goals,
+    overrides: [goalsProvider.overrideWith((ref) => const Stream.empty())],
+    act: waitTooLong,
   ),
   AppScreen('40b-presupuesto-pasado', Routes.budget('b-suscripciones')),
   AppScreen('40c-presupuesto-ya-no-existe', Routes.budget('nada')),
@@ -241,12 +293,42 @@ final List<AppScreen> _planScreens = [
     },
   ),
   AppScreen('44d-meta-aportar-ya-no-existe', Routes.contribute('nada')),
+  // El aviso con que se puede deshacer, ya de vuelta en la meta.
+  AppScreen(
+    '44e-meta-separada',
+    Routes.goal('g-emergencia'),
+    act: (t) async {
+      await tapOn(t, find.text('Separar plata'));
+      await _tapBelow(t, find.text('Todo lo que falta'));
+      await tapOn(t, find.text(r'Separar $2.280.000'));
+      await tapOn(t, find.text('Ver mi meta'));
+    },
+  ),
   AppScreen(
     '45b-recurrente-historial',
     Routes.recurring,
     act: (t) => _tapBelow(t, find.text('Netflix')),
   ),
 ];
+
+/// Los pagos fijos de siempre y uno que lleva [months] meses sin pagar.
+Override _owing(int months) => commitmentsProvider.overrideWith(
+  (ref) => MockCommitmentsRepository(now: () => testNow, latency: Duration.zero)
+      .watch()
+      .map(
+        (all) => [
+          ...all,
+          Commitment(
+            id: 'administracion',
+            title: 'Administración del edificio',
+            amount: 320000,
+            due: DateTime(testNow.year, testNow.month - months + 1, 5),
+            ownership: Ownership.personal,
+            kind: CommitmentKind.bill,
+          ),
+        ],
+      ),
+);
 
 /// Las cuentas de siempre, con el pago mínimo de las tarjetas ya hecho.
 Override _minimumPaid() => accountsAre(
@@ -298,6 +380,10 @@ Future<void> _scrollTo(WidgetTester t, Finder f) async {
   await Scrollable.ensureVisible(t.element(f.first), alignment: 0.5);
   await t.pumpAndSettle();
 }
+
+/// Abre el pago que lleva varios meses sin pagar (ver [_owing]).
+Future<void> _openOwed(WidgetTester t) =>
+    _tapBelow(t, find.textContaining('meses vencidos'));
 
 Future<void> _tapBelow(WidgetTester t, Finder f) async {
   await _scrollTo(t, f);

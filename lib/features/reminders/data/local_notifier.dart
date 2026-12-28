@@ -131,6 +131,7 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
       accounts: accounts,
       commitments: commitments,
       scope: Scope.all,
+      now: now,
     ),
     invoices: invoices,
     investments: investments,

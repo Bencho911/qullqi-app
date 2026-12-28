@@ -11,6 +11,7 @@ import 'package:inti/features/sales/data/sales_repositories.dart';
 
 import '../actions.dart';
 import 'app_screen.dart';
+import 'inicio_planes.dart' show waitTooLong;
 
 /// Escribe un PIN y espera a que se revise.
 Future<void> _pin(WidgetTester t, String pin) async {
@@ -311,6 +312,12 @@ final List<AppScreen> accessScreens = [
         (_) => Stream.error(Exception('sin respuesta')),
       ),
     ],
+  ),
+  AppScreen(
+    '98g-mis-datos-carga-lenta',
+    Routes.myData,
+    overrides: [quotesProvider.overrideWith((_) => const Stream.empty())],
+    act: waitTooLong,
   ),
   const AppScreen('99-enlace-roto', '/no-existe'),
   const AppScreen('99b-galeria', Routes.gallery),

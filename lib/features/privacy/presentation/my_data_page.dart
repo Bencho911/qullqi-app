@@ -87,6 +87,7 @@ class MyDataPage extends ConsumerWidget {
     final counts = data.value?.export.counts ?? const <String, int>{};
     final movements = counts['movimientos'] ?? 0;
     final document = ref.watch(taxDocumentProvider);
+    final loading = !data.hasValue && !data.hasError;
     return AppPage(
       title: 'Tu información en Inti',
       subtitle: 'Es tuya: mírala, llévate una copia o elimínala.',
@@ -106,19 +107,26 @@ class MyDataPage extends ConsumerWidget {
             FactRow('Celular', user.phone),
             if (document != null)
               FactRow('Documento para impuestos', document.masked),
-            RowTile(
-              title: 'Lo que has registrado',
-              subtitle: switch (data) {
-                AsyncValue(hasValue: true) => _summary(counts),
-                AsyncError() => 'No pudimos cargarlo.',
-                _ => 'Cargando…',
-              },
-              enabled: counts.isNotEmpty,
-              onTap: () => unawaited(_showAll(context, counts)),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                RowTile(
+                  title: 'Lo que has registrado',
+                  subtitle: switch (data) {
+                    AsyncValue(hasValue: true) => _summary(counts),
+                    AsyncError() => 'No pudimos cargarlo.',
+                    _ => 'Cargando…',
+                  },
+                  enabled: counts.isNotEmpty,
+                  onTap: () => unawaited(_showAll(context, counts)),
+                ),
+                // Son muchas fuentes: basta con que una no responda.
+                if (loading) const SlowLoad(),
+              ],
             ),
           ],
         ),
-        if (data.hasError && !data.hasValue)
+        if (data.failed)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.lg),
             child: InlineNotice(
@@ -128,13 +136,14 @@ class MyDataPage extends ConsumerWidget {
                   'Puede ser tu internet o una falla nuestra. No sacamos la '
                   'copia hasta tenerlos todos, para que no salga incompleta.',
               actionLabel: 'Reintentar',
+              busyLabel: data.isLoading ? 'Cargando…' : null,
               onAction: () => retryAll(ref, myDataSources),
             ),
           ),
         SettingsBlock(
           title: 'Saca una copia',
           // Una copia a medias parece completa y no lo es.
-          note: data.isLoading && !data.hasValue
+          note: loading
               ? 'Podrás sacarla cuando carguen todos tus datos.'
               : 'Lleva información de tu plata: envíala solo a quien le '
                     'tengas confianza.',
