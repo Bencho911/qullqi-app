@@ -28,7 +28,7 @@ const _tips = [0, 10, 15];
 const int _maxPeople = 12;
 
 /// Con menos alto que esto, los datos van apretados y sin dibujo.
-const double _tall = 740;
+const double _tall = 780;
 
 /// Dividir una cuenta: se escribe el valor y arriba se ve, al instante, cuánto
 /// pone cada persona. Después se comparte o se anota quién te debe.
