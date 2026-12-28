@@ -61,8 +61,8 @@ class MonthSection extends StatelessWidget {
         SectionNote(
           f.typicalDaily == null
               // Sin decir cuál: el 28, en una semana ya es otro.
-              ? 'Con una semana de movimientos te decimos cuánto gastas en un '
-                    'día típico y con cuánto terminarías el mes.'
+              ? 'Con una semana de movimientos recientes te decimos cuánto '
+                    'gastas en un día típico y con cuánto terminarías el mes.'
               : later > 0
               ? 'Lo que quedaría el $last no descuenta ${Cop.format(later)} '
                     'que vencen después.'
