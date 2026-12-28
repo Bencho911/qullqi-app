@@ -191,13 +191,15 @@ void main() {
       // Un día de cada siete se deja pasar.
       expect(known.lost('nequi', oct1, DateTime(2026, 10, 11)), isFalse);
       expect(known.lost('bbva', oct1, _now), isFalse);
-      // Lo que se siguió anotando a mano en ella también cuenta.
-      final noted = KnownDays.of(
-        [...all, ..._daily(10, 11, 23)],
-        _now,
-        accounts: accounts,
+      // Lo que se siguió anotando a mano en ella también cuenta; un gasto
+      // suelto no dice qué pasó el resto del mes.
+      KnownDays noting(List<Transaction> byHand) =>
+          KnownDays.of([...all, ...byHand], _now, accounts: accounts);
+      expect(noting(_daily(10, 11, 23)).lost('nequi', oct1, _now), isFalse);
+      expect(
+        noting([_spent(DateTime(2026, 10, 23))]).lost('nequi', oct1, _now),
+        isTrue,
       );
-      expect(noted.lost('nequi', oct1, _now), isFalse);
     });
 
     test('quien anota poco no se ha ido', () {
@@ -406,6 +408,88 @@ void main() {
       expect(summaryText(expired), isNot(contains('menos que')));
       expect(expired.changes, isEmpty);
       expect(comparisonText(november(null)), startsWith('Gastaste'));
+    });
+
+    test('ni dos meses a los que les falta el mismo banco', () {
+      final jan2 = DateTime(2027, 1, 2);
+      // A Nequi se le venció el permiso en octubre y no se ha reconectado.
+      final all = [
+        ..._bank(10, 1, 20),
+        for (final m in [10, 11, 12])
+          for (var d = 1; d <= 28; d += 3)
+            _spent(
+              DateTime(2026, m, d, 8),
+              account: 'bbva',
+              amount: 1000 * m * d,
+              source: TransactionSource.synced,
+            ),
+      ];
+      final known = KnownDays.of(
+        all,
+        jan2,
+        accounts: [
+          _account('nequi', stopped: DateTime(2026, 10, 20, 20)),
+          _account('bbva'),
+        ],
+      );
+      final december = monthSummary(
+        all,
+        DateTime(2026, 12),
+        jan2,
+        Scope.all,
+        known: known,
+      );
+      expect(december.seen, isFalse);
+      expect(comparisonText(december), isNull);
+      // Tampoco dicen cuánto se suele gastar.
+      final habit = SpendingHabit.of(
+        'mercado',
+        Ownership.personal,
+        all,
+        jan2,
+        known: known,
+      );
+      expect((habit.typical, habit.lastMonth), (null, 0));
+    });
+
+    test('ni con una cuenta que empezó a verse a mitad del otro mes', () {
+      final nov30 = DateTime(2026, 11, 30, 19);
+      // El segundo banco se conectó el 20 de octubre.
+      final all = [
+        for (var d = 1; d <= 31; d++)
+          _spent(
+            DateTime(2026, 10, d),
+            account: 'bbva',
+            source: TransactionSource.synced,
+          ),
+        for (var d = 1; d <= 30; d++)
+          _spent(
+            DateTime(2026, 11, d),
+            account: 'bbva',
+            source: TransactionSource.synced,
+          ),
+        for (var d = 20; d <= 31; d++) _spent(DateTime(2026, 10, d, 9)),
+        for (var d = 1; d <= 30; d++) _spent(DateTime(2026, 11, d, 9)),
+      ];
+      PeriodSummary of(List<Transaction> list) => monthSummary(
+        list,
+        nov30,
+        nov30,
+        Scope.all,
+        known: KnownDays.of(
+          list,
+          nov30,
+          accounts: [_account('nequi'), _account('bbva')],
+        ),
+      );
+      expect((of(all).seen, of(all).comparable), (true, false));
+      // Un café en efectivo no quita la comparación.
+      final coffee = [
+        for (final t in all)
+          if (t.accountId == 'bbva') t,
+        _spent(DateTime(2026, 11, 29), amount: 6000, account: 'efectivo'),
+      ];
+      expect(of(coffee).comparable, isTrue);
     });
 
     test('la primera semana tampoco', () {

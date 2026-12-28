@@ -13,7 +13,12 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// conocen, o comparar con un mes visto a medias, da cifras que nadie gastó.
 @immutable
 class KnownDays {
-  const KnownDays._(this._since, this._spans, [this._stopped = const {}]);
+  const KnownDays._(
+    this._since,
+    this._spans, [
+    this._partly = const {},
+    this._expired = const {},
+  ]);
 
   /// Desde [day] se sabe todo.
   KnownDays.since(DateTime day) : this._(dateOnly(day), const []);
@@ -32,21 +37,22 @@ class KnownDays {
     final days = <int, DateTime>{};
     final statements = <(String, int, int), _Span>{};
     final banks = <String, _Span>{};
-    // Lo último de cada cuenta, venga de donde venga.
-    final latest = <String, DateTime>{};
+    // Los días en que se anotó algo a mano en cada cuenta.
+    final byHand = <String, Map<int, DateTime>>{};
     final tomorrow = dayAfter(now);
     for (final t in all) {
       final d = t.date;
       // Una fecha futura está mal puesta. Se mira el día y no la hora: [now] es
       // de cuando se abrió la app.
       if (!d.isBefore(tomorrow)) continue;
-      if (latest[t.accountId]?.isBefore(d) ?? true) latest[t.accountId] = d;
       if (t.source == TransactionSource.synced) {
         banks[t.accountId] = _with(banks[t.accountId], d);
         continue;
       }
       if (t.source != TransactionSource.imported) {
-        days[(d.year * 100 + d.month) * 100 + d.day] ??= dateOnly(d);
+        final key = (d.year * 100 + d.month) * 100 + d.day;
+        final day = days[key] ??= dateOnly(d);
+        (byHand[t.accountId] ??= {})[key] = day;
         continue;
       }
       final key = (t.accountId, d.year, d.month);
@@ -56,8 +62,13 @@ class KnownDays {
     // mueva poco: ahí no hay huecos. El que dejó de actualizarse, solo hasta
     // ese día.
     DateTime? synced;
-    final stopped = <String, DateTime>{};
     final over = <_Span>[];
+    // De las que no se sabe todo: la de un banco que dejó de actualizarse, la
+    // que solo se conoce por extractos y la que se lleva a mano.
+    final partly = <String, List<_Span>>{
+      for (final id in {for (final k in statements.keys) k.$1, ...byHand.keys})
+        if (!banks.containsKey(id)) id: [],
+    };
     for (final MapEntry(key: id, value: seen) in banks.entries) {
       final from = dateOnly(seen.from);
       final until = _stoppedOn(id, seen.to, accounts);
@@ -65,9 +76,22 @@ class KnownDays {
         if (synced == null || from.isBefore(synced)) synced = from;
         continue;
       }
-      over.add((from: from, to: dateOnly(until)));
-      // Lo que se siguió anotando a mano en ella también se sabe.
-      stopped[id] = latest[id]!.isAfter(until) ? latest[id]! : until;
+      final span = (from: from, to: dateOnly(until));
+      over.add(span);
+      partly[id] = [span];
+    }
+    for (final MapEntry(key: (id, _, _), value: s) in statements.entries) {
+      partly[id]?.add(_stretched(s, now));
+    }
+    // Lo que se siguió anotando a mano en ellas también se sabe, si de verdad
+    // se siguió: un gasto suelto no dice qué pasó el resto del mes.
+    for (final MapEntry(key: id, value: spans) in partly.entries) {
+      final own = [...?byHand[id]?.values]..sort();
+      final (:since, :before) = _seasons(own, now);
+      spans.addAll([
+        ...before,
+        if (since != null) (from: since, to: dateOnly(now)),
+      ]);
     }
     final (:since, :before) = _seasons(days.values.toList()..sort(), now);
     return KnownDays._(
@@ -77,7 +101,11 @@ class KnownDays {
         ...over,
         for (final s in statements.values) _stretched(s, now),
       ],
-      stopped,
+      partly,
+      {
+        for (final a in accounts ?? const <Account>[])
+          if (a.status == ConnectionStatus.needsReconnect) a.id,
+      },
     );
   }
 
@@ -89,8 +117,11 @@ class KnownDays {
   /// dejó de actualizarse.
   final List<_Span> _spans;
 
-  /// Las cuentas de esos bancos, y hasta cuándo se sabe qué pasó en cada una.
-  final Map<String, DateTime> _stopped;
+  /// Las cuentas de las que no se sabe todo, y lo que se sabe de cada una.
+  final Map<String, List<_Span>> _partly;
+
+  /// Las que esperan a que se renueve su permiso.
+  final Set<String> _expired;
 
   static const int _week = 7;
 
@@ -200,15 +231,26 @@ class KnownDays {
     return countIn(from, to) * _week >= days * (_week - 1);
   }
 
-  /// Si la cuenta [accountId] dejó de actualizarse y de [from] a [to] le faltan
-  /// más días de los que se dejan pasar en [covers]: lo que se gastó ahí con
-  /// ella no está, aunque otro banco siga al día.
+  /// Si de la cuenta [accountId] faltan, de [from] a [to], más días de los que
+  /// se dejan pasar en [covers]: lo que se gastó ahí con ella no está, aunque
+  /// otra siga al día.
   bool lost(String accountId, DateTime from, DateTime to) {
-    final until = _stopped[accountId];
-    if (until == null || until.isAfter(to)) return false;
+    final spans = _partly[accountId];
+    if (spans == null) return false;
     final days = daysBetween(from, to) + 1;
-    return math.min(days, daysBetween(until, to)) * _week > days;
+    final missing = [for (var i = 0; i < days; i++) dayAfter(from, i)]
+        .where(
+          (d) => !spans.any((s) => !d.isBefore(s.from) && !d.isAfter(s.to)),
+        )
+        .length;
+    return missing * _week > days;
   }
+
+  /// Si además es porque se le venció el permiso. Se siguió gastando con ella,
+  /// y eso falta en todo lo que vino después: aunque en ninguno de los dos
+  /// periodos que se comparan se vea nada de ella.
+  bool waits(String accountId, DateTime from, DateTime to) =>
+      _expired.contains(accountId) && lost(accountId, from, to);
 }
 
 typedef _Span = ({DateTime from, DateTime to});

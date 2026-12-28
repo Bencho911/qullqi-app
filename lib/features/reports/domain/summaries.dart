@@ -94,12 +94,32 @@ class PeriodSummary {
     }
 
     final days = known ?? KnownDays.of(all, now);
-    // De los dos lados: si a este periodo le faltan días, o un banco con el que
-    // gastaba dejó de actualizarse, parecería que gastó menos.
-    final seen =
-        days.covers(start, end) &&
-        !previous.any((t) => days.lost(t.accountId, start, end));
-    final comparable = seen && days.covers(prevStart, prevEnd);
+    final used = {
+      for (final t in counted)
+        if (t.isExpense) t.accountId,
+    };
+    // Si a un periodo le faltan días, o la cuenta con que se gastó en el otro,
+    // parecería que gastó menos. Como con los días, se deja pasar una séptima
+    // parte: un café en efectivo no quita la comparación.
+    bool whole(DateTime from, DateTime to, Iterable<Transaction> other) {
+      if (!days.covers(from, to)) return false;
+      if (used.any((id) => days.waits(id, from, to))) return false;
+      final lost = {
+        for (final id in used)
+          if (days.lost(id, from, to)) id,
+      };
+      if (lost.isEmpty) return true;
+      var all = 0;
+      var gone = 0;
+      for (final t in other) {
+        all += t.amount;
+        if (lost.contains(t.accountId)) gone += t.amount;
+      }
+      return gone * 7 <= all;
+    }
+
+    final seen = whole(start, end, previous);
+    final comparable = seen && whole(prevStart, prevEnd, expenses);
     final spent = perCategory(expenses);
     final before = perCategory(previous);
     final ranked = spent.entries.toList()

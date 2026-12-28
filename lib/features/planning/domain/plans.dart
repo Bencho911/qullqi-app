@@ -147,22 +147,26 @@ class SpendingHabit {
     KnownDays? known,
   }) {
     final days = known ?? KnownDays.of(txs, now);
-    int inMonth(DateTime m) => txs
-        .where(
-          (t) =>
-              t.isExpense &&
-              t.ownership == ownership &&
-              t.categoryId == categoryId &&
-              _sameMonth(t.date, m),
-        )
-        .fold(0, (s, t) => s + t.amount);
+    final own = [
+      for (final t in txs)
+        if (t.isExpense &&
+            t.ownership == ownership &&
+            t.categoryId == categoryId)
+          t,
+    ];
+    int inMonth(DateTime m) =>
+        own.where((t) => _sameMonth(t.date, m)).fold(0, (s, t) => s + t.amount);
+    final accounts = {for (final t in own) t.accountId};
+    bool whole(DateTime from, DateTime to) =>
+        days.covers(from, to) &&
+        !accounts.any((id) => days.waits(id, from, to));
 
     // Solo los meses que Inti vio completos. Con medio octubre, el tope saldría
     // a la mitad, y dividir por uno que no conoce diría que se gasta menos.
     final totals = [
       for (var k = 1; k <= habitMonths; k++)
         if (DateTime(now.year, now.month - k) case final month
-            when days.covers(month, DateTime(month.year, month.month + 1, 0)))
+            when whole(month, DateTime(month.year, month.month + 1, 0)))
           (monthsAgo: k, spent: inMonth(month)),
     ];
     // Con un solo mes de gasto no hay costumbre: puede ser algo de una vez.
