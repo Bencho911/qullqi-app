@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -26,9 +27,9 @@ Future<DateTime?> pickDate(
   if (!context.isApple) {
     // En un teléfono angosto y con letra grande los días no caben en su casilla
     // y se leen a medias: ahí la fecha se escribe.
-    final cramped =
-        MediaQuery.textScalerOf(context).scale(10) >= 15 &&
-        MediaQuery.sizeOf(context).width < 380;
+    final width = MediaQuery.sizeOf(context).width;
+    final letter = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final cramped = letter >= 1.5 && width < 380;
     return withoutDoubleTap(
       context,
       () => showDatePicker(
@@ -39,6 +40,9 @@ Future<DateTime?> pickDate(
         initialDate: from,
         firstDate: first,
         lastDate: last,
+        calendarDelegate: width / letter < 360
+            ? const _ShortMonths()
+            : const GregorianCalendarDelegate(),
         helpText: title,
         confirmText: 'Elegir fecha',
         cancelText: 'Cerrar',
@@ -85,4 +89,14 @@ Future<DateTime?> pickDate(
       ],
     ),
   );
+}
+
+/// El mes corto ("dic 2026"): en un teléfono angosto o con letra grande,
+/// "diciembre de 2026" no cabe entre las flechas y se perdía el año.
+class _ShortMonths extends GregorianCalendarDelegate {
+  const _ShortMonths();
+
+  @override
+  String formatMonthYear(DateTime date, MaterialLocalizations localizations) =>
+      '${Dates.month(date).substring(0, 3)} ${date.year}';
 }
