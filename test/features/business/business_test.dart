@@ -395,6 +395,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Registrando el pago…'), findsOneWidget);
+      // El ingreso ya se anotó: no se pregunta si ese es el pago.
+      expect(find.text('Parece que ya te pagó'), findsNothing);
       await tester.tap(find.text('Registrando el pago…'));
       await tester.pumpAndSettle();
       expect(find.text('¿A qué cuenta entró la plata?'), findsNothing);

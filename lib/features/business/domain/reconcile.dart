@@ -182,17 +182,21 @@ List<ReconcileSuggestion> suggestMatches({
   Set<String> dismissed = const {},
 }) {
   final paid = invoices.where((i) => i.paidOn != null).toList();
+  final open = invoices.where((i) => i.paidOn == null).toList()
+    ..sort((a, b) => a.issued.compareTo(b.issued));
+  // Un "ya me pagaron" que se está guardando: el ingreso ya se anotó y la
+  // factura todavía se debe. No es una pista, es lo que se acaba de decir.
+  final saving = {for (final i in open) invoicePaymentId(i.id)};
   final deposits = transactions
       .where(
         (t) =>
             t.isIncome &&
             t.ownership == Ownership.business &&
+            !saving.contains(t.id) &&
             // Ya pagó otra: con dos facturas iguales, no vale para ambas.
             invoicesPaidBy(t, paid).isEmpty,
       )
       .toList();
-  final open = invoices.where((i) => i.paidOn == null).toList()
-    ..sort((a, b) => a.issued.compareTo(b.issued));
   final candidates = <_Candidate>[
     for (final (order, i) in open.indexed)
       for (final d in deposits)

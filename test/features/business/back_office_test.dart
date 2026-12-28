@@ -226,6 +226,28 @@ void main() {
       );
     });
 
+    test('el cobro que se está guardando no es una pista', () {
+      // El ingreso ya se anotó y la factura todavía se debe. Tampoco sirve para
+      // otra igual.
+      final g = invoice('2', 'Café Origen S.A.S.', 900000, f.issued);
+      final d = deposit(
+        invoicePaymentId(f.id),
+        'Pago Café Origen S.A.S.',
+        1071000,
+        now,
+        note: paymentNote(f),
+      );
+      expect(
+        suggestMatches(invoices: [f, g], transactions: [d], now: now),
+        isEmpty,
+      );
+      // Esa factura se eliminó y se hizo otra vez: ahí sí puede ser su pago.
+      expect(
+        suggestMatches(invoices: [g], transactions: [d], now: now).single.id,
+        '2:${d.id}',
+      );
+    });
+
     test('una factura pagada o una sugerencia descartada no vuelve', () {
       final paid = f.paid(DateTime(2026, 10, 20));
       final d = deposit('d', 'x', 1071000, DateTime(2026, 10, 22));
