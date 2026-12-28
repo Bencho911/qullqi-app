@@ -9,12 +9,12 @@ class NotFoundPage extends StatelessWidget {
   const NotFoundPage({super.key});
 
   @override
-  Widget build(BuildContext context) => AppPage(
+  Widget build(BuildContext context) => AppPage.sky(
     title: 'Enlace no encontrado',
-    showTitle: false,
+    header: const SizedBox.shrink(),
     children: [
       StateView(
-        mood: StateMood.error,
+        mood: StateMood.nothing,
         title: 'Este enlace no lleva a ninguna parte',
         message: 'Puede estar vencido o mal copiado. Tus datos están bien.',
         actionLabel: 'Ir al inicio',
