@@ -45,6 +45,7 @@ final invoicesRepositoryProvider = Provider<InvoicesRepository>((ref) {
   final repo = MockInvoicesRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -55,8 +56,14 @@ final invoicesProvider = StreamProvider<List<Invoice>>(
 );
 
 class MockInvoicesRepository implements InvoicesRepository {
-  MockInvoicesRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockInvoicesRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;

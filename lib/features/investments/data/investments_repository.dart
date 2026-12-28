@@ -67,6 +67,7 @@ final investmentsRepositoryProvider = Provider<InvestmentsRepository>((ref) {
   final repo = MockInvestmentsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -79,8 +80,11 @@ final investmentsProvider = StreamProvider<List<Investment>>(
 
 /// Datos de prueba en memoria.
 class MockInvestmentsRepository implements InvestmentsRepository {
-  MockInvestmentsRepository({required this.now, required this.latency})
-    : _items = _seed(now());
+  MockInvestmentsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _items = demo ? _seed(now()) : const [];
 
   final DateTime Function() now;
   final Duration latency;

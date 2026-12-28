@@ -84,6 +84,7 @@ final accountsRepositoryProvider = Provider<AccountsRepository>((ref) {
   final repo = MockAccountsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -113,8 +114,11 @@ final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
 
 /// Datos de prueba en memoria, coherentes con el resto de la app.
 class MockAccountsRepository implements AccountsRepository {
-  MockAccountsRepository({required this.now, required this.latency})
-    : _items = _seed(now());
+  MockAccountsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _items = demo ? _seed(now()) : const [];
 
   final DateTime Function() now;
   final Duration latency;

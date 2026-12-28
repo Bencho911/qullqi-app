@@ -48,6 +48,7 @@ final billsRepositoryProvider = Provider<BillsRepository>((ref) {
   final repo = MockBillsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -58,8 +59,14 @@ final billsProvider = StreamProvider<List<Bill>>(
 );
 
 class MockBillsRepository implements BillsRepository {
-  MockBillsRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockBillsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;
@@ -179,6 +186,7 @@ final accountantRepositoryProvider = Provider<AccountantRepository>((ref) {
   final repo = MockAccountantRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -189,8 +197,14 @@ final accountantInvitesProvider = StreamProvider<List<AccountantInvite>>(
 );
 
 class MockAccountantRepository implements AccountantRepository {
-  MockAccountantRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockAccountantRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;

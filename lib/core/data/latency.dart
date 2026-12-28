@@ -6,3 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final mockLatencyProvider = Provider<Duration>(
   (ref) => const Duration(milliseconds: 700),
 );
+
+/// Si los repositorios de prueba empiezan con la demostración o vacíos, como
+/// para quien acaba de crear su cuenta:
+/// `flutter run --dart-define=INTI_DEMO=false`.
+final demoDataProvider = Provider<bool>(
+  (ref) => const bool.fromEnvironment('INTI_DEMO', defaultValue: true),
+);

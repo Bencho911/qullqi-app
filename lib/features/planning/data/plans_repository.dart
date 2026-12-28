@@ -49,6 +49,7 @@ final plansRepositoryProvider = Provider<PlansRepository>((ref) {
   final repo = MockPlansRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -63,8 +64,12 @@ final goalsProvider = StreamProvider<List<Goal>>(
 );
 
 class MockPlansRepository implements PlansRepository {
-  MockPlansRepository({required this.now, required this.latency})
-    : _goals = _seedGoals(now());
+  MockPlansRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _goals = demo ? _seedGoals(now()) : const [],
+       _budgets = demo ? _seedBudgets : const [];
 
   final DateTime Function() now;
   final Duration latency;
@@ -76,38 +81,7 @@ class MockPlansRepository implements PlansRepository {
   /// Lo que se separó con cada `requestId`, para quitar justo eso.
   final Map<String, Contribution> _separated = {};
 
-  List<Budget> _budgets = const [
-    Budget(
-      id: 'b-mercado',
-      categoryId: 'mercado',
-      limit: 100000,
-      ownership: Ownership.personal,
-    ),
-    Budget(
-      id: 'b-transporte',
-      categoryId: 'transporte',
-      limit: 150000,
-      ownership: Ownership.personal,
-    ),
-    Budget(
-      id: 'b-salidas',
-      categoryId: 'salidas',
-      limit: 20000,
-      ownership: Ownership.personal,
-    ),
-    Budget(
-      id: 'b-suscripciones',
-      categoryId: 'suscripciones',
-      limit: 30000,
-      ownership: Ownership.personal,
-    ),
-    Budget(
-      id: 'b-software',
-      categoryId: 'software',
-      limit: 150000,
-      ownership: Ownership.business,
-    ),
-  ];
+  List<Budget> _budgets;
   List<Goal> _goals;
 
   final _budgetChanges = StreamController<List<Budget>>.broadcast();
@@ -237,6 +211,39 @@ class MockPlansRepository implements PlansRepository {
     unawaited(_budgetChanges.close());
     unawaited(_goalChanges.close());
   }
+
+  static const List<Budget> _seedBudgets = [
+    Budget(
+      id: 'b-mercado',
+      categoryId: 'mercado',
+      limit: 100000,
+      ownership: Ownership.personal,
+    ),
+    Budget(
+      id: 'b-transporte',
+      categoryId: 'transporte',
+      limit: 150000,
+      ownership: Ownership.personal,
+    ),
+    Budget(
+      id: 'b-salidas',
+      categoryId: 'salidas',
+      limit: 20000,
+      ownership: Ownership.personal,
+    ),
+    Budget(
+      id: 'b-suscripciones',
+      categoryId: 'suscripciones',
+      limit: 30000,
+      ownership: Ownership.personal,
+    ),
+    Budget(
+      id: 'b-software',
+      categoryId: 'software',
+      limit: 150000,
+      ownership: Ownership.business,
+    ),
+  ];
 
   static List<Goal> _seedGoals(DateTime now) {
     DateTime monthsAgo(int m, int day) =>

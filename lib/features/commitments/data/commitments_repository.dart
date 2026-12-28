@@ -14,6 +14,7 @@ final commitmentsRepositoryProvider = Provider<CommitmentsRepository>(
   (ref) => MockCommitmentsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   ),
 );
 
@@ -22,14 +23,23 @@ final commitmentsProvider = StreamProvider<List<Commitment>>(
 );
 
 class MockCommitmentsRepository implements CommitmentsRepository {
-  MockCommitmentsRepository({required this.now, required this.latency});
+  MockCommitmentsRepository({
+    required this.now,
+    required this.latency,
+    this.demo = true,
+  });
 
   final DateTime Function() now;
   final Duration latency;
+  final bool demo;
 
   @override
   Stream<List<Commitment>> watch() async* {
     await Future<void>.delayed(latency);
+    if (!demo) {
+      yield const [];
+      return;
+    }
     final today = dateOnly(now());
     DateTime inDays(int d) => today.add(Duration(days: d));
     yield [

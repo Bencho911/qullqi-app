@@ -113,6 +113,7 @@ final groupsRepositoryProvider = Provider<GroupsRepository>((ref) {
   final repo = MockGroupsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -131,16 +132,25 @@ final settlementsProvider = StreamProvider<List<Settlement>>(
 );
 
 class MockGroupsRepository implements GroupsRepository {
-  MockGroupsRepository({required this.now, required this.latency})
-    : _groups = MemoryList(initial: _seedGroups(now()), latency: latency),
-      _expenses = _Undoable(
-        MemoryList(initial: _seedExpenses(now()), latency: latency),
-        (e) => e.id,
-      ),
-      _settlements = _Undoable(
-        MemoryList(initial: [], latency: latency),
-        (s) => s.id,
-      );
+  MockGroupsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _groups = MemoryList(
+         initial: demo ? _seedGroups(now()) : const [],
+         latency: latency,
+       ),
+       _expenses = _Undoable(
+         MemoryList(
+           initial: demo ? _seedExpenses(now()) : const [],
+           latency: latency,
+         ),
+         (e) => e.id,
+       ),
+       _settlements = _Undoable(
+         MemoryList(initial: [], latency: latency),
+         (s) => s.id,
+       );
 
   final DateTime Function() now;
   final Duration latency;
@@ -458,6 +468,7 @@ final debtsRepositoryProvider = Provider<DebtsRepository>((ref) {
   final repo = MockDebtsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -468,11 +479,14 @@ final personDebtsProvider = StreamProvider<List<PersonDebt>>(
 );
 
 class MockDebtsRepository implements DebtsRepository {
-  MockDebtsRepository({required this.now, required this.latency})
-    : _store = _Undoable(
-        MemoryList(initial: _seed(now()), latency: latency),
-        (d) => d.id,
-      );
+  MockDebtsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = _Undoable(
+         MemoryList(initial: demo ? _seed(now()) : const [], latency: latency),
+         (d) => d.id,
+       );
 
   final DateTime Function() now;
   final Duration latency;
@@ -618,6 +632,7 @@ final sharedGoalsRepositoryProvider = Provider<SharedGoalsRepository>((ref) {
   final repo = MockSharedGoalsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -628,8 +643,14 @@ final sharedGoalsProvider = StreamProvider<List<SharedGoal>>(
 );
 
 class MockSharedGoalsRepository implements SharedGoalsRepository {
-  MockSharedGoalsRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockSharedGoalsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;

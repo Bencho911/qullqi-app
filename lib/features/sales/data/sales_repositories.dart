@@ -52,6 +52,7 @@ final quotesRepositoryProvider = Provider<QuotesRepository>((ref) {
   final repo = MockQuotesRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -62,8 +63,14 @@ final quotesProvider = StreamProvider<List<Quote>>(
 );
 
 class MockQuotesRepository implements QuotesRepository {
-  MockQuotesRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockQuotesRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;
@@ -225,6 +232,7 @@ final invoiceTemplatesRepositoryProvider = Provider<InvoiceTemplatesRepository>(
     final repo = MockInvoiceTemplatesRepository(
       now: ref.watch(clockProvider),
       latency: ref.watch(mockLatencyProvider),
+      demo: ref.watch(demoDataProvider),
     );
     ref.onDispose(repo.dispose);
     return repo;
@@ -236,8 +244,14 @@ final invoiceTemplatesProvider = StreamProvider<List<InvoiceTemplate>>(
 );
 
 class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
-  MockInvoiceTemplatesRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockInvoiceTemplatesRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;
@@ -356,6 +370,7 @@ final paymentLinksRepositoryProvider = Provider<PaymentLinksRepository>((ref) {
   final repo = MockPaymentLinksRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -366,8 +381,14 @@ final paymentLinksProvider = StreamProvider<List<PaymentLink>>(
 );
 
 class MockPaymentLinksRepository implements PaymentLinksRepository {
-  MockPaymentLinksRepository({required this.now, required this.latency})
-    : _store = MemoryList(initial: _seed(now()), latency: latency);
+  MockPaymentLinksRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _store = MemoryList(
+         initial: demo ? _seed(now()) : const [],
+         latency: latency,
+       );
 
   final DateTime Function() now;
   final Duration latency;
