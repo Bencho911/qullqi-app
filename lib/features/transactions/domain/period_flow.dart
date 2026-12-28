@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 
@@ -37,19 +38,23 @@ class PeriodFlow {
     this.place = '',
     this.movedIn = 0,
     this.movedOut = 0,
+    this.owner = Ownership.personal,
+    this.apart = 0,
   });
 
   /// [list] son los movimientos de la vista, de cualquier fecha. De [filter]
   /// cuentan las fechas, el tipo, las cuentas y las categorías: la cifra es de
   /// lo que la persona pidió ver. Lo que escribe en el buscador no la cambia.
   ///
-  /// [within] es la cuenta, si la lista es la de una sola.
+  /// [within] es la cuenta, si la lista es la de una sola, y [owner], de quién
+  /// es.
   factory PeriodFlow.of(
     Iterable<Transaction> list,
     TransactionFilter filter,
     DateTime now, {
     String Function(String accountId)? accountName,
     String? within,
+    Ownership? owner,
   }) {
     final inside = list.where(filter.pickerOn(now)).toList();
     final totals = FlowTotals.of(inside);
@@ -105,8 +110,12 @@ class PeriodFlow {
     };
     final amounts = <DateTime, int>{};
     var count = 0;
+    var apart = 0;
     for (final t in inside.where(counts)) {
       count++;
+      if (owner != null && !t.isTransfer && t.ownership != owner) {
+        apart += t.amount;
+      }
       final key = byMonth ? monthStart(t.date) : dateOnly(t.date);
       amounts[key] = (amounts[key] ?? 0) + t.amount;
     }
@@ -127,6 +136,8 @@ class PeriodFlow {
       place: _few(accounts, 'cuentas'),
       movedIn: movedIn,
       movedOut: movedOut,
+      owner: owner ?? Ownership.personal,
+      apart: apart,
     );
   }
 
@@ -156,6 +167,11 @@ class PeriodFlow {
   /// de una a otra de las mismas no cuentan.
   final int movedIn;
   final int movedOut;
+
+  /// De la cifra de una cuenta de [owner], lo que cuenta en la otra parte de la
+  /// plata: un gasto del negocio pagado con la cuenta personal.
+  final Ownership owner;
+  final int apart;
 
   /// Lo que cambió la plata de esas cuentas.
   int get change => totals.net + movedIn - movedOut;
@@ -232,7 +248,7 @@ class PeriodFlow {
 
   /// Qué acompaña a la cifra: lo que entró o, si se pidió ver solo una parte,
   /// en cuántos movimientos.
-  String get caption => _withReview(
+  String get caption => _complete(
     measure == FlowMeasure.spent &&
             filter.kind == null &&
             filter.categoryIds.isEmpty
@@ -241,7 +257,7 @@ class PeriodFlow {
   );
 
   /// Lo mismo para una tarjeta: ahí no entra plata, solo se gasta.
-  String get cardCaption => _withReview(
+  String get cardCaption => _complete(
     expenses > 0
         ? _counted
         : today == null
@@ -287,12 +303,18 @@ class PeriodFlow {
     return '$_until, en ${count == 1 ? one : '$count $many'}.';
   }
 
-  /// Lo que parece un traslado no suma hasta que la persona responda. Se dice
-  /// al lado de la cifra: si no, no cuadra con la lista de abajo.
-  String _withReview(String text) => switch (totals.toReviewCount) {
-    0 => text,
-    final n => '$text Sin contar $n por revisar.',
-  };
+  /// Con lo que hace falta para que la cifra cuadre con la lista de abajo y con
+  /// las demás: lo que parece un traslado no suma hasta que la persona
+  /// responda, y lo del negocio no está en la vista Personal.
+  String _complete(String text) {
+    final whose = owner == Ownership.personal ? 'del negocio' : 'personales';
+    final waiting = totals.toReviewCount;
+    return [
+      if (apart > 0) 'Incluye ${Cop.format(apart)} $whose.',
+      text,
+      if (waiting > 0) 'Sin contar $waiting por revisar.',
+    ].join(' ');
+  }
 
   /// El dibujo dicho en una frase, para el lector de pantalla.
   String get spoken {

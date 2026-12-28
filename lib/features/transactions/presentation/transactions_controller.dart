@@ -151,6 +151,7 @@ class TransactionsSource {
         now,
         accountName: _nameOf,
         within: within,
+        owner: accounts.where((a) => a.id == within).firstOrNull?.ownership,
       ),
       earlier: before == null ? null : monthStart(before.date),
       later: after != null

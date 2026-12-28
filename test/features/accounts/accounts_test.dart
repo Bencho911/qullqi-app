@@ -517,6 +517,38 @@ void main() {
       );
     });
 
+    testWidgets('marca lo que se pagó con ella y es del negocio', (
+      tester,
+    ) async {
+      final seed = MockTransactionsRepository(
+        now: () => testNow,
+        latency: Duration.zero,
+      );
+      final all = (await tester.runAsync(() => seed.watch().first))!;
+      await openRoute(
+        tester,
+        Routes.account('bancolombia'),
+        overrides: [
+          transactionsProvider.overrideWith(
+            (_) => Stream.value([
+              for (final t in all)
+                if (t.title.startsWith('Farmatodo'))
+                  t.copyWith(ownership: Ownership.business)
+                else
+                  t,
+            ]),
+          ),
+        ],
+      );
+      expect(find.widgetWithText(Tag, 'Negocio'), findsOneWidget);
+      await tapText(tester, 'Ver todos');
+      expect(find.widgetWithText(Tag, 'Negocio'), findsOneWidget);
+      expect(
+        find.textContaining(r'Incluye $63.200 del negocio.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('mover plata sale desde esta cuenta', (tester) async {
       await openRoute(tester, Routes.account('nequi'));
       await tapText(tester, 'Mover plata');

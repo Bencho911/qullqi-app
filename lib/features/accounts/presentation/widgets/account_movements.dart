@@ -52,6 +52,7 @@ class AccountMovements extends ConsumerWidget {
                   accounts: const [],
                   now: now,
                   within: account.id,
+                  owner: account.ownership,
                   onTap: () => context.push(Routes.transaction(t.id)),
                 ),
             ],

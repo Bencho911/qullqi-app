@@ -26,6 +26,7 @@ class TransactionTile extends StatelessWidget {
     this.showDay = true,
     this.showReview = true,
     this.within,
+    this.owner,
     this.onTap,
   });
 
@@ -50,6 +51,9 @@ class TransactionTile extends StatelessWidget {
   /// traslado sí lleva signo: a esa cuenta le entró o le salió.
   final String? within;
 
+  /// De quién es esa cuenta: lo de la otra parte de la plata se marca.
+  final Ownership? owner;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -57,6 +61,7 @@ class TransactionTile extends StatelessWidget {
     final name = movementName(t, accounts);
     final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
     final here = within;
+    final owner = this.owner;
     // El banco recibió la orden y dijo que llega hoy.
     final onItsWay = t.pending && daysBetween(t.date, now) <= 0;
     final when = [
@@ -71,7 +76,9 @@ class TransactionTile extends StatelessWidget {
     final subtitle = where.isEmpty
         ? t.category.name
         : '${where[0].toUpperCase()}${where.substring(1)}';
-    final business = showOwnership && t.ownership == Ownership.business;
+    final mark = owner != null
+        ? t.ownership != owner && !t.isTransfer
+        : showOwnership && t.ownership == Ownership.business;
     final review = t.needsReview && showReview;
     final (signed, color) = switch (t.kind) {
       TransactionKind.income => (t.amount, c.income),
@@ -99,7 +106,7 @@ class TransactionTile extends StatelessWidget {
         if (where.isNotEmpty) subtitle,
         if (onItsWay) 'En camino',
         if (review) 'Por revisar',
-        if (business) 'Negocio',
+        if (mark) t.ownership.label,
       ]),
       leading: CategoryIcon(t.category),
       title: name,
@@ -109,7 +116,13 @@ class TransactionTile extends StatelessWidget {
       tags: [
         if (onItsWay) const Tag('En camino', tone: TagTone.transfer),
         if (review) const Tag('Por revisar', tone: TagTone.transfer),
-        if (business) const Tag('Negocio', tone: TagTone.business),
+        if (mark)
+          Tag(
+            t.ownership.label,
+            tone: t.ownership == Ownership.business
+                ? TagTone.business
+                : TagTone.neutral,
+          ),
       ],
       value: Text(
         Cop.format(signed, signed: signedAmount),

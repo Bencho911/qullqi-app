@@ -190,6 +190,39 @@ void main() {
       expect(flow.place, 'Nequi');
     });
 
+    test('una cuenta: dice cuánto es de la otra parte de la plata', () {
+      final list = [
+        tx('Mercado', 100000, now),
+        tx('Papelería', 77000, now).copyWith(ownership: Ownership.business),
+        tx(
+          'Entre mis cuentas',
+          50000,
+          now,
+          kind: TransactionKind.transfer,
+        ).copyWith(ownership: Ownership.business),
+      ];
+      PeriodFlow of(Ownership owner) => PeriodFlow.of(
+        list,
+        const TransactionFilter(),
+        now,
+        within: 'nequi',
+        owner: owner,
+      );
+      expect(of(Ownership.personal).value, 177000);
+      expect(
+        of(Ownership.personal).caption,
+        startsWith(r'Incluye $77.000 del negocio. Hasta hoy'),
+      );
+      expect(
+        of(Ownership.personal).cardCaption,
+        r'Incluye $77.000 del negocio. Hasta hoy, en 2 gastos.',
+      );
+      expect(
+        of(Ownership.business).caption,
+        startsWith(r'Incluye $100.000 personales. Hasta hoy'),
+      );
+    });
+
     test('una cuenta: los traslados también le cambian la plata', () {
       final cash = tx(
         'Retiro',

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
@@ -20,6 +21,7 @@ class TransactionsList extends StatelessWidget {
     super.key,
     this.showOwnership = false,
     this.within,
+    this.owner,
   });
 
   final TransactionsView view;
@@ -27,6 +29,9 @@ class TransactionsList extends StatelessWidget {
 
   /// La cuenta que se está mirando, si la lista es de una sola.
   final String? within;
+
+  /// De quién es esa cuenta.
+  final Ownership? owner;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +52,7 @@ class TransactionsList extends StatelessWidget {
               showDay: false,
               showOwnership: showOwnership,
               within: within,
+              owner: owner,
               onTap: () => context.push(Routes.transaction(entry.id)),
             ),
             if (!last) const RowDivider(),
