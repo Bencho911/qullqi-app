@@ -325,7 +325,8 @@ String summaryText(PeriodSummary s) {
           : 'Se gastó de más: ${Cop.format(-s.saved)}',
     );
   final change = s.expenseChange;
-  if (s.previousExpense > 0 && change != 0) {
+  // Como en la pantalla: con un periodo visto a medias no se compara.
+  if (s.comparable && s.previousExpense > 0 && change != 0) {
     final than = s.ongoing
         ? 'en todo ${s.previousTitle}'
         : 'en ${s.previousTitle}';

@@ -187,6 +187,8 @@ void main() {
       expect(s.previousExpense, 8 * 45000);
       expect(s.comparable, isFalse);
       expect(comparisonText(s), isNull);
+      // Lo que se comparte tampoco compara.
+      expect(summaryText(s), isNot(contains('más que')));
       expect(s.changes, isEmpty);
       // En diciembre ya conoce noviembre completo.
       final december = DateTime(2026, 12, 3, 9);
@@ -204,6 +206,7 @@ void main() {
       final s = lastSevenDays(_daily(10, 15, 24), _now, Scope.all);
       expect(s.previousExpense, 3 * 45000);
       expect(comparisonText(s), isNull);
+      expect(summaryText(s), isNot(contains('más que')));
       final full = lastSevenDays(_daily(10, 11, 24), _now, Scope.all);
       expect(comparisonText(full), isNotNull);
     });
