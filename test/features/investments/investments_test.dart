@@ -794,6 +794,30 @@ void main() {
       expect(_cdtOf(container).gain, 120000);
     });
 
+    testWidgets('mientras guarda la renovación, el botón espera', (
+      tester,
+    ) async {
+      final fund = _withCdt(DateTime(2026, 10, 21));
+      await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(fund)],
+      );
+      await tapText(tester, 'Lo renové');
+      await tapText(tester, '6 meses más');
+      fund.hold = Completer<void>();
+      // Dos toques antes de que alcance a mostrarse ocupado.
+      await tester.tap(find.text('Guardar renovación'));
+      await tester.tap(find.text('Guardar renovación'));
+      await tester.pump();
+      expect(find.text('Guardando…'), findsOneWidget);
+      expect(find.text('Guardar renovación'), findsNothing);
+      fund.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(fund.calls, ['update manual-0']);
+      expect(find.text('¿Cómo quedó CDT Coopcentral?'), findsNothing);
+    });
+
     testWidgets('cerrar la renovación a medias pregunta', (tester) async {
       await openRoute(
         tester,

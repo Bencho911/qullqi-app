@@ -28,6 +28,8 @@ class SheetAction extends ChangeNotifier {
 
   /// Lo muestra ocupado mientras dura [work].
   Future<bool> during(Future<bool> work) async {
+    // El segundo de un doble toque no lo suelta antes de tiempo.
+    if (_busy) return await work;
     _setBusy(true);
     try {
       return await work;
