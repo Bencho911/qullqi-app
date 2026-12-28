@@ -125,13 +125,15 @@ StatefulShellBranch _tab(
 );
 
 final routerProvider = Provider<GoRouter>((ref) {
-  // Entrar, bloquear o salir vuelve a evaluar a dónde puede ir la persona.
-  // Solo eso: si también contara cambiar el nombre, la pantalla que se acaba
-  // de cerrar volvería a abrirse.
+  // Solo entrar o salir vuelve a evaluar a dónde puede ir la persona.
+  // Refrescar rearma la pila que se reportó en el último cuadro: si también
+  // contara bloquear (que tapa `LockGate`) o cambiar el nombre, la pantalla
+  // que se acaba de cerrar volvería a abrirse, vacía, y quien esperaba el
+  // resultado de otra se quedaría sin él.
   final sessionChanges = ValueNotifier<int>(0);
   ref
     ..listen(
-      sessionProvider.select((s) => s.status),
+      sessionProvider.select((s) => s.status == SessionStatus.signedOut),
       (_, _) => sessionChanges.value++,
     )
     ..onDispose(sessionChanges.dispose);
