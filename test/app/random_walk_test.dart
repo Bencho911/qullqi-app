@@ -68,7 +68,7 @@ class _Walk {
         .where((l) => l.startsWith('#'))
         .map((l) => l.replaceAll(RegExp(r'^#\d+\s+'), '').trim());
     final ours = frames.where((l) => l.contains('package:inti/'));
-    // Tres fallas de Flutter 3.47, no de Inti:
+    // Cuatro fallas de Flutter 3.47, no de Inti:
     // - Al rehacer el árbol del lector cuando algo se tapa; el siguiente cuadro
     //   la corrige. Quitarla de aquí al actualizar Flutter:
     //   https://github.com/flutter/flutter/issues/195316
@@ -77,10 +77,13 @@ class _Walk {
     // - En el calendario de Android, dos toques a "escribir la fecha" sin un
     //   cuadro en medio. Un dedo no alcanza, y la fecha se sigue pudiendo
     //   escribir.
+    // - En las ruedas de iOS, si se toca un día y la hoja se cierra antes de que
+    //   la rueda llegue. Quien la usa no ve nada: la fecha ya se eligió o no.
     const known = [
       '_updateSemanticsNodeGeometry',
       '_HeroFlight.divert',
       '_DatePickerDialogState._handleEntryModeToggle',
+      '_CupertinoPickerState._handleChildTap',
     ];
     if (frames.any((l) => known.any(l.contains))) return;
     // Si nada es nuestro, por dónde pasó.
