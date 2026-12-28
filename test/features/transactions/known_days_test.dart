@@ -1,0 +1,217 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/home/domain/forecast.dart';
+import 'package:inti/features/home/domain/money_summary.dart';
+import 'package:inti/features/planning/domain/plans.dart';
+import 'package:inti/features/reports/domain/summaries.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
+
+/// "Hoy": sábado 24 de octubre de 2026.
+final _now = DateTime(2026, 10, 24, 14, 45);
+
+Transaction _spent(
+  DateTime date, {
+  int amount = 45000,
+  bool statement = false,
+  String account = 'nequi',
+}) => Transaction(
+  id: '$account-${date.toIso8601String()}-$statement-$amount',
+  title: 'Mercado',
+  amount: amount,
+  kind: TransactionKind.expense,
+  accountId: account,
+  categoryId: Categories.groceries.id,
+  ownership: Ownership.personal,
+  date: date,
+  source: statement ? TransactionSource.imported : TransactionSource.manual,
+);
+
+/// Un gasto cada día, del día [from] al [to] de un mes.
+List<Transaction> _daily(
+  int month,
+  int from,
+  int to, {
+  bool statement = false,
+}) => [
+  for (var d = from; d <= to; d++)
+    _spent(DateTime(2026, month, d, 10), statement: statement),
+];
+
+KnownDays _known(List<Transaction> all, [DateTime? now]) =>
+    KnownDays.of(all, now ?? _now);
+
+void main() {
+  final (sep1, sep30) = (DateTime(2026, 9), DateTime(2026, 9, 30));
+  final (oct1, oct31) = (DateTime(2026, 10), DateTime(2026, 10, 31));
+
+  group('De qué días sabe Inti', () {
+    test('sin movimientos, de ninguno', () {
+      final known = _known(const []);
+      expect(known.has(_now), isFalse);
+      expect(known.countIn(oct1, _now), 0);
+      expect(known.covers(oct1, _now), isFalse);
+    });
+
+    test(
+      'desde el primero que se anota, aunque después haya días sin gastos',
+      () {
+        final known = _known([
+          _spent(DateTime(2026, 10, 10)),
+          _spent(DateTime(2026, 10, 14)),
+        ]);
+        expect(known.has(DateTime(2026, 10, 9)), isFalse);
+        expect(known.has(DateTime(2026, 10, 12)), isTrue);
+        expect(known.countIn(oct1, _now), 15);
+      },
+    );
+
+    test(
+      'un gasto viejo que se anotó suelto no cuenta los días que siguieron',
+      () {
+        // Hoy anotó el café y, de paso, el arriendo que pagó el 1.
+        final known = _known([_spent(oct1), _spent(_now)]);
+        expect(known.has(DateTime(2026, 10, 12)), isFalse);
+        expect(known.countIn(oct1, _now), 1);
+      },
+    );
+
+    test('quien siempre mueve poco no es alguien que apenas empieza', () {
+      final known = _known([
+        for (final m in [7, 8, 9, 10]) _spent(DateTime(2026, m, 5)),
+      ]);
+      expect(known.has(DateTime(2026, 7, 20)), isTrue);
+      expect(known.covers(sep1, sep30), isTrue);
+    });
+
+    test('un extracto cubre su mes, aunque el primero sea del 5', () {
+      final known = _known([
+        for (final d in [5, 15, 25])
+          _spent(DateTime(2026, 9, d), statement: true),
+      ]);
+      expect(known.covers(sep1, sep30), isTrue);
+      expect(known.has(DateTime(2026, 8, 31)), isFalse);
+      // De ahí a hoy no se sabe nada.
+      expect(known.countIn(oct1, _now), 0);
+    });
+
+    test('uno de "los últimos 30 días" no trae el mes pasado completo', () {
+      final known = _known([
+        ..._daily(9, 25, 30, statement: true),
+        ..._daily(10, 1, 20, statement: true),
+      ]);
+      expect(known.covers(sep1, sep30), isFalse);
+      // Del mes en curso, hasta su último movimiento.
+      expect(known.has(DateTime(2026, 10, 20)), isTrue);
+      expect(known.has(DateTime(2026, 10, 21)), isFalse);
+    });
+
+    test('dos extractos de meses separados no llenan los de en medio', () {
+      final known = _known([
+        ..._daily(6, 1, 30, statement: true),
+        ..._daily(9, 1, 30, statement: true),
+      ]);
+      expect(known.has(DateTime(2026, 7, 15)), isFalse);
+      expect(known.has(DateTime(2026, 8, 15)), isFalse);
+    });
+
+    test('para comparar puede faltar, como mucho, un día de cada siete', () {
+      bool month(int day) =>
+          KnownDays.since(DateTime(2026, 9, day)).covers(sep1, sep30);
+      expect((month(5), month(6)), (true, false));
+      bool week(int day) =>
+          KnownDays.since(DateTime(2026, 9, day))
+              .covers(sep1, DateTime(2026, 9, 7));
+      expect((week(2), week(3)), (true, false));
+    });
+  });
+
+  group('Lo que se dice con esos días', () {
+    MonthForecast forecast(List<Transaction> all) => MonthForecast.compute(
+      summary: const MoneySummary(
+        liquid: 300000,
+        committed: 0,
+        netWorth: 300000,
+        payments: [],
+      ),
+      transactions: all,
+      fixedKeys: const {},
+      known: _known(all),
+      now: _now,
+    );
+
+    test('el extracto del mes pasado no abarata el día típico', () {
+      final alone = forecast(_daily(10, 15, 24));
+      final imported = forecast([
+        ..._daily(9, 1, 30, statement: true),
+        ..._daily(10, 15, 24),
+      ]);
+      expect(alone.typicalDaily, 45000);
+      expect(imported.typicalDaily, 45000);
+      expect(imported.runsShort, isTrue);
+    });
+
+    test('ni lo inventa el primer día', () {
+      final f = forecast([
+        for (final d in [5, 15, 24])
+          _spent(DateTime(2026, 9, d), statement: true),
+        _spent(_now),
+      ]);
+      // Del 25 de septiembre a hoy conoce siete días, y se gastó solo hoy.
+      expect(f.typicalDaily, 45000 ~/ 7);
+      // El arriendo del 1, anotado hoy, no se reparte entre 24 días.
+      final old = forecast([_spent(oct1, amount: 900000), _spent(_now)]);
+      expect((old.typicalDaily, old.runsShort), (null, false));
+    });
+
+    test('un mes visto a medias no sirve para comparar el siguiente', () {
+      final now = DateTime(2026, 11, 23, 9);
+      final all = [..._daily(10, 24, 31), ..._daily(11, 1, 23)];
+      final s = monthSummary(all, now, now, Scope.all);
+      expect(s.previousExpense, 8 * 45000);
+      expect(s.comparable, isFalse);
+      expect(comparisonText(s), isNull);
+      expect(s.changes, isEmpty);
+      // En diciembre ya conoce noviembre completo.
+      final december = DateTime(2026, 12, 3, 9);
+      final later = monthSummary(
+        [...all, ..._daily(11, 24, 30), ..._daily(12, 1, 3)],
+        december,
+        december,
+        Scope.all,
+      );
+      expect(later.comparable, isTrue);
+      expect(comparisonText(later), startsWith('Llevas'));
+    });
+
+    test('la primera semana tampoco', () {
+      final s = lastSevenDays(_daily(10, 15, 24), _now, Scope.all);
+      expect(s.previousExpense, 3 * 45000);
+      expect(comparisonText(s), isNull);
+      final full = lastSevenDays(_daily(10, 11, 24), _now, Scope.all);
+      expect(comparisonText(full), isNotNull);
+    });
+
+    test('ni para sugerir un tope', () {
+      final now = DateTime(2026, 11, 23, 9);
+      final half = SpendingHabit.of('mercado', Ownership.personal, [
+        ..._daily(10, 24, 31),
+        ..._daily(11, 1, 23),
+      ], now);
+      expect(half.lastMonth, 0);
+      // El de lo que lleva este mes, no el de ocho días de octubre.
+      expect(half.suggestedLimit, 1040000);
+      // Si no vio octubre pero sí septiembre, no dice "el mes pasado".
+      final gap = SpendingHabit.of('mercado', Ownership.personal, [
+        ..._daily(9, 1, 30, statement: true),
+        ..._daily(11, 1, 23),
+      ], now);
+      expect(gap.lastMonth, 0);
+    });
+  });
+
+  test('octubre completo se conoce al terminar', () {
+    final known = _known(_daily(10, 1, 31), DateTime(2026, 11, 2));
+    expect(known.covers(oct1, oct31), isTrue);
+  });
+}

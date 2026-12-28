@@ -1257,7 +1257,7 @@ void main() {
         overrides: [
           transactionsProvider.overrideWith(
             (ref) => Stream.value([
-              for (final ago in [0, daysAgo])
+              for (final ago in {0, daysAgo ~/ 2, daysAgo})
                 Transaction(
                   id: 'hace-$ago',
                   title: 'Mercado',
@@ -1285,7 +1285,7 @@ void main() {
       expect(
         find.descendant(
           of: find.widgetWithText(FactRow, 'Gastas en un día típico'),
-          matching: find.text(r'$14.000'),
+          matching: find.text(r'$21.000'),
         ),
         findsOneWidget,
       );

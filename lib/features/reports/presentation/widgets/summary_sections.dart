@@ -80,8 +80,11 @@ class WhatChanged extends StatelessWidget {
       children: [
         if (overall == null)
           SectionNote(
-            'Aún no hay con qué comparar: no vemos gastos en '
-            '${s.previousTitle}.',
+            s.previousExpense == 0
+                ? 'Aún no hay con qué comparar: no vemos gastos en '
+                      '${s.previousTitle}.'
+                : 'Aún no hay con qué comparar: de ${s.previousTitle} solo '
+                      'vemos una parte.',
           )
         else ...[
           Padding(

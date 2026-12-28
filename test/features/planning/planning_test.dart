@@ -387,16 +387,17 @@ void main() {
     test('no divide entre meses de los que no hay registro', () {
       final two = [
         for (final m in [8, 9])
-          Transaction(
-            id: '$m',
-            title: 'Gimnasio',
-            amount: 90000,
-            kind: TransactionKind.expense,
-            accountId: 'a',
-            categoryId: 'salud',
-            ownership: Ownership.personal,
-            date: DateTime(2026, m, 5),
-          ),
+          for (final (day, category) in [(2, 'mercado'), (5, 'salud')])
+            Transaction(
+              id: '$m-$day',
+              title: 'Gimnasio',
+              amount: 90000,
+              kind: TransactionKind.expense,
+              accountId: 'a',
+              categoryId: category,
+              ownership: Ownership.personal,
+              date: DateTime(2026, m, day),
+            ),
       ];
       final habit = SpendingHabit.of('salud', Ownership.personal, two, now);
       expect(habit.typical, 90000);

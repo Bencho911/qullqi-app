@@ -9,6 +9,7 @@ import 'package:inti/features/commitments/domain/open_commitments.dart'
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/planning/domain/plans.dart' show daysLeftInMonth;
 import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Días hacia atrás con que se calcula el gasto típico.
@@ -34,14 +35,13 @@ class MonthForecast {
     required this.projectedEnd,
   });
 
-  /// [transactions] son los de la vista, y [since], desde cuándo hay
-  /// movimientos en Inti, de cualquier parte: un negocio que apenas se mueve no
-  /// es alguien que apenas empieza.
+  /// [transactions] son los de la vista. El gasto se reparte solo entre los
+  /// días de [known]: con los demás parecería que casi no se gasta.
   factory MonthForecast.compute({
     required MoneySummary summary,
     required List<Transaction> transactions,
     required Set<String> fixedKeys,
-    required DateTime since,
+    required KnownDays known,
     required DateTime now,
   }) {
     final daysLeft = daysLeftInMonth(now);
@@ -68,12 +68,11 @@ class MonthForecast {
               t.isExpense &&
               !t.date.isBefore(first) &&
               t.date.isBefore(tomorrow) &&
+              known.has(t.date) &&
               !isApart(t),
         )
         .fold<int>(0, (s, t) => s + t.amount);
-    // Quien apenas empieza no tiene 30 días: repartir entre todos diría que
-    // casi no gasta.
-    final days = math.min(daysBetween(since, now) + 1, forecastWindowDays);
+    final days = known.countIn(first, now);
     final typical = days < forecastMinDays ? null : spent ~/ days;
     return MonthForecast(
       daysLeft: daysLeft,

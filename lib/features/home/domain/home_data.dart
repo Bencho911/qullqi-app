@@ -6,6 +6,7 @@ import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
@@ -19,6 +20,7 @@ import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Lo que muestra el Inicio para la vista activa.
@@ -143,10 +145,7 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
         summary: summary,
         transactions: visibleTxs,
         fixedKeys: fixedKeys,
-        since: transactions.requireValue.fold(
-          now,
-          (oldest, t) => t.date.isBefore(oldest) ? t.date : oldest,
-        ),
+        known: KnownDays.of(transactions.requireValue, now),
         now: now,
       ),
       byOwnership: {
@@ -163,7 +162,10 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
       needsReconnect: visible
           .where((a) => a.status == ConnectionStatus.needsReconnect)
           .toList(),
-      hasAnyAccount: allAccounts.isNotEmpty,
+      // Con el negocio oculto, sus cuentas no salen en ninguna parte.
+      hasAnyAccount: ref.watch(currentUserProvider).hasBusiness
+          ? allAccounts.isNotEmpty
+          : allAccounts.any((a) => a.ownership == Ownership.personal),
       business: business,
       stale: anyStale(sources),
       netWorthIncomplete: !investments.hasValue,

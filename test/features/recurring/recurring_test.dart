@@ -22,6 +22,7 @@ import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
@@ -230,7 +231,7 @@ void main() {
         summary: summary,
         transactions: txs,
         fixedKeys: fixed,
-        since: txs.last.date,
+        known: KnownDays.since(txs.last.date),
         now: now,
       );
       expect(f.daysLeft, 8);
@@ -273,7 +274,7 @@ void main() {
         summary: summary,
         transactions: [spend('mercado', 'Mercado', 300000, now), ...paid],
         fixedKeys: const {},
-        since: DateTime(2026, 7, 3),
+        known: KnownDays.since(DateTime(2026, 7, 3)),
         now: now,
       );
       expect(after(const []).typicalDaily, 10000);
@@ -299,7 +300,7 @@ void main() {
         summary: summary,
         transactions: [spend('a', 'Fiesta', 600000, now)],
         fixedKeys: const {},
-        since: DateTime(2026, 7, 3),
+        known: KnownDays.since(DateTime(2026, 7, 3)),
         now: now,
       );
       expect(f.typicalDaily, 20000);
@@ -320,7 +321,7 @@ void main() {
           spend('b', 'Tienda', 70000, day),
         ],
         fixedKeys: const {},
-        since: day,
+        known: KnownDays.since(day),
         now: now,
       );
       // Lleva seis días: todavía no se sabe, y no se dice que se queda corto.
@@ -344,7 +345,7 @@ void main() {
         ),
         transactions: const [],
         fixedKeys: const {},
-        since: DateTime(2026, 7, 3),
+        known: KnownDays.since(DateTime(2026, 7, 3)),
         now: now,
       );
       expect(f.perDay, 0);
@@ -365,7 +366,7 @@ void main() {
           ),
           transactions: const [],
           fixedKeys: const {},
-          since: DateTime(2026, 7, 3),
+          known: KnownDays.since(DateTime(2026, 7, 3)),
           now: now,
         );
         expect(f.free, 1000000);

@@ -5,6 +5,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/day_range.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show FlowTotals;
@@ -45,6 +46,7 @@ class PeriodSummary {
     required this.income,
     required this.expense,
     required this.previousExpense,
+    required this.comparable,
     required this.byCategory,
     required this.changes,
     required this.biggest,
@@ -89,6 +91,7 @@ class PeriodSummary {
       return out;
     }
 
+    final comparable = KnownDays.of(all, now).covers(prevStart, prevEnd);
     final spent = perCategory(expenses);
     final before = perCategory(previous);
     final ranked = spent.entries.toList()
@@ -102,6 +105,7 @@ class PeriodSummary {
                 previous: before[id] ?? 0,
               ),
           ].where((c) {
+            if (!comparable) return false;
             // A mitad de mes, gastar menos que en todo el mes pasado no dice
             // nada: todavía falta. Haber gastado ya más, sí.
             final telling = ongoing ? c.difference : c.difference.abs();
@@ -118,6 +122,7 @@ class PeriodSummary {
       income: totals.income,
       expense: totals.expense,
       previousExpense: previous.fold(0, (s, t) => s + t.amount),
+      comparable: comparable,
       byCategory: [for (final e in ranked) (Categories.byId(e.key), e.value)],
       changes: changes,
       biggest: ([
@@ -146,6 +151,10 @@ class PeriodSummary {
   final int income;
   final int expense;
   final int previousExpense;
+
+  /// Si Inti vio completo el periodo anterior. A quien empezó el 24 de octubre,
+  /// noviembre siempre le parecería carísimo.
+  final bool comparable;
 
   /// Gasto por categoría, de mayor a menor.
   final List<(Category, int)> byCategory;
@@ -271,7 +280,7 @@ List<DateTime> monthsWithHistory(List<Transaction> all, DateTime now) {
 /// Cómo se gastó frente al periodo anterior, en una frase. `null` si no hay
 /// con qué comparar.
 String? comparisonText(PeriodSummary s) {
-  if (s.previousExpense == 0) return null;
+  if (s.previousExpense == 0 || !s.comparable) return null;
   final change = s.expenseChange;
   final amount = Cop.format(change.abs());
   if (s.ongoing) {

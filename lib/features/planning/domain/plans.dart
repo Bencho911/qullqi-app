@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Porcentaje desde el que un presupuesto avisa ("vas cerca del tope").
@@ -142,37 +143,42 @@ class SpendingHabit {
     String categoryId,
     Ownership ownership,
     List<Transaction> txs,
-    DateTime now,
-  ) {
-    final spent = txs.where((t) => t.isExpense && t.ownership == ownership);
-    int inMonth(DateTime m) => spent
-        .where((t) => t.categoryId == categoryId && _sameMonth(t.date, m))
+    DateTime now, {
+    KnownDays? known,
+  }) {
+    final days = known ?? KnownDays.of(txs, now);
+    int inMonth(DateTime m) => txs
+        .where(
+          (t) =>
+              t.isExpense &&
+              t.ownership == ownership &&
+              t.categoryId == categoryId &&
+              _sameMonth(t.date, m),
+        )
         .fold(0, (s, t) => s + t.amount);
 
-    // Solo se promedian los meses de los que hay registro: si Inti conoce dos,
-    // dividir por tres diría que se gasta menos.
-    DateTime? first;
-    for (final t in spent) {
-      if (first == null || t.date.isBefore(first)) first = t.date;
-    }
+    // Solo los meses que Inti vio completos. Con medio octubre, el tope saldría
+    // a la mitad, y dividir por uno que no conoce diría que se gasta menos.
     final totals = [
       for (var k = 1; k <= habitMonths; k++)
-        if (DateTime(now.year, now.month - k + 1) case final next
-            when first != null && first.isBefore(next))
-          inMonth(DateTime(now.year, now.month - k)),
+        if (DateTime(now.year, now.month - k) case final month
+            when days.covers(month, DateTime(month.year, month.month + 1, 0)))
+          (monthsAgo: k, spent: inMonth(month)),
     ];
     // Con un solo mes de gasto no hay costumbre: puede ser algo de una vez.
-    final regular = totals.where((v) => v > 0).length >= 2;
+    final regular = totals.where((m) => m.spent > 0).length >= 2;
     return SpendingHabit(
       thisMonth: inMonth(now),
-      lastMonth: totals.isEmpty ? 0 : totals.first,
+      lastMonth: totals.where((m) => m.monthsAgo == 1).firstOrNull?.spent ?? 0,
       typical: regular
-          ? totals.fold<int>(0, (s, v) => s + v) ~/ totals.length
+          ? totals.fold<int>(0, (s, m) => s + m.spent) ~/ totals.length
           : null,
     );
   }
 
   final int thisMonth;
+
+  /// 0 si Inti no vio el mes pasado completo.
   final int lastMonth;
 
   /// Promedio al mes, o `null` si no hay al menos dos meses con gasto.
@@ -209,13 +215,14 @@ List<BudgetIdea> budgetIdeas({
   required Scope scope,
   required DateTime now,
 }) {
+  final known = KnownDays.of(txs, now);
   final ideas = <BudgetIdea>[
     for (final o in Ownership.values)
       if (o.visibleIn(scope))
         for (final c in Categories.pickable)
           if (!budgets.any((b) => b.categoryId == c.id && b.ownership == o))
-            if (SpendingHabit.of(c.id, o, txs, now) case final habit
-                when habit.reference != null)
+            if (SpendingHabit.of(c.id, o, txs, now, known: known)
+                case final habit when habit.reference != null)
               (category: c, ownership: o, habit: habit),
   ];
   return ideas
