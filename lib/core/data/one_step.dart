@@ -9,6 +9,11 @@ import 'dart:async';
 ///
 /// El botón ocupado (`BusyAction`) evita el doble toque en una pantalla; esto
 /// lo evita aunque la acción se pida desde dos sitios.
+///
+/// Cuenta con que toda solicitud termina, bien o mal: el límite de espera lo
+/// pone quien habla con el servidor, que además la cancela. Puesto aquí, la
+/// respuesta que llega tarde se sumaría a la del reintento, y el saldo se
+/// movería dos veces.
 class OneAtATime {
   final _running = <String, ({String action, Future<Object?> result})>{};
 
@@ -30,6 +35,40 @@ class OneAtATime {
       return await result;
     } finally {
       _running.remove(document);
+    }
+  }
+}
+
+/// Una fila por documento: lo que se pide corre completo, de a uno y en ese
+/// orden.
+///
+/// Para [OneAtATime] pedir lo mismo dos veces es pedirlo una. Aquí cada pedido
+/// cuenta: el segundo puede corregir al primero.
+class InLine {
+  final _last = <String, Completer<void>>{};
+
+  /// Si hay algo en camino para [document].
+  bool busy(String document) => _last.containsKey(document);
+
+  /// Corre [body] cuando termine lo que ya se pidió para [documents]. El lugar
+  /// en la fila se guarda desde ya. Si lo de antes falla, lo sabe quien lo
+  /// pidió.
+  Future<T> run<T>(
+    Iterable<String> documents,
+    Future<T> Function() body,
+  ) async {
+    final mine = documents.toSet();
+    final ahead = {for (final d in mine) ?_last[d]?.future};
+    final turn = Completer<void>();
+    for (final d in mine) {
+      _last[d] = turn;
+    }
+    try {
+      if (ahead.isNotEmpty) await Future.wait(ahead);
+      return await body();
+    } finally {
+      _last.removeWhere((_, last) => identical(last, turn));
+      turn.complete();
     }
   }
 }

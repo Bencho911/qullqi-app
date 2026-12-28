@@ -30,6 +30,7 @@ import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/commitments/domain/open_commitments.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/merchant_history.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -143,6 +144,10 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   /// La otra cuenta del traslado, si se eligió antes de responder.
   Account? _other;
 
+  /// La categoría que tenía antes de marcarlo aquí como traslado: quien se
+  /// corrige no la pierde.
+  String? _categoryBefore;
+
   Transaction get _t => _sent ?? widget.t;
 
   bool get _noteChanged => _note.text.trim() != _savedNote;
@@ -167,7 +172,8 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   /// La nota guardada cambió por fuera del campo (se deshizo algo, llegaron las
   /// facturas): el campo la sigue, si no hay nada a medio escribir.
   void _followNote() {
-    final next = _ownNote(_t);
+    // La guardada, no la que va en camino: si esa falla, lo escrito sigue ahí.
+    final next = _ownNote(widget.t);
     if (next == _savedNote) return;
     if (!_noteChanged) _note.text = next;
     _savedNote = next;
@@ -187,19 +193,29 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     ]);
   }
 
-  /// Guarda [after], y mientras tanto ya lo muestra.
-  Future<void> _change(Transaction after, {required String done}) async {
+  /// Muestra [after] mientras [save] lo guarda.
+  Future<T> _showing<T>(Transaction after, Future<T> Function() save) async {
+    if (mounted) setState(() => _sent = after);
+    try {
+      return await save();
+    } finally {
+      // Si mientras tanto se cambió otra cosa, lo que manda es eso.
+      if (mounted && identical(_sent, after)) setState(() => _sent = null);
+    }
+  }
+
+  Future<void> _change(Transaction after, {required String done}) {
     final before = _t;
-    setState(() => _sent = after);
-    await saveTransaction(
-      context,
-      ref,
-      before: before,
-      after: after,
-      done: done,
+    return _showing(
+      after,
+      () => saveTransaction(
+        context,
+        ref,
+        before: before,
+        after: after,
+        done: done,
+      ),
     );
-    // Si mientras tanto se cambió otra cosa, lo que manda es eso.
-    if (mounted && identical(_sent, after)) setState(() => _sent = null);
   }
 
   @override
@@ -228,7 +244,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
       await _change(_t.copyWith(categoryId: choice.id), done: 'Quedó en $name');
       return;
     }
-    final repo = ref.read(transactionsRepositoryProvider);
+    final ledger = ref.read(ledgerProvider);
     final rules = ref.read(categoryRulesProvider.notifier);
     final rule = CategoryRule(keyword: t.title, categoryId: choice.id);
     // La que hubiera para este comercio, por si se deshace.
@@ -236,27 +252,29 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
         .read(categoryRulesProvider)
         .where((r) => r.id == rule.id)
         .firstOrNull;
-    final after = _t.copyWith(categoryId: choice.id);
-    setState(() => _sent = after);
-    await changeAndTell(
-      context,
-      () async {
-        await repo.update(after);
-        await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
-      },
-      done: 'Desde ahora, siempre en $name',
-      undo: () async {
-        await repo.update(t);
-        await (replaced == null
-            ? rules.remove(rule.id)
-            : rules.add(
-                keyword: replaced.keyword,
-                categoryId: replaced.categoryId,
-              ));
-      },
-      undone: '${t.title} quedó como estaba, sin la regla',
+    final before = _t;
+    final after = before.copyWith(categoryId: choice.id);
+    await _showing(
+      after,
+      () => changeAndTell(
+        context,
+        () async {
+          await ledger.change(before, after);
+          await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
+        },
+        done: 'Desde ahora, siempre en $name',
+        undo: () async {
+          await ledger.change(after, before);
+          await (replaced == null
+              ? rules.remove(rule.id)
+              : rules.add(
+                  keyword: replaced.keyword,
+                  categoryId: replaced.categoryId,
+                ));
+        },
+        undone: '${t.title} quedó como estaba, sin la regla',
+      ),
     );
-    if (mounted && identical(_sent, after)) setState(() => _sent = null);
   }
 
   Future<void> _changeOwnership(Ownership o) =>
@@ -278,7 +296,13 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _resolve({required bool isTransfer, Account? other}) async {
     setState(() => _answer = isTransfer);
     final counts = _t.comesIn ? 'ingreso' : 'gasto';
-    final after = resolveTransfer(_t, isTransfer: isTransfer, other: other);
+    if (isTransfer && !_t.isTransfer) _categoryBefore = _t.categoryId;
+    final after = resolveTransfer(
+      _t,
+      isTransfer: isTransfer,
+      other: other,
+      categoryId: _categoryBefore,
+    );
     if (isTransfer && _t.isIncome) {
       await _stopBeingIncome(after);
     } else {
@@ -297,26 +321,33 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
 
   /// No era un ingreso: si con él se había pagado una factura, vuelve a
   /// deberse, y se dice.
-  Future<void> _stopBeingIncome(Transaction after) async {
+  Future<void> _stopBeingIncome(Transaction transfer) async {
     final before = _t;
+    // Sin la frase que nombra la factura: lo que se cambie mientras tanto no se
+    // la devuelve.
+    final after = transfer.copyWith(note: _ownNote(before));
     final ledger = ref.read(businessLedgerProvider);
     final lasting = lastingContext(context);
-    setState(() => _sent = after);
     late final Reopened reopened;
-    final ok = await runOrExplain(
-      lasting,
-      () async => reopened = await ledger.becameTransfer(before, after),
-      failed: 'No pudimos guardar el cambio. Intenta de nuevo.',
+    var corrected = false;
+    final ok = await _showing(
+      after,
+      () => runOrExplain(lasting, () async {
+        reopened = await ledger.becameTransfer(before, after);
+        corrected = !_t.isTransfer;
+      }, failed: 'No pudimos guardar el cambio. Intenta de nuevo.'),
     );
-    if (mounted && identical(_sent, after)) setState(() => _sent = null);
     if (!ok || !lasting.mounted) return;
+    final news = [
+      if (!corrected) 'Ya no cuenta como ingreso',
+      for (final i in reopened.invoices)
+        'La factura ${i.number} vuelve a quedar pendiente',
+    ];
+    // Se corrigió mientras se guardaba: vuelve a contar, y ya se dijo.
+    if (news.isEmpty) return;
     showUndo(
       lasting,
-      sentences([
-        'Ya no cuenta como ingreso',
-        for (final i in reopened.invoices)
-          'La factura ${i.number} vuelve a quedar pendiente',
-      ]),
+      sentences(news),
       undo: reopened.undo,
       undone: '${before.title} quedó como estaba',
     );
@@ -349,11 +380,14 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _saveNote() async {
     hideKeyboard();
     final note = _note.text.trim();
-    final repo = ref.read(transactionsRepositoryProvider);
-    late final Transaction saved;
+    final ledger = ref.read(ledgerProvider);
+    late Transaction saved;
     final ok = await runBusy(() async {
-      saved = _t.copyWith(note: await _noteWith(note));
-      await repo.update(saved);
+      final written = await _noteWith(note);
+      final before = _t;
+      saved = before.copyWith(note: written);
+      // Lo que se cambie mientras tanto ya la lleva.
+      await _showing(saved, () => ledger.change(before, saved));
     }, failed: 'No pudimos guardar la nota. Sigue escrita aquí.');
     if (!ok || !mounted) return;
     setState(() {

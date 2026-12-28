@@ -66,15 +66,7 @@ class IvaPage extends ConsumerWidget {
           : open.hasError
           ? const SizedBox.shrink()
           : termSkeleton,
-      footer: !payable
-          ? null
-          : ActionBar(
-              primary: AppButton(
-                label: 'Ya lo pagué',
-                onPressed: () =>
-                    unawaited(settlePayment(context, ref, ivaCommitment(iva))),
-              ),
-            ),
+      footer: !payable ? null : ActionBar(primary: _PaidButton(iva)),
       slivers: [
         if (iva != null && iva.invoices.isNotEmpty)
           SliverGroup(
@@ -129,6 +121,44 @@ class IvaPage extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// "Ya lo pagué". La hoja se cierra al decir con qué, así que mientras se anota
+/// se ve aquí, y no se puede repetir.
+class _PaidButton extends ConsumerStatefulWidget {
+  const _PaidButton(this.iva);
+
+  final IvaEstimate iva;
+
+  @override
+  ConsumerState<_PaidButton> createState() => _PaidButtonState();
+}
+
+class _PaidButtonState extends ConsumerState<_PaidButton> {
+  /// Ya dijo con qué lo pagó y se está anotando.
+  bool _saving = false;
+
+  void _setSaving(bool saving) {
+    if (mounted) setState(() => _saving = saving);
+  }
+
+  Future<void> _pay() async {
+    await settlePayment(
+      context,
+      ref,
+      ivaCommitment(widget.iva),
+      onChosen: () => _setSaving(true),
+    );
+    _setSaving(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => AppButton(
+    label: 'Ya lo pagué',
+    loading: _saving,
+    loadingLabel: 'Anotando…',
+    onPressed: () => unawaited(_pay()),
+  );
 }
 
 /// Otro bimestre que se cerró y sigue por pagar. Tocarlo lo abre.

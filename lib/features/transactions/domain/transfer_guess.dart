@@ -62,11 +62,13 @@ String movementName(Transaction t, List<Account> accounts) {
 
 /// Lo que queda al responder si fue un traslado, con [other] del otro lado si
 /// se sabe. Si no lo fue, vuelve a contar como lo que era: un ingreso si la
-/// plata llegó, un gasto si salió.
+/// plata llegó, un gasto si salió. [categoryId] es la que tenía antes de
+/// marcarlo, si se sabe.
 Transaction resolveTransfer(
   Transaction t, {
   required bool isTransfer,
   Account? other,
+  String? categoryId,
 }) {
   if (isTransfer) {
     return t.copyWith(
@@ -81,7 +83,7 @@ Transaction resolveTransfer(
       ? t.copyWith(
           needsReview: false,
           kind: t.incoming ? TransactionKind.income : TransactionKind.expense,
-          categoryId: Categories.other.id,
+          categoryId: categoryId ?? Categories.other.id,
           incoming: false,
           counterpartId: () => null,
         )

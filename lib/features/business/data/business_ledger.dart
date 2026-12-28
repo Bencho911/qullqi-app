@@ -72,10 +72,9 @@ class BusinessLedger {
   /// movimientos: no se crea otro ingreso.
   Future<void> confirm(ReconcileSuggestion s) =>
       _once.run('factura:${s.invoice.id}', 'confirmar', () async {
-        final note = withPaymentNote(s.deposit.note, s.invoice);
         await invoices.markPaid(s.invoice.id, on: s.deposit.date);
         try {
-          await ledger.transactions.update(s.deposit.copyWith(note: note));
+          await ledger.change(s.deposit, _noted(s));
         } on Object {
           await invoices.reopen(s.invoice.id);
           rethrow;
@@ -85,9 +84,13 @@ class BusinessLedger {
   /// Deshace [confirm]: el depósito queda como estaba.
   Future<void> undoConfirm(ReconcileSuggestion s) =>
       _once.run('factura:${s.invoice.id}', 'deshacer confirmación', () async {
-        await ledger.transactions.update(s.deposit);
+        await ledger.change(_noted(s), s.deposit);
         await invoices.reopen(s.invoice.id);
       });
+
+  /// El depósito de [s] con la nota que nombra su factura.
+  static Transaction _noted(ReconcileSuggestion s) =>
+      s.deposit.copyWith(note: withPaymentNote(s.deposit.note, s.invoice));
 
   /// Le pagaste al proveedor desde [accountId].
   Future<void> pay(String billId, {required String accountId}) =>
@@ -183,27 +186,25 @@ class BusinessLedger {
   /// [before] no era el pago de un cliente sino un traslado: queda como
   /// [after], sin nombrar las facturas que pagó, y ellas vuelven a deberse. Si
   /// no, seguirían pagadas con una plata que ya no cuenta como ingreso.
-  Future<Reopened> becameTransfer(Transaction before, Transaction after) =>
-      _once.run('movimiento:${before.id}', 'traslado', () async {
-        final collected = invoicesPaidBy(
-          before,
-          (await currentOf(invoices.watch())).where(_isPaidInvoice),
-        );
-        final own = collected.isEmpty
-            ? after
-            : after.copyWith(
-                note: collected.fold<String>(
-                  after.note ?? '',
-                  withoutPaymentNote,
-                ),
-              );
-        return await _reopen(
-          collected,
-          null,
-          release: () => ledger.change(before, own),
-          hold: () => ledger.change(own, before),
-        );
-      });
+  Future<Reopened> becameTransfer(Transaction before, Transaction after) async {
+    final collected = currentOf(invoices.watch())
+        .then((all) => invoicesPaidBy(before, all.where(_isPaidInvoice)));
+    // Se pide sin esperar a saber cuáles son: si la persona se corrige mientras
+    // llegan, eso va después y es lo que queda.
+    await ledger.change(
+      before,
+      collected.then(
+        (paid) => after.copyWith(
+          note: paid.fold<String>(after.note ?? '', withoutPaymentNote),
+        ),
+      )..ignore(), // Si falla, falla el cambio.
+    );
+    return await _reopen(
+      await collected,
+      null,
+      hold: () => ledger.change(after, before),
+    );
+  }
 
   /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
   /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota
@@ -214,23 +215,20 @@ class BusinessLedger {
           for (final t in await currentOf(ledger.transactions.watch()))
             if (invoicesPaidBy(t, [i]).isNotEmpty) t,
         ];
-        final movements = ledger.transactions;
         bool noted(Transaction t) => t.id == invoicePaymentId(i.id);
+        Transaction free(Transaction t) =>
+            t.copyWith(note: withoutPaymentNote(t.note ?? '', i));
         return await _reopen(
           [i],
           null,
           release: () async {
             for (final t in payments) {
-              noted(t)
-                  ? await ledger.remove(t)
-                  : await movements.update(
-                      t.copyWith(note: withoutPaymentNote(t.note ?? '', i)),
-                    );
+              await (noted(t) ? ledger.remove(t) : ledger.change(t, free(t)));
             }
           },
           hold: () async {
             for (final t in payments) {
-              noted(t) ? await ledger.restore(t) : await movements.update(t);
+              await (noted(t) ? ledger.restore(t) : ledger.change(free(t), t));
             }
           },
         );
@@ -256,13 +254,14 @@ class BusinessLedger {
 
   static bool _isPaidInvoice(Invoice i) => i.paidOn != null;
 
-  /// Suelta la plata con [release] y deja pendiente lo que se pagó con ella. Si
-  /// algo falla, [hold] y las mismas fechas dejan todo como estaba.
+  /// Suelta la plata con [release], si falta, y deja pendiente lo que se pagó
+  /// con ella. Si algo falla, [hold] y las mismas fechas dejan todo como
+  /// estaba.
   Future<Reopened> _reopen(
     List<Invoice> collected,
     Bill? bill, {
-    required Future<void> Function() release,
     required Future<void> Function() hold,
+    Future<void> Function()? release,
   }) async {
     Future<void> undo() async {
       await hold();
@@ -273,7 +272,7 @@ class BusinessLedger {
     }
 
     try {
-      await release();
+      await release?.call();
       for (final i in collected) {
         await invoices.reopen(i.id);
       }
