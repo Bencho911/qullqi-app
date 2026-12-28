@@ -37,8 +37,24 @@ class BillsPage extends ConsumerStatefulWidget {
 }
 
 class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
-  /// Los que se están registrando como pagados: su fila lo muestra.
-  final Set<String> _paying = {};
+  /// Lo que se está haciendo con cada uno: lo dice su fila, que mientras tanto
+  /// no se toca.
+  final Map<String, String> _doing = {};
+
+  /// Hace [action] con [b] y dice cómo salió. `false` si no se pudo.
+  Future<bool> _with(
+    Bill b,
+    String doing,
+    Future<void> Function() action, {
+    required String failed,
+  }) async {
+    if (_doing.containsKey(b.id)) return false;
+    setState(() => _doing[b.id] = doing);
+    final ok = await runBusy(action, failed: failed, inTurn: true);
+    _doing.remove(b.id);
+    if (mounted) setState(() {});
+    return ok;
+  }
 
   void _create() => unawaited(context.push(Routes.newBill));
 
@@ -55,13 +71,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       case _BillAction.stillOwed:
         await _stillOwed(b);
       case _BillAction.delete:
-        final repo = ref.read(billsRepositoryProvider);
-        await removeWithUndo(
-          context,
-          what: 'el pago a ${b.supplier}',
-          remove: () => repo.delete(b.id),
-          restore: () => repo.restore(b),
-        );
+        await _delete(b);
       case null:
         break;
     }
@@ -73,18 +83,16 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       ref,
       title: '¿De qué cuenta salió la plata?',
     );
-    if (account == null || !mounted || !_paying.add(b.id)) return;
+    if (account == null || !mounted) return;
     final ledger = ref.read(businessLedgerProvider);
     // Cómo quedó se dice aunque ya no esté en esta pantalla.
     final lasting = lastingContext(context);
-    setState(() {});
-    final ok = await runBusy(
+    final ok = await _with(
+      b,
+      'Registrando el pago…',
       () => ledger.pay(b.id, accountId: account.id),
       failed: 'No pudimos registrar el pago. Sigue pendiente.',
-      inTurn: true,
     );
-    _paying.remove(b.id);
-    if (mounted) setState(() {});
     if (!ok || !lasting.mounted) return;
     showUndo(
       lasting,
@@ -100,10 +108,11 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
     final ledger = ref.read(businessLedgerProvider);
     final lasting = lastingContext(context);
     late final Reopened reopened;
-    final ok = await runBusy(
+    final ok = await _with(
+      b,
+      'Dejándolo pendiente…',
       () async => reopened = await ledger.stillOwedTo(b),
       failed: 'No pudimos cambiarlo. El pago sigue registrado.',
-      inTurn: true,
     );
     if (!ok || !lasting.mounted) return;
     showUndo(
@@ -112,6 +121,27 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
       undo: reopened.undo,
       undone: 'El pago a ${b.supplier} quedó registrado otra vez',
       failed: 'No pudimos deshacerlo. El pago sigue pendiente.',
+    );
+  }
+
+  Future<void> _delete(Bill b) async {
+    final ledger = ref.read(businessLedgerProvider);
+    final lasting = lastingContext(context);
+    final what = 'el pago a ${b.supplier}';
+    late final Bill gone;
+    final ok = await _with(
+      b,
+      'Eliminando…',
+      () async => gone = await ledger.removeBill(b),
+      failed: 'No pudimos eliminar $what. Sigue en tu lista.',
+    );
+    if (!ok || !lasting.mounted) return;
+    showUndo(
+      lasting,
+      'Eliminamos $what',
+      undo: () => ledger.restoreBill(gone),
+      undone: 'Devolvimos $what a tu lista',
+      failed: 'No pudimos devolver $what. Intenta de nuevo.',
     );
   }
 
@@ -161,7 +191,7 @@ class _BillsPageState extends ConsumerState<BillsPage> with BusyAction {
             builder: (i) => _BillRow(
               items[i],
               now: now,
-              paying: _paying.contains(items[i].id),
+              doing: _doing[items[i].id],
               onTap: () => _open(items[i], now),
             ),
           ),
@@ -248,13 +278,15 @@ class _BillRow extends StatelessWidget {
   const _BillRow(
     this.bill, {
     required this.now,
-    required this.paying,
+    required this.doing,
     required this.onTap,
   });
 
   final Bill bill;
   final DateTime now;
-  final bool paying;
+
+  /// Lo que se está haciendo con él ("Eliminando…"), o `null`.
+  final String? doing;
   final VoidCallback onTap;
 
   @override
@@ -262,14 +294,15 @@ class _BillRow extends StatelessWidget {
     final c = context.colors;
     final b = bill;
     final paid = b.paidOn != null;
-    final when = paying
-        ? 'Registrando el pago…'
-        : paid
-        ? 'Pagado el ${Dates.day(b.paidOn!, now)}'
-        : Dates.dueLabel(b.due, now);
+    final idle = doing == null;
+    final when =
+        doing ??
+        (paid
+            ? 'Pagado el ${Dates.day(b.paidOn!, now)}'
+            : Dates.dueLabel(b.due, now));
     return RowTile(
-      onTap: paying ? null : onTap,
-      actions: !paying,
+      onTap: idle ? onTap : null,
+      actions: idle,
       semanticLabel: Cop.spokenRow([
         b.supplier,
         b.concept,
@@ -283,7 +316,7 @@ class _BillRow extends StatelessWidget {
       title: '${b.supplier}: ${b.concept}',
       titleMaxLines: 4,
       subtitle: when,
-      subtitleColor: b.statusAt(now) == BillStatus.overdue && !paying
+      subtitleColor: b.statusAt(now) == BillStatus.overdue && idle
           ? c.danger
           : null,
       value: RowAmount(b.amount, muted: paid),
