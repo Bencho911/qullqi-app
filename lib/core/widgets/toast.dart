@@ -68,7 +68,13 @@ void showToast(
   // Con el teclado abierto taparía el campo que hay que corregir.
   if (kind == ToastKind.failed) {
     hideKeyboard();
-    if (FailureInSheet.tell(message)) return;
+    if (FailureInSheet.tell(
+      message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    )) {
+      return;
+    }
   }
   final c = context.colors;
   final hasAction = actionLabel != null;

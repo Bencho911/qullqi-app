@@ -36,8 +36,21 @@ Future<void> _undo(
   String undone,
   String failed,
 ) async {
-  final ok = await runOrExplain(root, undo, failed: failed);
-  if (ok && root.mounted) showToast(root, undone, kind: ToastKind.info);
+  try {
+    await undo();
+  } on Object {
+    // El aviso con el botón ya se fue: se vuelve a ofrecer aquí, o no habría
+    // cómo hacer caso a "intenta de nuevo".
+    if (!root.mounted) return;
+    return showToast(
+      root,
+      failed,
+      kind: ToastKind.failed,
+      actionLabel: 'Deshacer',
+      onAction: () => unawaited(_undo(root, undo, undone, failed)),
+    );
+  }
+  if (root.mounted) showToast(root, undone, kind: ToastKind.info);
 }
 
 /// Hace un cambio y avisa, con "Deshacer" si se puede. Si falla, dice qué no se
