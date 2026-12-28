@@ -86,6 +86,7 @@ class TransactionsSource {
     required this.accounts,
     required this.now,
     this.others = const [],
+    this.within,
   });
 
   /// Del más reciente al más antiguo.
@@ -96,6 +97,9 @@ class TransactionsSource {
   final List<Transaction> others;
   final List<Account> accounts;
   final DateTime now;
+
+  /// La cuenta, si la lista es la de una sola.
+  final String? within;
 
   late final Map<String, String> _names = {
     for (final a in accounts) a.id: a.shortName,
@@ -109,8 +113,11 @@ class TransactionsSource {
 
   String _nameOf(String accountId) => _names[accountId] ?? '';
 
-  String _textOf(Transaction t) =>
-      _text[t.id] ??= searchTextOf(t, _nameOf(t.accountId));
+  /// Un traslado también se encuentra por la cuenta a la que llegó.
+  String _textOf(Transaction t) => _text[t.id] ??= searchTextOf(
+    t,
+    [t.accountId, ?t.counterpartId].map(_nameOf).join(' '),
+  );
 
   List<Transaction> _matchingIn(List<Transaction> list, TransactionFilter f) =>
       applyFilter(
@@ -143,6 +150,7 @@ class TransactionsSource {
         f.copyWith(query: ''),
         now,
         accountName: _nameOf,
+        within: within,
       ),
       earlier: before == null ? null : monthStart(before.date),
       later: after != null
@@ -245,7 +253,7 @@ final transactionsViewProvider = Provider<AsyncValue<TransactionsView>>((ref) {
 final ProviderFamily<AsyncValue<TransactionsSource>, String>
 accountTransactionsSourceProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsSource>, String>(
-      (ref, id) => _source(ref, (t) => t.touches(id)),
+      (ref, id) => _source(ref, (t) => t.touches(id), within: id),
     );
 
 final ProviderFamily<AsyncValue<TransactionsView>, String>
@@ -260,6 +268,7 @@ AsyncValue<TransactionsSource> _source(
   Ref ref,
   bool Function(Transaction t) test, {
   bool keepOthers = false,
+  String? within,
 }) {
   final txs = ref.watch(transactionsProvider);
   final accounts = ref.watch(accountsProvider);
@@ -273,6 +282,7 @@ AsyncValue<TransactionsSource> _source(
           : const [],
       accounts: accounts.requireValue,
       now: now,
+      within: within,
     ),
   );
 }

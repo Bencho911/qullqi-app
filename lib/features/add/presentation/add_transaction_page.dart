@@ -190,8 +190,7 @@ class _AddTransactionPageState extends ConsumerState<AddTransactionPage>
   /// Sin comercio ni categoría, el nombre dice al menos qué fue.
   String _titleFor(Account a) {
     if (_details.title.isNotEmpty || _categoryId != null) return _details.title;
-    final cash = a.kind == AccountKind.cash;
-    return cash ? '${_kind.label} en efectivo' : _kind.label;
+    return Transaction.untitled(_kind, cash: a.kind == AccountKind.cash);
   }
 
   Future<void> _save(Account? account) async {

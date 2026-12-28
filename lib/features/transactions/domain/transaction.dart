@@ -188,6 +188,11 @@ class Transaction {
     TransactionSource.synced || TransactionSource.inti => false,
   };
 
+  /// Cómo se llama lo que se anota sin decir dónde fue ni en qué categoría:
+  /// "Gasto", "Ingreso en efectivo".
+  static String untitled(TransactionKind kind, {bool cash = false}) =>
+      cash ? '${kind.label} en efectivo' : kind.label;
+
   /// Dice dónde fue. Lo anotado a mano sin comercio lleva el nombre de una
   /// categoría, o solo "Gasto".
   bool get hasMerchant =>

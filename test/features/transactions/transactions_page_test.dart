@@ -1139,6 +1139,54 @@ void main() {
 
     testWidgets('dos cambios seguidos: el segundo no pisa al primero', (
       tester,
+    testWidgets('lo que llegó de otra cuenta se ve en la suya, y con nombre de '
+        'traslado', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      unawaited(
+        container
+            .read(accountsRepositoryProvider)
+            .addManual(
+              name: 'Efectivo',
+              kind: AccountKind.cash,
+              balance: 0,
+              ownership: Ownership.personal,
+            ),
+      );
+      Transaction? saved;
+      unawaited(
+        container
+            .read(ledgerProvider)
+            .record(
+              kind: TransactionKind.expense,
+              amount: 60000,
+              accountId: 'bancolombia',
+              categoryId: 'otros',
+              ownership: Ownership.personal,
+              title: 'Gasto',
+            )
+            .then((t) => saved = t),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, container, Routes.transaction(saved!.id));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      await tapText(tester, 'Efectivo');
+      await open(tester, container, Routes.accountTransactions('manual-0'));
+      // La cabecera, la fila y el saldo cuentan lo mismo.
+      expect(
+        find.text(r'Hasta hoy entraron $60.000 de tus otras cuentas.'),
+        findsOneWidget,
+      );
+      expect(find.text('De Bancolombia a Efectivo'), findsOneWidget);
+      expect(find.text('Gasto'), findsNothing);
+      expect(find.text(r'+$60.000'), findsOneWidget);
+      await tapNamed(tester, 'Cómo lo calculamos');
+      expect(find.text('Llegaron de otras cuentas'), findsOneWidget);
+      expect(find.text(r'+$60.000'), findsNWidgets(2));
+    });
+
     ) async {
       final container = await openTransactions(
         tester,

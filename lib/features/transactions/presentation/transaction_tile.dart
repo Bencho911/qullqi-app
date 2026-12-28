@@ -9,6 +9,7 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transfer_guess.dart';
 import 'package:inti/features/transactions/presentation/category_style.dart';
 
 /// Un movimiento como fila: categoría, comercio, cuenta y hora, y el monto.
@@ -53,6 +54,7 @@ class TransactionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = transaction;
+    final name = movementName(t, accounts);
     final account = accounts.where((a) => a.id == t.accountId).firstOrNull;
     final here = within;
     // El banco recibió la orden y dijo que llega hoy.
@@ -85,7 +87,7 @@ class TransactionTile extends StatelessWidget {
       onTap: onTap,
       showChevron: false,
       semanticLabel: Cop.spokenRow([
-        t.title,
+        name,
         if (!t.isTransfer || here == null)
           t.kind.label
         else if (signed < 0)
@@ -100,7 +102,7 @@ class TransactionTile extends StatelessWidget {
         if (business) 'Negocio',
       ]),
       leading: CategoryIcon(t.category),
-      title: t.title,
+      title: name,
       // Lo que escribe el banco es largo, y es lo único que dice qué fue.
       titleMaxLines: 5,
       subtitle: subtitle,
