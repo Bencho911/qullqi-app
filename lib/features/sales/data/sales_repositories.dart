@@ -346,8 +346,12 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
         chargesIva: true,
         dayOfMonth: 5,
         termDays: 15,
-        // Ya se registró la de este mes: la próxima es en noviembre.
-        lastIssued: DateTime(today.year, today.month, 5),
+        // Ya se registró la última que tocaba.
+        lastIssued: DateTime(
+          today.year,
+          today.day < 5 ? today.month - 1 : today.month,
+          5,
+        ),
       ),
     ];
   }

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -289,7 +290,7 @@ class MockTransactionsRepository implements TransactionsRepository {
       ),
       t(
         't12',
-        'Arriendo septiembre',
+        'Arriendo ${Dates.month(DateTime(now.year, now.month - 1))}',
         1200000,
         e,
         'bancolombia',
@@ -305,7 +306,13 @@ class MockTransactionsRepository implements TransactionsRepository {
         'bancolombia',
         Categories.fees,
         p,
-        DateTime(now.year, now.month - 1, 30, 11),
+        // El 30, o el último en febrero.
+        DateTime(
+          now.year,
+          now.month - 1,
+          math.min(30, DateTime(now.year, now.month, 0).day),
+          11,
+        ),
       ),
       t(
         't10',
