@@ -24,9 +24,19 @@ class KnownDays {
     // arma una por cada día distinto.
     final days = <int, DateTime>{};
     final statements = <(String, int, int), _Span>{};
+    // Un banco conectado lo trae todo desde su primer movimiento, aunque se
+    // mueva poco: ahí no hay huecos.
+    DateTime? bank;
+    final tomorrow = dayAfter(now);
     for (final t in all) {
       final d = t.date;
-      if (d.isAfter(now)) continue;
+      // Una fecha futura está mal puesta. Se mira el día y no la hora: [now] es
+      // de cuando se abrió la app.
+      if (!d.isBefore(tomorrow)) continue;
+      if (t.source == TransactionSource.synced) {
+        if (bank == null || d.isBefore(bank)) bank = d;
+        continue;
+      }
       if (t.source != TransactionSource.imported) {
         days[(d.year * 100 + d.month) * 100 + d.day] ??= dateOnly(d);
         continue;
@@ -38,38 +48,68 @@ class KnownDays {
         to: s == null || d.isAfter(s.to) ? d : s.to,
       );
     }
-    return KnownDays._(_start(days.values.toList()..sort()), [
-      for (final s in statements.values) _stretched(s, now),
-    ]);
+    final (:since, :before) = _seasons(days.values.toList()..sort(), now);
+    final synced = bank == null ? null : dateOnly(bank);
+    return KnownDays._(
+      synced == null || (since?.isBefore(synced) ?? false) ? since : synced,
+      [...before, for (final s in statements.values) _stretched(s, now)],
+    );
   }
 
   /// Desde cuándo se sabe todo. `null` si solo hay extractos, o nada.
   final DateTime? _since;
 
-  /// Lo que cubre el extracto de cada cuenta en cada mes.
+  /// Lo que cubre el extracto de cada cuenta en cada mes, y las temporadas en
+  /// que se anotó a mano antes de [_since].
   final List<_Span> _statements;
 
   static const int _week = 7;
 
-  /// Sin un solo movimiento en este tiempo, es que dejó de usarla.
-  static const int _absence = 45;
-
   /// Desde el primer movimiento, sin contar los gastos viejos que se anotaron
   /// sueltos: el arriendo del 1 no dice qué pasó desde entonces. Si son tres o
-  /// más, no es que apenas empiece: así mueve su plata. Quien vuelve después
-  /// de una ausencia empieza otra vez.
+  /// más, no es que apenas empiece: así mueve su plata.
   static DateTime? _start(List<DateTime> days) {
     if (days.isEmpty) return null;
-    var first = 0;
-    for (var i = 1; i < days.length; i++) {
-      if (daysBetween(days[i - 1], days[i]) > _absence) first = i;
+    var loose = 0;
+    while (loose + 1 < days.length &&
+        daysBetween(days[loose], days[loose + 1]) > _week) {
+      loose++;
     }
-    var day = first;
-    while (day + 1 < days.length &&
-        daysBetween(days[day], days[day + 1]) > _week) {
-      day++;
+    return days[loose < 3 ? loose : 0];
+  }
+
+  /// Las temporadas en que se anotó a mano, según los [days] en que hay algo:
+  /// un mes sin nada no es un mes sin gastar. De cada una se sabe hasta su
+  /// último movimiento; de la que sigue abierta, hasta hoy.
+  ///
+  /// Se dejó de anotar si pasan más de dos semanas y es mucho más de lo de
+  /// siempre (nueve de cada diez huecos): quien anota una vez al mes no se ha
+  /// ido.
+  static ({DateTime? since, List<_Span> before}) _seasons(
+    List<DateTime> days,
+    DateTime now,
+  ) {
+    final start = _start(days);
+    if (start == null) return (since: null, before: const []);
+    final own = days.sublist(days.indexOf(start));
+    final gaps = [
+      for (var i = 1; i < own.length; i++) daysBetween(own[i - 1], own[i]),
+    ];
+    final usual = gaps.isEmpty
+        ? 0
+        : ([...gaps]..sort())[(gaps.length - 1) * 9 ~/ 10];
+    final most = math.max(2 * _week, 3 * usual);
+    final before = <_Span>[];
+    var from = start;
+    for (final (i, gap) in gaps.indexed) {
+      if (gap <= most) continue;
+      before.add((from: from, to: own[i]));
+      from = own[i + 1];
     }
-    return days[day - first < 3 ? day : first];
+    // Si lleva todo ese tiempo sin anotar, la última también se acabó.
+    final open = daysBetween(own.last, now) <= most;
+    if (!open) before.add((from: from, to: own.last));
+    return (since: open ? from : null, before: before);
   }
 
   /// De un extracto solo se ven sus movimientos: si el primero es del 5, los

@@ -15,6 +15,7 @@ Transaction _spent(
   int amount = 45000,
   bool statement = false,
   String account = 'nequi',
+  TransactionSource source = TransactionSource.manual,
 }) => Transaction(
   id: '$account-${date.toIso8601String()}-$statement-$amount',
   title: 'Mercado',
@@ -24,7 +25,7 @@ Transaction _spent(
   categoryId: Categories.groceries.id,
   ownership: Ownership.personal,
   date: date,
-  source: statement ? TransactionSource.imported : TransactionSource.manual,
+  source: statement ? TransactionSource.imported : source,
 );
 
 /// Un gasto cada día, del día [from] al [to] de un mes.
@@ -100,6 +101,38 @@ void main() {
       expect(monthly.has(DateTime(2026, 3)), isTrue);
     });
 
+    test('quien dejó de anotar un mes empieza otra vez al volver', () {
+      final known = _known([
+        ..._daily(8, 1, 31),
+        ..._daily(9, 1, 17),
+        ..._daily(10, 18, 24),
+        // Una fecha mal puesta no lo cambia.
+        _spent(DateTime(2027, 10, 24)),
+      ]);
+      expect(known.countIn(oct1, _now), 7);
+      expect(known.has(DateTime(2026, 9, 17)), isTrue);
+      expect(known.has(DateTime(2026, 9, 18)), isFalse);
+      // Lo que anotó antes de irse se sigue sabiendo.
+      expect(known.covers(DateTime(2026, 8), DateTime(2026, 8, 31)), isTrue);
+      expect(known.covers(sep1, sep30), isFalse);
+    });
+
+    test('quien anota poco no se ha ido', () {
+      bool all(List<int> days) => _known([
+        for (final m in [6, 7, 8, 9])
+          for (final d in days) _spent(DateTime(2026, m, d)),
+      ]).covers(DateTime(2026, 6, days.first), sep30);
+      expect(all([5]), isTrue);
+      expect(all([1, 2, 3, 4, 5]), isTrue);
+      expect(all([1, 15]), isTrue);
+      // Con el banco conectado llega todo: ahí un hueco es que no gastó.
+      final synced = _known([
+        for (final d in [1, 2, 3, 28])
+          _spent(DateTime(2026, 9, d), source: TransactionSource.synced),
+      ]);
+      expect(synced.covers(sep1, sep30), isTrue);
+    });
+
     test('un extracto cubre su mes, aunque el primero sea del 5', () {
       final known = _known([
         for (final d in [5, 15, 25])
@@ -165,6 +198,19 @@ void main() {
       expect(alone.typicalDaily, 45000);
       expect(imported.typicalDaily, 45000);
       expect(imported.runsShort, isTrue);
+    });
+
+    test('ni un mes sin anotar', () {
+      final f = forecast([
+        ..._daily(8, 1, 31),
+        ..._daily(9, 1, 17),
+        ..._daily(10, 18, 24),
+      ]);
+      expect((f.typicalDaily, f.runsShort), (45000, true));
+      // Al volver, antes de anotar algo, tampoco es que no gaste nada.
+      expect(forecast(_daily(8, 1, 31)).typicalDaily, isNull);
+      // Dos semanas sin anotar: vale lo de los días que sí anotó.
+      expect(forecast(_daily(10, 1, 9)).typicalDaily, 45000);
     });
 
     test('ni lo inventa el primer día', () {
