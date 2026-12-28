@@ -49,12 +49,9 @@ bool settles(String key, Commitment c) {
   return key == cycle || key.startsWith('$cycle|');
 }
 
-DateTime _plus(DateTime day, int days) =>
-    DateTime(day.year, day.month, day.day + days);
-
 /// Hasta cuándo pudo llegar el pago de [c], si no se ha dicho otra cosa.
 DateTime _lastDay(Commitment c) =>
-    _plus(c.due, _paidDaysAfter + 1).subtract(const Duration(seconds: 1));
+    dayAfter(c.due, _paidDaysAfter + 1).subtract(const Duration(seconds: 1));
 
 /// Cuándo se dijo que [c] ya se pagó; `null` si no se ha dicho. Las respuestas
 /// viejas no traen la fecha.
@@ -96,31 +93,41 @@ List<Transaction> _paidWith(
             !others.any((o) => recurringKey(o.title) == key && worth(t, o)));
   }
 
+  // Las puntas se arman una sola vez: contar los días de cada movimiento, con
+  // miles de ellos, congelaba la pantalla al anotar un gasto.
+  bool between(Transaction t, DateTime first, DateTime end) =>
+      !t.date.isBefore(first) && t.date.isBefore(end);
+
   final own = transactions.where((t) => t.id == movement).firstOrNull;
   if (own != null) {
     // El banco trae el mismo pago unos días después: tampoco es de otro mes.
+    final first = dayAfter(own.date, -_postingDays);
+    final end = dayAfter(own.date, _postingDays + 1);
     final copy = transactions
         .where(
           (t) =>
               t.source != TransactionSource.manual &&
-              daysBetween(own.date, t.date).abs() <= _postingDays &&
+              between(t, first, end) &&
               similar(t),
         )
         .firstOrNull;
     return [own, ?copy];
   }
+  final first = dayAfter(c.due, -_paidDaysBefore);
+  // El banco puede tardar en registrarlo; lo que anota la persona, no.
+  final posted = dayAfter(until, _postingDays + 1);
   Transaction? best;
   for (final t in transactions) {
-    final before = daysBetween(t.date, c.due);
-    // El banco puede tardar en registrarlo; lo que anota la persona, no.
+    if (!between(t, first, next)) continue;
     final late = t.source == TransactionSource.manual
         ? t.date.isAfter(until)
-        : daysBetween(until, t.date) > _postingDays;
-    if (before > _paidDaysBefore || late || !t.date.isBefore(next)) continue;
-    if (best != null && before.abs() >= daysBetween(best.date, c.due).abs()) {
-      continue;
+        : !t.date.isBefore(posted);
+    if (late || !similar(t)) continue;
+    if (best == null ||
+        daysBetween(t.date, c.due).abs() <
+            daysBetween(best.date, c.due).abs()) {
+      best = t;
     }
-    if (similar(t)) best = t;
   }
   return [?best];
 }

@@ -70,16 +70,14 @@ class PeriodSummary {
     bool ongoing = false,
   }) {
     final counted = all.where((t) => countsInSummary(t, scope));
+    final inside = _within(start, end);
+    final insideBefore = _within(prevStart, prevEnd);
     final totals = FlowTotals.of(
-      all.where((t) => t.ownership.visibleIn(scope) && _within(t, start, end)),
+      all.where((t) => t.ownership.visibleIn(scope) && inside(t)),
     );
-    final mine = counted
-        .where((t) => _within(t, start, end))
-        .toList(growable: false);
+    final mine = counted.where(inside).toList(growable: false);
     final expenses = mine.where((t) => t.isExpense).toList(growable: false);
-    final previous = counted.where(
-      (t) => t.isExpense && _within(t, prevStart, prevEnd),
-    );
+    final previous = counted.where((t) => t.isExpense && insideBefore(t));
     Map<String, int> perCategory(Iterable<Transaction> list) {
       final out = <String, int>{};
       for (final t in list) {
@@ -181,21 +179,24 @@ List<Transaction> expensesIn(
   required DateTime from,
   required DateTime to,
   required Scope scope,
-}) =>
-    all
-        .where(
-          (t) =>
-              t.isExpense &&
-              t.category.id == categoryId &&
-              countsInSummary(t, scope) &&
-              _within(t, from, to),
-        )
-        .toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
+}) {
+  final inside = _within(from, to);
+  return all
+      .where(
+        (t) =>
+            t.isExpense &&
+            t.category.id == categoryId &&
+            countsInSummary(t, scope) &&
+            inside(t),
+      )
+      .toList()
+    ..sort((a, b) => b.date.compareTo(a.date));
+}
 
-bool _within(Transaction t, DateTime from, DateTime to) {
-  final d = dateOnly(t.date);
-  return !d.isBefore(from) && !d.isAfter(to);
+/// Si un movimiento cae del día [from] al día [to], ambos incluidos.
+bool Function(Transaction t) _within(DateTime from, DateTime to) {
+  final end = dayAfter(to);
+  return (t) => !t.date.isBefore(from) && t.date.isBefore(end);
 }
 
 /// Si un movimiento entra en los resúmenes de la vista: los traslados y lo que

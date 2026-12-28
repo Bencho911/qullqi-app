@@ -23,6 +23,14 @@ class NowNotifier extends Notifier<DateTime> {
 /// Fecha sin hora (medianoche local).
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// La medianoche con que empieza el día [days] después de [d] (antes, si es
+/// negativo).
+DateTime dayAfter(DateTime d, [int days = 1]) =>
+    DateTime(d.year, d.month, d.day + days);
+
 /// Días calendario entre dos fechas (sin importar la hora).
+///
+/// Para escoger entre todos los movimientos, mejor sacar una vez las dos puntas
+/// con [dayAfter] y comparar: armar fechas por cada uno, con miles, se siente.
 int daysBetween(DateTime from, DateTime to) =>
     dateOnly(to).difference(dateOnly(from)).inDays;

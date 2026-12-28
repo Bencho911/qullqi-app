@@ -50,12 +50,14 @@ class MonthForecast {
       );
     }
 
+    final first = dayAfter(now, 1 - forecastWindowDays);
+    final tomorrow = dayAfter(now);
     final spent = transactions
         .where(
           (t) =>
               t.isExpense &&
-              daysBetween(t.date, now) >= 0 &&
-              daysBetween(t.date, now) < forecastWindowDays &&
+              !t.date.isBefore(first) &&
+              t.date.isBefore(tomorrow) &&
               !isApart(t),
         )
         .fold<int>(0, (s, t) => s + t.amount);

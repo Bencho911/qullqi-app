@@ -80,19 +80,20 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
     }
     return groups;
   }();
+  final tomorrow = dayAfter(now);
+  final feesSince = dayAfter(now, -bankFeeRecentDays);
+  final since = dayAfter(now, -anomalyRecentDays);
   for (final t in expenses) {
     // Lo que anotó la persona no es un cobro: nadie se lo cobró dos veces.
     if (t.source == TransactionSource.manual) continue;
-    final age = daysBetween(t.date, now);
-    if (age < 0 || age > bankFeeRecentDays) continue;
+    if (t.date.isBefore(feesSince) || !t.date.isBefore(tomorrow)) continue;
     final key = keyOf(t);
 
-    final isFee = _feeWords.any(normalizeForSearch(t.title).contains);
-    if (isFee && age <= bankFeeRecentDays) {
+    if (_feeWords.any(normalizeForSearch(t.title).contains)) {
       found.add(Anomaly(kind: AnomalyKind.bankFee, transaction: t));
       continue;
     }
-    if (age > anomalyRecentDays || key.isEmpty) continue;
+    if (t.date.isBefore(since) || key.isEmpty) continue;
 
     final others = (byKey[key] ?? const []).where((u) => u.id != t.id);
     final twin = others
