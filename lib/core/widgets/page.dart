@@ -389,9 +389,9 @@ class _AppPageState extends ConsumerState<AppPage> {
   }
 }
 
-/// Título que nunca parte una palabra. Con texto muy grande en una pantalla
-/// angosta, "Bancolombia" no cabe en una línea: baja de tamaño lo justo para
-/// que quepa, en vez de quedar "Bancolombi / a".
+/// Título que nunca parte una palabra ni un monto. Con texto muy grande en una
+/// pantalla angosta, "Bancolombia" no cabe en una línea: baja de tamaño lo
+/// justo para que quepa, en vez de quedar "Bancolombi / a".
 ///
 /// Un monto dentro del título se oye en pesos.
 class TitleText extends StatelessWidget {
@@ -413,12 +413,15 @@ class TitleText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final fit = box.maxWidth / longestWord(context, text, style);
+      // Entre el menos y el signo de pesos se puede cortar: quedaría "−" en un
+      // renglón y "$350.000" en el otro.
+      final shown = text.replaceAll(r'−$', '−\u2060\$');
+      final fit = box.maxWidth / longestWord(context, shown, style);
       final fitted = fit >= 1
           ? style
           : style.copyWith(fontSize: style.fontSize! * fit * 0.98);
       return Text.rich(
-        TextSpan(text: text, children: [?after]),
+        TextSpan(text: shown, children: [?after]),
         style: fitted,
         textAlign: textAlign,
         semanticsLabel: after == null ? Cop.spokenIn(text) : null,

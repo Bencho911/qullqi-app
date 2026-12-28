@@ -128,7 +128,7 @@ class _SheetFrame extends StatelessWidget {
   static bool _hasRoom(BuildContext context, double keyboard) =>
       keyboard == 0 ||
       MediaQuery.sizeOf(context).height - keyboard >=
-          174 + MediaQuery.textScalerOf(context).scale(144);
+          140 + MediaQuery.textScalerOf(context).scale(160);
 
   @override
   Widget build(BuildContext context) {

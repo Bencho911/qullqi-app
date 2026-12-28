@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -247,8 +248,8 @@ void main() {
       tester,
     ) async {
       for (final (balance, text) in [
-        (-350000, r'Tienes −$350.000'),
-        (-12350000, r'Tienes −$12.350.000'),
+        (-350000, r'$350.000'),
+        (-12350000, r'$12.350.000'),
       ]) {
         await openAt(
           tester,
@@ -272,9 +273,24 @@ void main() {
             ),
           ],
         );
-        final holds = find.text(text, skipOffstage: false);
-        // Un solo renglón, y dentro de la pantalla.
-        expect(tester.getSize(holds).height, lessThan(2 * 22 * 1.5));
+        final holds = find.textContaining(
+          RegExp('^Tienes .*${RegExp.escape(text)}'),
+          skipOffstage: false,
+        );
+        // La cifra entera en un renglón, y dentro de la pantalla.
+        final figure = tester
+            .renderObject<RenderParagraph>(
+              find.descendant(
+                of: holds,
+                matching: find.byType(RichText, skipOffstage: false),
+                skipOffstage: false,
+              ),
+            )
+            .getBoxesForSelection(
+              // Desde el signo menos.
+              TextSelection(baseOffset: 7, extentOffset: 9 + text.length),
+            );
+        expect(figure.map((b) => b.top.round()).toSet(), hasLength(1));
         final seen = tester.getRect(holds);
         expect(seen.left, greaterThanOrEqualTo(0));
         expect(seen.right, lessThanOrEqualTo(320));
