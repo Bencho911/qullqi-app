@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart' show slowAfter;
 import 'package:inti/features/accounts/data/accounts_repository.dart';
@@ -41,6 +42,19 @@ Override _withOnly(int total) => accountsAre(
       ),
 );
 
+/// Los movimientos de siempre, pero solo desde hace [days] días.
+Override _since(int days) => transactionsProvider.overrideWith(
+  (ref) => ref
+      .watch(transactionsRepositoryProvider)
+      .watch()
+      .map(
+        (all) => [
+          for (final t in all)
+            if (daysBetween(t.date, testNow) <= days) t,
+        ],
+      ),
+);
+
 /// Inicio y Planes.
 final List<AppScreen> homeScreens = [
   const AppScreen('10-inicio-todo', Routes.home),
@@ -71,6 +85,8 @@ final List<AppScreen> homeScreens = [
     Routes.home,
     overrides: [accountsAre(() => Stream.value(const []))],
   ),
+  // Dos días de uso: todavía no hay un gasto típico que contar.
+  AppScreen('13b-inicio-primeros-dias', Routes.home, overrides: [_since(1)]),
   AppScreen(
     '14-inicio-error',
     Routes.home,
@@ -135,6 +151,11 @@ final List<AppScreen> _planScreens = [
       await _tapBelow(t, find.text('Arriendo'));
       await tapOn(t, find.text('Ya lo pagué'));
     },
+  ),
+  AppScreen(
+    '17v-pagos-sin-cuentas',
+    Routes.payments,
+    overrides: [accountsAre(() => Stream.value(const []))],
   ),
   AppScreen(
     '17p-pagos-2-meses-vencidos',
