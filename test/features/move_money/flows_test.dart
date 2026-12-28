@@ -551,6 +551,47 @@ void main() {
       expect(bank.requests, hasLength(1));
     });
 
+    // Mientras el paso anterior se desvanece, su "atrás" sigue vivo: volvía al
+    // formulario con la orden ya mandada, y otro decía que nada se movió.
+    for (final ms in [160, 240, 320, 400]) {
+      testWidgets('"atrás" a los $ms ms del PIN no la deja sin saber', (
+        tester,
+      ) async {
+        final done = Completer<MoveResult>();
+        final container = await pumpApp(
+          tester,
+          animations: true,
+          sheetArrival: Duration.zero,
+          overrides: [
+            moneyMoverProvider.overrideWithValue(FakeBank(() => done.future)),
+          ],
+        );
+        await push(tester, container, Routes.moveMoney);
+        await review(tester, '300000');
+        await tapText(tester, r'Mover $300.000');
+        for (final d in '123456'.split('')) {
+          await tester.tap(find.bySemanticsLabel(d).last);
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        Future<void> wait(int ms) async {
+          for (var t = 0; t < ms; t += 10) {
+            await tester.pump(const Duration(milliseconds: 10));
+          }
+        }
+
+        await wait(ms - 20);
+        for (var i = 0; i < 2; i++) {
+          await tester.binding.handlePopRoute();
+          await wait(300);
+        }
+        expect(find.text('No se ha movido plata.'), findsNothing);
+        expect(find.text(r'Moviendo $300.000 a Nequi'), findsOneWidget);
+        done.complete(answer(MoveStatus.done));
+        await tester.pumpAndSettle();
+        expect(find.text('Plata movida'), findsWidgets);
+      });
+    }
+
     testWidgets('sin cuentas lleva a conectar un banco', (tester) async {
       final accounts = MockAccountsRepository(
         now: () => testNow,

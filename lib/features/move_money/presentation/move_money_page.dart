@@ -336,7 +336,10 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
       _Step.review => PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) setState(() => _step = _Step.form);
+          // Mientras se desvanece, con la orden ya mandada, no devuelve nada.
+          if (!didPop && _step == _Step.review) {
+            setState(() => _step = _Step.form);
+          }
         },
         child: MoveReview(
           order: order!,
