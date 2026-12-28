@@ -15,6 +15,7 @@ import 'screens/inicio_planes.dart';
 import 'screens/movimientos.dart';
 import 'screens/negocio.dart';
 import 'screens/personas.dart';
+import 'screens/primeros_dias.dart';
 
 export 'screens/app_screen.dart' show AppScreen;
 
@@ -29,6 +30,7 @@ final List<AppScreen> screens = [
   ...accountScreens,
   ...peopleScreens,
   ...businessScreens,
+  ...firstDaysScreens,
 ]..sort((a, b) => a.name.compareTo(b.name));
 
 /// Monta la app en [screen] como se vería en ese teléfono, con sus áreas

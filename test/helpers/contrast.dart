@@ -25,6 +25,7 @@ bool _dimmed(Element element) {
   element.visitAncestorElements((a) {
     final w = a.widget;
     if (w is Opacity && w.opacity < 1) dimmed = true;
+    if (w is FadeTransition && w.opacity.value < 1) dimmed = true;
     return !dimmed;
   });
   return dimmed;
@@ -80,6 +81,9 @@ void _spans(InlineSpan span, TextStyle? inherited, void Function(TextStyle) f) {
 ///
 /// Texto grande (≥ 24 px, o ≥ 18,66 px en negrita) exige 3:1; el resto 4,5:1.
 /// Se omiten textos atenuados o transparentes (WCAG exime los deshabilitados).
+///
+/// Un texto que está en la pantalla y no se ve, porque algo se pinta encima,
+/// también es una falla: su rectángulo es de un solo color.
 Future<void> expectTextContrast(WidgetTester tester) async {
   final view = tester.binding.renderViews.first;
   final layer = view.debugLayer! as OffsetLayer;
@@ -90,7 +94,8 @@ Future<void> expectTextContrast(WidgetTester tester) async {
   // La imagen puede venir en píxeles físicos: se escala cada rectángulo.
   final scale = w / view.size.width;
 
-  Color? background(Rect logical, Color text) {
+  /// El fondo de un texto, y si la letra se ve sobre él.
+  ({Color color, bool plain})? background(Rect logical, Color text) {
     final r = Rect.fromLTRB(
       logical.left * scale,
       logical.top * scale,
@@ -109,6 +114,7 @@ Future<void> expectTextContrast(WidgetTester tester) async {
       }
     }
     if (counts.isEmpty) return null;
+    final plain = counts.length == 1;
     // La letra no llena la mitad de su rectángulo: si lo hace, es que tiene el
     // color del fondo y no se ve.
     final letter = text.toARGB32() << 8 & 0xffffffff | 0xff;
@@ -116,7 +122,10 @@ Future<void> expectTextContrast(WidgetTester tester) async {
     if ((counts[letter] ?? 0) * 2 < all) counts.remove(letter);
     final top1 = counts.entries.reduce((a, b) => a.value >= b.value ? a : b);
     final v = top1.key;
-    return Color.fromARGB(255, v >> 24 & 0xff, v >> 16 & 0xff, v >> 8 & 0xff);
+    return (
+      color: Color.fromARGB(255, v >> 24 & 0xff, v >> 16 & 0xff, v >> 8 & 0xff),
+      plain: plain,
+    );
   }
 
   final failures = <String>[];
@@ -141,8 +150,15 @@ Future<void> expectTextContrast(WidgetTester tester) async {
     _spans(rich.text, null, (style) {
       final color = style.color;
       if (color == null || color.a < 1) return;
-      final bg = background(rect, color);
-      if (bg == null) return;
+      final behind = background(rect, color);
+      if (behind == null) return;
+      final bg = behind.color;
+      // Uno que se asoma por el borde sí puede mostrar solo su aire.
+      final whole = rect.top >= 0 && rect.bottom <= view.size.height;
+      if (behind.plain && whole) {
+        failures.add('"${rich.text.toPlainText()}" no se ve: tapado con $bg');
+        return;
+      }
       final size = style.fontSize ?? 14;
       final bold = (style.fontWeight?.value ?? 400) >= 700;
       final large = size >= 24 || (bold && size >= 18.66);

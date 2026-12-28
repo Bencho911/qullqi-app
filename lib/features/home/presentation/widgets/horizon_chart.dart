@@ -325,6 +325,14 @@ class _HorizonChartState extends State<HorizonChart>
       reveal: AppMotion.enter.transform(_reveal.value),
       bleed: PageBleed.of(context),
       terraces: [
+        // Lo que ya falta hoy no se va con ningún pago: va de lado a lado.
+        if (h.start < 0)
+          Terrace(
+            reach: 1 + PageBleed.of(context).right / width,
+            top: level(0),
+            bottom: level(h.start),
+            color: c.deficit,
+          ),
         for (final (i, s) in h.steps.indexed) ...[
           if (s.before > 0)
             Terrace(
@@ -363,10 +371,11 @@ class _HorizonChartState extends State<HorizonChart>
   }
 }
 
-/// Altura de una cantidad de plata: 0 abajo, 1 arriba.
+/// Altura de una cantidad de plata: 0 abajo, 1 arriba. El cero siempre cabe:
+/// si quedara por encima, lo que se pinta debajo de él taparía la cifra.
 double _levelOf(Horizon h, num money) {
   final lowest = math.min(0, h.end);
-  final highest = math.max(math.max(h.start, h.end), lowest + 1);
+  final highest = math.max(math.max(0, h.start), lowest + 1);
   return (money - lowest) / (highest - lowest);
 }
 
