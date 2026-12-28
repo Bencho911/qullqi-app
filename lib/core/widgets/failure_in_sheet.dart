@@ -53,21 +53,30 @@ class _FailureInSheetState extends State<FailureInSheet> {
     onAction?.call();
   }
 
+  /// La que estaba a la vista al poner el dedo.
+  int? _read;
+
   /// Al volver a tocar ya se leyó: se quita, y deja libre lo que se va a
-  /// corregir. Al levantar el dedo y no al ponerlo: si no, lo que estaba debajo
-  /// se acomoda a mitad del toque y el toque se pierde.
+  /// corregir. Es al levantar el dedo: al ponerlo, lo que hay debajo se
+  /// acomodaría a mitad del toque y el toque se perdería.
   void _onPointer(PointerEvent event) {
-    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
-    if (_message == null) return;
-    // Los del bloqueo no cuentan: tapada, todavía nadie la ha leído.
-    if (!TickerMode.valuesOf(context).enabled) return;
-    if (_onAction != null) {
-      // Su botón sí se alcanza a tocar.
-      final box = context.findRenderObject()! as RenderBox;
-      final at = box.globalToLocal(event.position);
-      if ((Offset.zero & box.size).contains(at)) return;
+    if (event is PointerDownEvent) {
+      _read = _isReadBy(event) ? _count : null;
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      // Una que salió con este mismo toque se queda.
+      if (_read == _count) setState(() => _message = null);
+      _read = null;
     }
-    setState(() => _message = null);
+  }
+
+  bool _isReadBy(PointerDownEvent event) {
+    // Con la app bloqueada está tapada: todavía nadie la ha leído.
+    if (_message == null || !TickerMode.valuesOf(context).enabled) return false;
+    if (_onAction == null) return true;
+    // Su botón sí se alcanza a tocar.
+    final box = context.findRenderObject()! as RenderBox;
+    final at = box.globalToLocal(event.position);
+    return !(Offset.zero & box.size).contains(at);
   }
 
   @override
