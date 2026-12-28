@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
@@ -27,15 +28,14 @@ Future<bool> askInSheet(
   String? Function(String value)? help,
   ({String title, String message, String confirm})? discard,
 }) async {
-  final form = GlobalKey<_AskFormState>();
+  final action = SheetAction(done);
   final confirmed = await showFormSheet<bool>(
     context,
     title: title,
+    action: action,
     guarded: discard != null,
-    action: (_) =>
-        AppButton(label: done, onPressed: () => form.currentState?.finish()),
-    form: (_) => _AskForm(
-      key: form,
+    builder: (_) => _AskForm(
+      action: action,
       label: label,
       value: value,
       onChanged: onChanged,
@@ -52,6 +52,7 @@ Future<bool> askInSheet(
 
 class _AskForm extends StatefulWidget {
   const _AskForm({
+    required this.action,
     required this.label,
     required this.value,
     required this.onChanged,
@@ -61,9 +62,9 @@ class _AskForm extends StatefulWidget {
     required this.validate,
     required this.help,
     required this.discard,
-    super.key,
   });
 
+  final SheetAction action;
   final String label;
   final String value;
   final ValueChanged<String> onChanged;
@@ -87,6 +88,12 @@ class _AskFormState extends State<_AskForm> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _finish;
+  }
+
+  @override
   void dispose() {
     _text.dispose();
     super.dispose();
@@ -97,7 +104,7 @@ class _AskFormState extends State<_AskForm> {
     widget.onChanged(value.trim());
   }
 
-  void finish() {
+  void _finish() {
     final error = widget.validate?.call(_text.text.trim());
     if (error == null) {
       closeWith(context, true);
@@ -130,7 +137,7 @@ class _AskFormState extends State<_AskForm> {
           help: widget.help?.call(typed),
           error: _error,
           onChanged: _changed,
-          onSubmitted: (_) => finish(),
+          onSubmitted: (_) => _finish(),
         ),
         if (suggestions.isNotEmpty)
           Padding(

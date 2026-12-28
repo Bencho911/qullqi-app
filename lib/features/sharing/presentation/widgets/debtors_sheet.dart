@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/sharing/presentation/widgets/people_field.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
@@ -19,47 +20,42 @@ Future<bool> askDebtors(
   required int Function() perPerson,
   required VoidCallback onChanged,
 }) async {
-  final form = GlobalKey<_DebtorsFormState>();
-  final count = ValueNotifier(names.names.length);
+  final action = SheetAction(_labelFor(names));
   final save = await showFormSheet<bool>(
     context,
     title: '¿Quiénes te deben?',
-    form: (_) => _DebtorsForm(
-      key: form,
+    action: action,
+    // Los nombres viven en la pantalla: cerrarla no pierde nada.
+    guarded: false,
+    builder: (_) => _DebtorsForm(
+      action: action,
       names: names,
       concept: concept,
       max: max,
       perPerson: perPerson,
-      onChanged: () {
-        count.value = names.names.length;
-        onChanged();
-      },
-    ),
-    action: (_) => ValueListenableBuilder(
-      valueListenable: count,
-      builder: (_, n, _) => AppButton(
-        label: switch (n) {
-          0 => 'Anotar deudas',
-          1 => 'Anotar 1 deuda',
-          _ => 'Anotar $n deudas',
-        },
-        onPressed: () => form.currentState?.save(),
-      ),
+      onChanged: onChanged,
     ),
   );
   return save ?? false;
 }
 
+String _labelFor(PeopleDraft names) => switch (names.names.length) {
+  0 => 'Anotar deudas',
+  1 => 'Anotar 1 deuda',
+  final n => 'Anotar $n deudas',
+};
+
 class _DebtorsForm extends StatefulWidget {
   const _DebtorsForm({
+    required this.action,
     required this.names,
     required this.concept,
     required this.max,
     required this.perPerson,
     required this.onChanged,
-    super.key,
   });
 
+  final SheetAction action;
   final PeopleDraft names;
   final TextEditingController concept;
   final int max;
@@ -75,12 +71,19 @@ class _DebtorsForm extends StatefulWidget {
 class _DebtorsFormState extends State<_DebtorsForm> {
   bool _tried = false;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _save;
+  }
+
   void _changed() {
+    widget.action.label = _labelFor(widget.names);
     widget.onChanged();
     setState(() {});
   }
 
-  void save() {
+  void _save() {
     setState(() => _tried = true);
     if (!widget.names.ready) return revealErrors(context);
     closeWith(context, true);

@@ -7,7 +7,6 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/pressable.dart';
-import 'package:inti/core/widgets/sheets.dart';
 
 /// Campo de texto: la pregunta arriba y la respuesta grande sobre una línea.
 ///
@@ -403,50 +402,6 @@ class _MoneyFieldState extends State<MoneyField> {
     },
     padding: widget.padding,
   );
-}
-
-/// Hoja con campos: [form] se desplaza y [action], su botón, queda fijo encima
-/// del teclado. Al final del contenido, el teclado lo dejaba fuera de la vista.
-///
-/// Donde no caben el campo y el botón (acostado, o con la letra muy grande en
-/// un teléfono pequeño) manda el campo, y el botón va después de él.
-Future<T?> showFormSheet<T>(
-  BuildContext context, {
-  required String title,
-  required WidgetBuilder form,
-  required WidgetBuilder action,
-  bool guarded = false,
-}) {
-  final fixed = _fitsWithKeyboard(context);
-  return showAppSheet<T>(
-    context,
-    title: title,
-    guarded: guarded,
-    builder: fixed
-        ? form
-        : (context) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              form(context),
-              Padding(
-                padding: AppSpace.side.copyWith(top: AppSpace.lg),
-                child: action(context),
-              ),
-            ],
-          ),
-    footer: fixed ? action : null,
-  );
-}
-
-/// Si con el teclado abierto caben el título de la hoja, un campo con su
-/// mensaje y el botón. Crecen con la letra.
-///
-/// Se decide antes de que el teclado suba, con lo que suele medir: cuatro de
-/// cada diez partes del alto, y más de la mitad con el teléfono acostado.
-bool _fitsWithKeyboard(BuildContext context) {
-  final height = MediaQuery.sizeOf(context).height;
-  final keyboard = height * (isShortLandscape(context) ? 0.55 : 0.42);
-  return height - keyboard >= 174 + MediaQuery.textScalerOf(context).scale(144);
 }
 
 /// Buscador: cápsula con su botón de borrar.
