@@ -12,6 +12,7 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -23,6 +24,9 @@ import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
 import 'package:inti/features/anomalies/presentation/anomaly_notice.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
+import 'package:inti/features/business/domain/business.dart';
+import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/commitments/domain/open_commitments.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
@@ -123,8 +127,11 @@ class _Detail extends ConsumerStatefulWidget {
 
 class _DetailState extends ConsumerState<_Detail> with BusyAction {
   late final TextEditingController _note = TextEditingController(
-    text: widget.t.note ?? '',
+    text: _savedNote,
   );
+
+  /// Lo que la persona tiene escrito en la nota guardada.
+  late String _savedNote = _ownNote(_t);
 
   /// Lo último que se mandó a guardar: la pantalla responde al toque, no al
   /// servidor, y un segundo cambio parte del primero en vez de pisarlo.
@@ -138,7 +145,47 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
 
   Transaction get _t => _sent ?? widget.t;
 
-  bool get _noteChanged => _note.text.trim() != (_t.note ?? '');
+  bool get _noteChanged => _note.text.trim() != _savedNote;
+
+  /// Las facturas que pagó este depósito.
+  static List<Invoice> _paidBy(Transaction t, List<Invoice>? all) =>
+      invoicesPaidBy(t, (all ?? const []).where((i) => i.paidOn != null));
+
+  /// La nota sin la frase que une el depósito con sus facturas ("Factura
+  /// F-0041"): eso lo dice su propia fila. A la vista en el campo, cambiar la
+  /// nota la borraba y la factura se quedaba sin su pago.
+  String _ownNote(Transaction t) {
+    final note = t.note ?? '';
+    final own = _paidBy(
+      t,
+      ref.read(invoicesProvider).value,
+    ).fold(note, withoutPaymentNote);
+    // El punto del final lo puso la unión de las dos frases.
+    return own == note ? own : own.replaceFirst(RegExp(r'(?<!\.)\.$'), '');
+  }
+
+  /// La nota guardada cambió por fuera del campo (se deshizo algo, llegaron las
+  /// facturas): el campo la sigue, si no hay nada a medio escribir.
+  void _followNote() {
+    final next = _ownNote(_t);
+    if (next == _savedNote) return;
+    if (!_noteChanged) _note.text = next;
+    _savedNote = next;
+  }
+
+  /// Lo que se guarda: [written] y la frase que lo une con sus facturas. Sin
+  /// saber cuáles son no se guarda nada.
+  Future<String> _noteWith(String written) async {
+    final note = _t.note ?? '';
+    if (!_t.isIncome || note.isEmpty) return written;
+    if (ref.read(invoicesProvider).failed) ref.invalidate(invoicesProvider);
+    final paid = _paidBy(_t, await ref.read(invoicesProvider.future));
+    return sentences([
+      paid.fold(written, withoutPaymentNote),
+      for (final i in paid)
+        if (withoutPaymentNote(note, i) != note) paymentNote(i),
+    ]);
+  }
 
   /// Guarda [after], y mientras tanto ya lo muestra.
   Future<void> _change(Transaction after, {required String done}) async {
@@ -158,11 +205,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   @override
   void didUpdateWidget(_Detail old) {
     super.didUpdateWidget(old);
-    // Al deshacer, la nota vuelve a la de antes.
-    final before = old.t.note ?? '';
-    if (before != (_t.note ?? '') && _note.text.trim() == before) {
-      _note.text = _t.note ?? '';
-    }
+    _followNote();
   }
 
   @override
@@ -274,13 +317,17 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _saveNote() async {
     hideKeyboard();
     final note = _note.text.trim();
-    final ok = await runBusy(
-      () => ref
-          .read(transactionsRepositoryProvider)
-          .update(_t.copyWith(note: note)),
-      failed: 'No pudimos guardar la nota. Sigue escrita aquí.',
-    );
+    final repo = ref.read(transactionsRepositoryProvider);
+    late final Transaction saved;
+    final ok = await runBusy(() async {
+      saved = _t.copyWith(note: await _noteWith(note));
+      await repo.update(saved);
+    }, failed: 'No pudimos guardar la nota. Sigue escrita aquí.');
     if (!ok || !mounted) return;
+    setState(() {
+      _savedNote = _ownNote(saved);
+      if (_note.text.trim() == note) _note.text = _savedNote;
+    });
     showToast(context, note.isEmpty ? 'Quitamos la nota' : 'Guardamos la nota');
   }
 
@@ -322,6 +369,13 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
         .where((a) => a.transaction.id == t.id)
         .firstOrNull;
     final history = ref.watch(_historyProvider(t.id));
+    if (t.isIncome) {
+      ref.listen(invoicesProvider, (_, _) => setState(_followNote));
+    }
+    // Con el negocio oculto no se nombra lo que hay en él.
+    final paid = t.isIncome && ref.watch(currentUserProvider).hasBusiness
+        ? _paidBy(t, ref.watch(invoicesProvider).value)
+        : const <Invoice>[];
     final transfer = t.isTransfer;
     // Lo que se movió desde Inti se sabe de seguro: no hay nada que corregir.
     final sure = t.source == TransactionSource.inti;
@@ -395,6 +449,15 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
               account: account,
               known: ref.watch(accountsProvider).hasValue,
             ),
+            for (final i in paid) ...[
+              const RowDivider(),
+              RowTile(
+                leading: const LeadingIcon(AppIcons.invoice),
+                title: 'Pagó la factura ${i.number}',
+                subtitle: i.client,
+                onTap: () => context.push(Routes.invoice(i.id)),
+              ),
+            ],
           ],
           const SizedBox(height: AppSpace.md),
           OwnershipField(

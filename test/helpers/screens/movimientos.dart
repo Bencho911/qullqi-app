@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/money/currency.dart';
+import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
@@ -20,6 +22,7 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../actions.dart';
+import '../pump.dart';
 import 'app_screen.dart';
 
 /// Movimientos, registrar, importar, reglas y resúmenes.
@@ -92,6 +95,11 @@ final List<AppScreen> transactionScreens = [
     Routes.transactions,
     overrides: [_transactionsStale],
   ),
+  AppScreen(
+    '16m-movimientos-sin-red',
+    Routes.transactions,
+    overrides: [offline],
+  ),
   const AppScreen('21-gasto', Routes.addExpense),
   AppScreen(
     '21b-gasto-cuenta',
@@ -133,11 +141,7 @@ final List<AppScreen> transactionScreens = [
       nit: '890.900.608-9',
     ),
   ),
-  AppScreen(
-    '21h-gasto-sin-monto',
-    Routes.addExpense,
-    act: (t) => tapOn(t, find.text('Registrar gasto')),
-  ),
+  const AppScreen('21h-gasto-sin-monto', Routes.addExpense, act: _save),
   AppScreen(
     '21i-gasto-sugerencia',
     Routes.addExpense,
@@ -158,6 +162,36 @@ final List<AppScreen> transactionScreens = [
     '21k-gasto-cuentas-fallan',
     Routes.addExpense,
     overrides: [accountsAre(() => Stream.error(Exception('sin red')))],
+  ),
+  AppScreen('21l-gasto-sin-red', Routes.addExpense, overrides: [offline]),
+  AppScreen(
+    '21m-gasto-falla',
+    Routes.addExpense,
+    overrides: [cannotAdd],
+    act: _failToSave,
+  ),
+  AppScreen(
+    '21n-gasto-falla-sin-red',
+    Routes.addExpense,
+    overrides: [cannotAdd, offline],
+    act: _failToSave,
+  ),
+  AppScreen(
+    '21o-gasto-cuenta-en-rojo',
+    Routes.addExpense,
+    overrides: [
+      accountsAre(() => Stream.value([_overdrawn])),
+    ],
+  ),
+  AppScreen(
+    '21p-gasto-cuentas-tardan',
+    Routes.addExpense,
+    settle: false,
+    overrides: [accountsAre(() => StreamController<List<Account>>().stream)],
+    act: (t) async {
+      await _appear(t);
+      await t.pump(slowAfter);
+    },
   ),
   const AppScreen('22-ingreso', Routes.addIncome),
   const AppScreen('24-escanear', Routes.scanReceipt),
@@ -258,6 +292,23 @@ final List<AppScreen> transactionScreens = [
     Routes.accountTransactions('otra'),
   ),
   AppScreen(
+    '30b-cuenta-movimientos-efectivo',
+    Routes.accountTransactions('efectivo'),
+    overrides: [
+      accountsAre(() => Stream.value([_cash, _overdrawn])),
+      _transactionsAre(_withdrawn),
+    ],
+  ),
+  AppScreen(
+    '30b-cuenta-movimientos-efectivo-cuenta',
+    Routes.accountTransactions('efectivo'),
+    overrides: [
+      accountsAre(() => Stream.value([_cash, _overdrawn])),
+      _transactionsAre(_withdrawn),
+    ],
+    act: (t) => tapNamed(t, 'Cómo lo calculamos'),
+  ),
+  AppScreen(
     '30b-cuenta-movimientos-carga',
     Routes.accountTransactions('nequi'),
     overrides: [_transactionsWait],
@@ -277,6 +328,11 @@ final List<AppScreen> transactionScreens = [
   ),
   AppScreen('35d-movimiento-ingreso', Routes.transaction('t9')),
   AppScreen('35e-movimiento-ya-no-esta', Routes.transaction('no')),
+  AppScreen(
+    '35i-movimiento-pago-de-factura',
+    Routes.transaction('pago'),
+    overrides: [_transactionsAre(_invoicePaid)],
+  ),
   AppScreen(
     '35f-movimiento-carga',
     Routes.transaction('t1'),
@@ -506,6 +562,42 @@ Future<void> _type(WidgetTester tester, List<String> keys) async {
 Future<void> _openField(WidgetTester tester, String label) =>
     tapOn(tester, find.text(label, skipOffstage: false));
 
+/// El botón, que con letra grande dice lo mismo que la barra de arriba.
+Future<void> _save(WidgetTester tester) =>
+    tapOn(tester, find.widgetWithText(AppButton, 'Registrar gasto'));
+
+/// Registra un gasto que no se puede guardar (ver [cannotAdd]).
+Future<void> _failToSave(WidgetTester tester) async {
+  await _type(tester, ['8', '5', '4', '0', '0']);
+  await _save(tester);
+  expect(find.textContaining('No pudimos guardar el gasto'), findsOneWidget);
+}
+
+/// El servidor no recibe movimientos nuevos.
+final Override cannotAdd = transactionsRepositoryProvider.overrideWith(
+  (_) => _FullLedger(),
+);
+
+class _FullLedger extends MockTransactionsRepository {
+  _FullLedger() : super(now: () => testNow, latency: Duration.zero);
+
+  @override
+  Future<void> add(Transaction transaction) async =>
+      throw Exception('sin respuesta');
+}
+
+/// El teléfono se quedó sin internet.
+final Override offline = connectionMonitorProvider.overrideWithValue(
+  const _NoNetwork(),
+);
+
+class _NoNetwork implements ConnectionMonitor {
+  const _NoNetwork();
+
+  @override
+  Stream<bool> watch() => Stream.value(false);
+}
+
 final Account _cash = Account(
   id: 'efectivo',
   institution: 'Efectivo',
@@ -516,6 +608,61 @@ final Account _cash = Account(
   status: ConnectionStatus.manual,
   lastSync: DateTime(2026, 10, 24),
 );
+
+/// Una cuenta sobregirada.
+final Account _overdrawn = Account(
+  id: 'nequi',
+  institution: 'Nequi',
+  kind: AccountKind.wallet,
+  last4: '8901',
+  ownership: Ownership.personal,
+  balance: -350000,
+  status: ConnectionStatus.connected,
+  lastSync: DateTime(2026, 10, 24),
+);
+
+/// Un gasto anotado a mano que resultó ser plata sacada de Nequi, y lo que se
+/// pagó con ella.
+final List<Transaction> _withdrawn = [
+  Transaction(
+    id: 'a',
+    title: 'Gasto',
+    amount: 60000,
+    kind: TransactionKind.transfer,
+    accountId: 'nequi',
+    categoryId: Categories.internal.id,
+    ownership: Ownership.personal,
+    date: DateTime(2026, 10, 23, 10, 20),
+    source: TransactionSource.manual,
+    counterpartId: 'efectivo',
+  ),
+  Transaction(
+    id: 'b',
+    title: 'Panadería La Espiga',
+    amount: 8000,
+    kind: TransactionKind.expense,
+    accountId: 'efectivo',
+    categoryId: 'mercado',
+    ownership: Ownership.personal,
+    date: DateTime(2026, 10, 23, 11, 5),
+    source: TransactionSource.manual,
+  ),
+];
+
+/// El depósito con el que pagaron una factura, con lo que anotó la persona.
+final List<Transaction> _invoicePaid = [
+  Transaction(
+    id: 'pago',
+    title: 'Transferencia Studio Norte',
+    amount: 2380000,
+    kind: TransactionKind.income,
+    accountId: 'davivienda',
+    categoryId: 'honorarios',
+    ownership: Ownership.business,
+    date: DateTime(2026, 10, 4, 9, 40),
+    note: 'Llegó un día tarde. Factura F-0040',
+  ),
+];
 
 final Account _dollars = Account(
   id: 'wise',

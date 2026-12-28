@@ -86,10 +86,13 @@ class PeriodHeader extends StatelessWidget {
     );
   }
 
-  /// La cuenta completa: qué entró, qué salió y qué no se suma.
+  /// La cuenta completa: qué entró, qué salió y qué no se suma. En una cuenta,
+  /// los traslados van aparte: no son gasto ni ingreso, pero sí le cambian la
+  /// plata.
   void _explain(BuildContext context, PeriodFlow flow) {
     final router = GoRouter.of(context);
     final t = flow.totals;
+    final moved = flow.movedIn + flow.movedOut > 0;
     // El resumen es de todas las cuentas.
     final place = account?.shortName ?? flow.place;
     unawaited(
@@ -102,17 +105,24 @@ class PeriodHeader extends StatelessWidget {
             FactList(
               children: [
                 FactRow.money('Entraron', t.income),
+                if (flow.movedIn > 0)
+                  FactRow.money('Llegaron de otras cuentas', flow.movedIn),
                 FactRow.money('Gastaste', -t.expense),
+                if (flow.movedOut > 0)
+                  FactRow.money('Pasaste a otras cuentas', -flow.movedOut),
                 FactRow.money(
                   'Diferencia',
-                  t.net,
+                  flow.change,
                   signed: true,
                   emphasis: true,
                 ),
               ],
             ),
             SectionNote(
-              t.moved == 0
+              moved
+                  ? 'Los traslados no son gasto ni ingreso: esa plata sigue '
+                        'siendo tuya.'
+                  : t.moved == 0
                   ? 'Los traslados entre tus cuentas no cuentan: esa plata '
                         'sigue siendo tuya.'
                   : 'No contamos los ${Cop.format(t.moved)} que pasaste entre '

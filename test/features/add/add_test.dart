@@ -218,10 +218,67 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(r'$50.000'), findsOneWidget);
-      // El aviso sale encima del botón, no sobre él.
-      final toast = tester.getRect(find.byType(SnackBar));
-      final button = tester.getRect(find.text('Registrar gasto'));
-      expect(toast.overlaps(button), isFalse);
+      // En la misma pantalla: el aviso breve taparía la última fila de teclas.
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('si las cuentas tardan, se pueden volver a pedir', (
+      tester,
+    ) async {
+      var asked = 0;
+      await openAt(
+        tester,
+        Routes.addExpense,
+        overrides: [
+          accountsProvider.overrideWith((_) {
+            asked++;
+            return Stream.fromFuture(Completer<List<Account>>().future);
+          }),
+        ],
+      );
+      expect(find.text('Reintentar'), findsNothing);
+      await tester.pump(slowAfter);
+      final before = asked;
+      await tapText(tester, 'Reintentar');
+      expect(asked, before + 1);
+    });
+
+    testWidgets('con la letra al 200 %, lo que hay en la cuenta no se parte', (
+      tester,
+    ) async {
+      for (final (balance, text) in [
+        (-350000, r'Tienes −$350.000'),
+        (-12350000, r'Tienes −$12.350.000'),
+      ]) {
+        await openAt(
+          tester,
+          Routes.addExpense,
+          size: const Size(320, 640),
+          textScale: 2,
+          overrides: [
+            accountsAre(
+              () => Stream.value([
+                Account(
+                  id: 'efectivo',
+                  institution: 'Efectivo',
+                  kind: AccountKind.cash,
+                  last4: '',
+                  ownership: Ownership.personal,
+                  balance: balance,
+                  status: ConnectionStatus.manual,
+                  lastSync: testNow,
+                ),
+              ]),
+            ),
+          ],
+        );
+        final holds = find.text(text, skipOffstage: false);
+        // Un solo renglón, y dentro de la pantalla.
+        expect(tester.getSize(holds).height, lessThan(2 * 22 * 1.5));
+        final seen = tester.getRect(holds);
+        expect(seen.left, greaterThanOrEqualTo(0));
+        expect(seen.right, lessThanOrEqualTo(320));
+      }
     });
 
     testWidgets('sin monto pide escribirlo', (tester) async {
@@ -724,8 +781,19 @@ void main() {
           ),
         ],
       );
+      final handle = tester.ensureSemantics();
       await tapText(tester, 'Abrir la cámara');
       expect(find.text('Inti no puede usar la cámara'), findsOneWidget);
+      // El lector dice qué pasó antes de explicarlo.
+      final said = [
+        for (final n in tester.semantics.simulatedAccessibilityTraversal())
+          n.getSemanticsData().label,
+      ];
+      expect(
+        said.indexWhere((s) => s.startsWith('Para escanear')),
+        greaterThan(said.indexOf('Inti no puede usar la cámara')),
+      );
+      handle.dispose();
       await tapText(tester, 'Registrar a mano');
       expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
     });

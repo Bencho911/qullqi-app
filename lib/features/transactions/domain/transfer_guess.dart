@@ -39,6 +39,27 @@ class TransferGuess {
       a.isCard ? a.nickname ?? a.institution : a.institution;
 }
 
+/// Cómo se llama un movimiento en una lista.
+///
+/// Un traslado que se anotó a mano como gasto, sin decir dónde fue, no sigue
+/// llamándose "Gasto" ni "Mercado": dice de dónde a dónde pasó la plata. Lo que
+/// escribió el banco o la persona se queda ("Retiro cajero Calle 72").
+String movementName(Transaction t, List<Account> accounts) {
+  if (!t.isTransfer || t.source != TransactionSource.manual) return t.title;
+  final written =
+      !Categories.all.any((c) => c.name == t.title) &&
+      ![
+        for (final kind in [TransactionKind.expense, TransactionKind.income])
+          for (final cash in [false, true])
+            Transaction.untitled(kind, cash: cash),
+      ].contains(t.title);
+  if (written) return t.title;
+  final TransferGuess(:from, :to) = TransferGuess.of(t, accounts);
+  return from == null || to == null
+      ? t.kind.label
+      : 'De ${from.shortName} a ${to.shortName}';
+}
+
 /// Lo que queda al responder si fue un traslado, con [other] del otro lado si
 /// se sabe. Si no lo fue, vuelve a contar como lo que era: un ingreso si la
 /// plata llegó, un gasto si salió.

@@ -1,8 +1,46 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/router.dart';
+import 'package:inti/app/routes.dart';
+import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
+import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
+import '../../helpers/screens/movimientos.dart' show cannotAdd, offline;
+
+/// Las pantallas donde se escribe un monto.
+final List<String> _amountRoutes = [
+  Routes.addExpense,
+  Routes.addIncome,
+  Routes.moveMoney,
+  Routes.contribute('g-emergencia'),
+  Routes.updateInvestment('fondo-tyba'),
+  Routes.addSharedExpense('g-casa'),
+  Routes.newDebt,
+  Routes.splitBill,
+];
+
+/// Donde menos cabe.
+const List<(String, Size, double)> _tight = [
+  ('320 × 640', Size(320, 640), 1),
+  ('360 × 640 con letra al 200 %', Size(360, 640), 2),
+  ('acostado', Size(640, 360), 1),
+];
+
+/// La franja del pie.
+final Finder _offlineNote = find.textContaining('Sin internet.');
+
+Finder _key(String k) =>
+    find.descendant(of: find.byType(NumberPad), matching: find.text(k));
+
+/// El teclado se ve completo y se puede tocar.
+void _expectKeypad({String? reason}) {
+  for (final k in ['1', '9', '000', '0']) {
+    expect(_key(k).hitTestable(), findsOneWidget, reason: '$reason, tecla $k');
+  }
+}
 
 class _Expense extends StatefulWidget {
   const _Expense();
@@ -102,6 +140,181 @@ void main() {
         lessThanOrEqualTo(NumberPad.keyHeight(tester.element(key))),
       );
     }
+  });
+
+  group('Sin internet', () {
+    for (final (name, size, scale) in _tight) {
+      testWidgets('toda pantalla de monto lo dice, y nada se tapa: $name', (
+        tester,
+      ) async {
+        final container = await openAt(
+          tester,
+          _amountRoutes.first,
+          size: size,
+          textScale: scale,
+          overrides: [offline],
+        );
+        for (final route in _amountRoutes) {
+          if (route != _amountRoutes.first) {
+            await push(tester, container, route);
+          }
+          expect(_offlineNote.hitTestable(), findsOneWidget, reason: route);
+          _expectKeypad(reason: route);
+          final action = tester
+              .widget<KeypadPage>(find.byType(KeypadPage).last)
+              .action;
+          expect(find.byWidget(action).hitTestable(), findsOneWidget);
+          container.read(routerProvider).pop();
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+
+    testWidgets('con la letra al 200 % lo dice corto y deja ver la cifra', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await pumpApp(
+        tester,
+        size: const Size(360, 640),
+        textScale: 2,
+        overrides: [offline],
+      );
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      final figure = find.descendant(
+        of: find.byType(Figure),
+        matching: find.byType(MoneyText),
+      );
+      final note = tester.getRect(_offlineNote.hitTestable());
+      expect(tester.getRect(figure.first).bottom, lessThan(note.top));
+      // Al lector se lo dice completo.
+      expect(
+        tester.getSemantics(_offlineNote.hitTestable()).label,
+        'Sin internet. Ves lo último que guardamos.',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('acostado, el pie llega a los dos lados de la pantalla', (
+      tester,
+    ) async {
+      const camera = FakeViewPadding(left: 118, right: 118, bottom: 42);
+      tester.view
+        ..padding = camera
+        ..viewPadding = camera;
+      await openAt(
+        tester,
+        Routes.newGoal,
+        size: const Size(844, 390),
+        overrides: [offline],
+      );
+      final bar = tester.getRect(find.byType(ActionBar));
+      expect((bar.left, bar.right), (0, 844));
+      // Lo que se lee y lo que se toca sí esquivan la cámara.
+      final button = find.descendant(
+        of: find.byType(ActionBar),
+        matching: find.byType(AppButton),
+      );
+      expect(tester.getRect(button.first).left, greaterThan(59));
+      expect(tester.getRect(_offlineNote).left, greaterThan(59));
+    });
+  });
+
+  group('Si no se pudo guardar', () {
+    for (final (name, size, scale) in [
+      ('un teléfono normal', phone, 1.0),
+      ..._tight,
+    ]) {
+      testWidgets('lo dice completo y sin tapar el teclado: $name', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await openAt(
+          tester,
+          Routes.addExpense,
+          size: size,
+          textScale: scale,
+          overrides: [cannotAdd],
+        );
+        await typeAmount(tester, '85400');
+        final button = find.widgetWithText(AppButton, 'Registrar gasto');
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing);
+        final said = find.textContaining('No pudimos guardar el gasto');
+        expect(said.hitTestable(), findsOneWidget);
+        expect(
+          tester.getSemantics(said),
+          isSemantics(
+            isLiveRegion: true,
+            label: 'No pudimos guardar el gasto. Lo que escribiste sigue aquí.',
+          ),
+        );
+        // Al tocar se quita: tiene que caber entero, sin deslizar.
+        final notice = tester.getRect(find.byType(InlineNotice));
+        final keypad = tester.getRect(find.byType(NumberPad));
+        final bar = tester.getRect(find.byType(AppBar));
+        expect(notice.overlaps(keypad), isFalse);
+        expect(notice.top, greaterThanOrEqualTo(bar.bottom - 0.5));
+        expect(notice.bottom, lessThan(tester.getRect(button).top));
+        // Se sigue viendo cuánto era.
+        expect(find.text(r'$85.400').hitTestable(), findsOneWidget);
+        _expectKeypad(reason: name);
+
+        // La primera tecla ya corrige.
+        await tester.tap(_key('0'));
+        await tester.pumpAndSettle();
+        expect(said, findsNothing);
+        expect(find.text(r'$854.000').hitTestable(), findsOneWidget);
+        // Si vuelve a fallar, lo vuelve a decir.
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(said.hitTestable(), findsOneWidget);
+        handle.dispose();
+      });
+    }
+  });
+
+  testWidgets('la falla no deja un dato a medio ver', (tester) async {
+    await openAt(
+      tester,
+      Routes.addExpense,
+      size: const Size(320, 480),
+      overrides: [cannotAdd, offline],
+    );
+    final account = find.text('Pagaste con', skipOffstage: false);
+    await typeAmount(tester, '85400');
+    await tester.tap(find.widgetWithText(AppButton, 'Registrar gasto'));
+    await tester.pumpAndSettle();
+    // Queda menos que un control entre la barra y el aviso.
+    final free =
+        tester.getRect(find.byType(InlineNotice)).top -
+        tester.getRect(find.byType(AppBar)).bottom;
+    expect(free, inExclusiveRange(0, AppSize.touch));
+    expect(find.byType(PickField), findsNothing);
+    expect(account, findsOneWidget);
+    // Lo escrito sigue a la vista, en la barra, y al tocar vuelve todo.
+    expect(find.text(r'$85.400').hitTestable(), findsOneWidget);
+    await tester.tap(_key('0'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PickField), findsWidgets);
+    expect(find.text(r'$854.000').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('con un teclado físico, corregir también quita la falla', (
+    tester,
+  ) async {
+    await openAt(tester, Routes.addExpense, overrides: [cannotAdd]);
+    await typeAmount(tester, '85400');
+    await tester.tap(find.widgetWithText(AppButton, 'Registrar gasto'));
+    await tester.pumpAndSettle();
+    final said = find.textContaining('No pudimos guardar el gasto');
+    expect(said, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pumpAndSettle();
+    expect(find.text(r'$8.540'), findsOneWidget);
+    expect(said, findsNothing);
   });
 
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {

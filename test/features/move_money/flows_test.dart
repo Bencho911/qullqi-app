@@ -179,6 +179,62 @@ void main() {
       );
     });
 
+    testWidgets('elegir una tarjeta no borra lo que ya se escribió', (
+      tester,
+    ) async {
+      const visa = 'Tarjeta Visa ••\u00A04521';
+      await openAt(tester, Routes.moveMoney);
+      await typeAmount(tester, '85400');
+      await tapText(tester, 'Hacia');
+      await tapText(tester, visa);
+      expect(find.text('¿Cuánto vas a pagar?'), findsOneWidget);
+      expect(find.text(r'$85.400'), findsOneWidget);
+      // Y se sigue escribiendo donde iba.
+      await typeAmount(tester, '0');
+      expect(find.text(r'$854.000'), findsOneWidget);
+    });
+
+    testWidgets('sin nada escrito, cada tarjeta propone su pago total', (
+      tester,
+    ) async {
+      Finder figure(String amount) => find.descendant(
+        of: find.byType(AmountDisplay),
+        matching: find.text(amount),
+      );
+      await openAt(tester, Routes.moveMoney);
+      await tapText(tester, 'Hacia');
+      await tapText(tester, 'Tarjeta Visa ••\u00A04521');
+      expect(figure(r'$1.320.000'), findsOneWidget);
+      // El mínimo lo puso una opción: tampoco es algo escrito.
+      await tapText(tester, r'Mínimo $180.000');
+      await tapText(tester, 'Pagas');
+      await tapText(tester, 'Tarjeta Mastercard ••\u00A08812');
+      expect(figure(r'$450.000'), findsOneWidget);
+      // Lo que se escribe para una sigue al elegir otra.
+      await typeAmount(tester, '50000');
+      await tapText(tester, 'Pagas');
+      await tapText(tester, 'Tarjeta Visa ••\u00A04521');
+      expect(figure(r'$50.000'), findsOneWidget);
+    });
+
+    testWidgets('el lector dice cómo quedó antes de explicarlo', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openAt(tester, Routes.moveMoney);
+      await review(tester, '300000');
+      await confirm(tester, r'Mover $300.000');
+      final said = [
+        for (final n in tester.semantics.simulatedAccessibilityTraversal())
+          n.getSemanticsData().label,
+      ];
+      expect(
+        said.indexWhere((s) => s.startsWith('Bancolombia recibió la orden')),
+        greaterThan(said.lastIndexOf('Tu plata va en camino')),
+      );
+      handle.dispose();
+    });
+
     testWidgets('sin monto pide escribirlo al intentar seguir', (tester) async {
       await openAt(tester, Routes.moveMoney);
       expect(find.text('Escribe cuánto vas a mover.'), findsNothing);
@@ -299,7 +355,7 @@ void main() {
       await confirm(tester, r'Mover $300.000');
       expect(find.text('No se movió la plata'), findsWidgets);
       expect(find.textContaining('No salió plata'), findsOneWidget);
-      await tapText(tester, 'Intentar de nuevo');
+      await tapText(tester, 'Reintentar');
       bank.answer = () async => answer(MoveStatus.done);
       await confirm(tester, r'Mover $300.000');
       expect(find.text('Plata movida'), findsWidgets);
@@ -318,7 +374,7 @@ void main() {
       );
       await review(tester, '300000');
       await confirm(tester, r'Mover $300.000');
-      await tapText(tester, 'Intentar de nuevo');
+      await tapText(tester, 'Reintentar');
       await tapText(tester, 'Cambiar algo');
       await typeAmount(tester, '0');
       await tapText(tester, 'Revisar');
@@ -338,7 +394,6 @@ void main() {
       await confirm(tester, r'Mover $300.000');
       expect(find.text('No sabemos si se movió'), findsWidgets);
       expect(find.textContaining(r'había $3.200.000'), findsOneWidget);
-      expect(find.text('Intentar de nuevo'), findsNothing);
       expect(find.text('Reintentar'), findsNothing);
       await tapText(tester, 'Ver Bancolombia');
       expect(find.text('No sabemos si se movió'), findsNothing);
@@ -419,7 +474,7 @@ void main() {
       await tester.pumpAndSettle();
       await typePin(tester, _pin);
       expect(find.textContaining('No tienes internet'), findsOneWidget);
-      expect(find.text('Intentar de nuevo'), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
       expect(bank.requests, isEmpty);
     });
 

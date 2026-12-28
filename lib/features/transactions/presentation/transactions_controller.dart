@@ -74,14 +74,19 @@ class AccountFilterNotifier extends Notifier<TransactionFilter> {
   void set(TransactionFilter f) => state = f;
 }
 
+/// Lo que se ve de un período sin importar lo que se busque en él.
+typedef _Period = ({PeriodFlow flow, DateTime? earlier, DateTime? later});
+
 /// Los movimientos de una lista, listos para filtrar. Lo pesado (preparar el
-/// texto para buscar) se hace una vez y no en cada letra.
+/// texto para buscar, la cifra y su gráfica) se hace una vez y no en cada
+/// letra.
 class TransactionsSource {
   TransactionsSource({
     required this.all,
     required this.accounts,
     required this.now,
     this.others = const [],
+    this.within,
   });
 
   /// Del más reciente al más antiguo.
@@ -93,53 +98,81 @@ class TransactionsSource {
   final List<Account> accounts;
   final DateTime now;
 
+  /// La cuenta, si la lista es la de una sola.
+  final String? within;
+
   late final Map<String, String> _names = {
     for (final a in accounts) a.id: a.shortName,
   };
-  late final Map<String, String> _text = {
-    for (final t in all) t.id: searchTextOf(t, _names[t.accountId] ?? ''),
-  };
+
+  /// El texto donde se busca, por movimiento.
+  final Map<String, String> _text = {};
+
+  /// El último período que se vio.
+  _Period? _period;
 
   String _nameOf(String accountId) => _names[accountId] ?? '';
 
-  List<Transaction> matching(TransactionFilter f) => applyFilter(
-    all,
-    f,
-    scope: Scope.all,
-    now: now,
-    accountName: _nameOf,
-    searchText: (t) => _text[t.id]!,
+  /// Un traslado también se encuentra por la cuenta a la que llegó.
+  String _textOf(Transaction t) => _text[t.id] ??= searchTextOf(
+    t,
+    [t.accountId, ?t.counterpartId].map(_nameOf).join(' '),
   );
 
-  /// Cuántos de [others] cumplen lo mismo.
-  int matchingOthers(TransactionFilter f) => applyFilter(
-    others,
-    f,
-    scope: Scope.all,
-    now: now,
-    accountName: _nameOf,
-  ).length;
+  List<Transaction> _matchingIn(List<Transaction> list, TransactionFilter f) =>
+      applyFilter(
+        list,
+        f,
+        scope: Scope.all,
+        now: now,
+        accountName: _nameOf,
+        searchText: _textOf,
+      );
 
-  TransactionsView view(TransactionFilter f) {
-    final shown = matching(f);
+  List<Transaction> matching(TransactionFilter f) => _matchingIn(all, f);
+
+  /// Cuántos de [others] cumplen lo mismo.
+  int matchingOthers(TransactionFilter f) => _matchingIn(others, f).length;
+
+  /// La cifra, su gráfica y los meses vecinos. Buscar no los cambia: solo se
+  /// calculan al pedir ver otra cosa.
+  _Period _periodOf(TransactionFilter f) {
+    final last = _period;
+    if (last != null && last.flow.filter.picksLike(f)) return last;
     final month = f.monthOn(now);
     final next = monthStart(month, 1);
     // Los más recientes van primero: el último que cumple es el más antiguo.
     final before = all.where((t) => t.date.isBefore(month)).firstOrNull;
     final after = all.where((t) => !t.date.isBefore(next)).lastOrNull;
-    return TransactionsView(
-      source: this,
-      filter: f,
-      flow: PeriodFlow.of(all, f, now, accountName: _nameOf),
-      groups: groupByDay(shown, now),
-      totals: FlowTotals.of(shown),
-      count: shown.length,
+    return _period = (
+      flow: PeriodFlow.of(
+        all,
+        f.copyWith(query: ''),
+        now,
+        accountName: _nameOf,
+        within: within,
+      ),
       earlier: before == null ? null : monthStart(before.date),
       later: after != null
           ? monthStart(after.date)
           : month.isBefore(monthStart(now))
           ? monthStart(now)
           : null,
+    );
+  }
+
+  TransactionsView view(TransactionFilter f) {
+    final shown = matching(f);
+    final period = _periodOf(f);
+    return TransactionsView(
+      source: this,
+      filter: f,
+      flow: period.flow,
+      groups: groupByDay(shown, now),
+      totals: FlowTotals.of(shown),
+      count: shown.length,
+      earlier: period.earlier,
+      later: period.later,
       elsewhere: f.isPartial && f.range != DateRange.all
           ? matching(f.copyWith(range: DateRange.all)).length - shown.length
           : 0,
@@ -220,7 +253,7 @@ final transactionsViewProvider = Provider<AsyncValue<TransactionsView>>((ref) {
 final ProviderFamily<AsyncValue<TransactionsSource>, String>
 accountTransactionsSourceProvider = Provider.autoDispose
     .family<AsyncValue<TransactionsSource>, String>(
-      (ref, id) => _source(ref, (t) => t.touches(id)),
+      (ref, id) => _source(ref, (t) => t.touches(id), within: id),
     );
 
 final ProviderFamily<AsyncValue<TransactionsView>, String>
@@ -235,6 +268,7 @@ AsyncValue<TransactionsSource> _source(
   Ref ref,
   bool Function(Transaction t) test, {
   bool keepOthers = false,
+  String? within,
 }) {
   final txs = ref.watch(transactionsProvider);
   final accounts = ref.watch(accountsProvider);
@@ -248,6 +282,7 @@ AsyncValue<TransactionsSource> _source(
           : const [],
       accounts: accounts.requireValue,
       now: now,
+      within: within,
     ),
   );
 }

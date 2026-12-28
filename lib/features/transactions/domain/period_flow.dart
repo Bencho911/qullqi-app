@@ -35,19 +35,34 @@ class PeriodFlow {
     required this.today,
     this.subject = '',
     this.place = '',
+    this.movedIn = 0,
+    this.movedOut = 0,
   });
 
   /// [list] son los movimientos de la vista, de cualquier fecha. De [filter]
   /// cuentan las fechas, el tipo, las cuentas y las categorías: la cifra es de
   /// lo que la persona pidió ver. Lo que escribe en el buscador no la cambia.
+  ///
+  /// [within] es la cuenta, si la lista es la de una sola.
   factory PeriodFlow.of(
     Iterable<Transaction> list,
     TransactionFilter filter,
     DateTime now, {
     String Function(String accountId)? accountName,
+    String? within,
   }) {
-    final inside = list.where((t) => filter.picks(t, now)).toList();
+    final inside = list.where(filter.pickerOn(now)).toList();
     final totals = FlowTotals.of(inside);
+    // Entre todas las cuentas un traslado no mueve nada; en una sola, sí.
+    final own = within == null ? filter.accountIds : {within};
+    var movedIn = 0;
+    var movedOut = 0;
+    if (own.isNotEmpty) {
+      for (final t in inside.where((t) => t.isTransfer)) {
+        final effect = own.fold(0, (sum, id) => sum + t.effectOn(id));
+        effect > 0 ? movedIn += effect : movedOut -= effect;
+      }
+    }
     final measure = switch (filter.kind) {
       TransactionKind.expense => FlowMeasure.spent,
       TransactionKind.income => FlowMeasure.received,
@@ -110,6 +125,8 @@ class PeriodFlow {
       today: today < 0 ? null : today,
       subject: _subject(filter, measure, accounts),
       place: _few(accounts, 'cuentas'),
+      movedIn: movedIn,
+      movedOut: movedOut,
     );
   }
 
@@ -134,6 +151,14 @@ class PeriodFlow {
 
   /// "Nequi": de qué cuentas, si no son todas.
   final String place;
+
+  /// Traslados que llegaron a esas cuentas y que salieron de ellas. Los que van
+  /// de una a otra de las mismas no cuentan.
+  final int movedIn;
+  final int movedOut;
+
+  /// Lo que cambió la plata de esas cuentas.
+  int get change => totals.net + movedIn - movedOut;
 
   DateRange get range => filter.range;
 
@@ -228,17 +253,24 @@ class PeriodFlow {
 
   String get _until => today == null ? 'En todo el mes' : 'Hasta hoy';
 
-  /// Lo que entró, con su plazo.
+  /// Lo que entró, con su plazo. En una cuenta también cuenta lo que llegó de
+  /// las demás, y se dice lo que se pasó a ellas: sin los traslados, no cuadra
+  /// con su lista ni con su saldo.
   String get _income {
-    final income = Cop.format(totals.income);
-    if (today == null) {
-      return totals.income == 0
-          ? 'En todo el mes no entró plata.'
-          : 'En todo el mes entraron $income.';
-    }
-    return totals.income == 0
-        ? 'Hasta hoy no ha entrado plata.'
-        : 'Hasta hoy entraron $income.';
+    final all = totals.income + movedIn;
+    final from = movedIn == 0
+        ? ''
+        : totals.income == 0
+        ? ' de tus otras cuentas'
+        : ', contando traslados';
+    final came = all > 0
+        ? '$_until entraron ${Cop.format(all)}$from.'
+        : today == null
+        ? 'En todo el mes no entró plata.'
+        : 'Hasta hoy no ha entrado plata.';
+    return movedOut == 0
+        ? came
+        : '$came Pasaste ${Cop.format(movedOut)} a otras cuentas.';
   }
 
   String get _counted {

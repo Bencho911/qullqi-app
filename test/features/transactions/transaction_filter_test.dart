@@ -3,6 +3,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
+import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 
 void main() {
   final now = DateTime(2026, 10, 24, 14, 45);
@@ -22,6 +23,70 @@ void main() {
 
   List<Transaction> run(TransactionFilter f, {Scope scope = Scope.all}) =>
       applyFilter(all, f, scope: scope, now: now, accountName: name);
+
+  group('Con años de movimientos', () {
+    final many = [
+      for (var i = 0; i < 5000; i++)
+        Transaction(
+          id: 'x$i',
+          title: ['Éxito Chapinero', 'Rappi pedido', 'Uber trip'][i % 3],
+          amount: 1000 + i,
+          kind: TransactionKind.expense,
+          accountId: 'nequi',
+          categoryId: 'otros',
+          ownership: Ownership.personal,
+          date: now.subtract(Duration(hours: i * 3)),
+        ),
+    ];
+
+    test('buscar no vuelve a calcular la cifra ni la gráfica', () {
+      final source = TransactionsSource(
+        all: many,
+        accounts: const [],
+        now: now,
+      );
+      for (final range in DateRange.values) {
+        final before = source.view(TransactionFilter(range: range));
+        final letters = ['e', 'ex', 'exi', 'exit', 'exito'];
+        final watch = Stopwatch()..start();
+        for (final q in letters) {
+          final view = source.view(TransactionFilter(range: range, query: q));
+          expect(view.flow, same(before.flow));
+          expect(view.earlier, before.earlier);
+        }
+        // Tomaba cerca de medio segundo por letra. Con holgura, para que un
+        // computador ocupado no la haga fallar.
+        expect(
+          watch.elapsedMilliseconds / letters.length,
+          lessThan(200),
+          reason: range.label,
+        );
+      }
+      // Lo que sí la cambia: otro mes, un tipo, una cuenta.
+      final here = source.view(const TransactionFilter());
+      for (final other in [
+        TransactionFilter(month: DateTime(2026, 9)),
+        const TransactionFilter(kind: TransactionKind.income),
+        const TransactionFilter(accountIds: {'visa'}),
+      ]) {
+        expect(source.view(other).flow, isNot(same(here.flow)));
+        expect(source.view(other).flow.filter.kind, other.kind);
+      }
+    });
+
+    test('las puntas del período cuentan completas', () {
+      const month = TransactionFilter();
+      expect(month.covers(DateTime(2026, 10), now), isTrue);
+      expect(month.covers(DateTime(2026, 10, 31, 23, 59), now), isTrue);
+      expect(month.covers(DateTime(2026, 9, 30, 23, 59), now), isFalse);
+      expect(month.covers(DateTime(2026, 11), now), isFalse);
+      const last30 = TransactionFilter(range: DateRange.last30);
+      expect(last30.covers(DateTime(2026, 9, 24), now), isTrue);
+      expect(last30.covers(DateTime(2026, 9, 23, 23, 59), now), isFalse);
+      expect(last30.covers(now, now), isTrue);
+      expect(last30.covers(DateTime(2026, 10, 24, 15), now), isFalse);
+    });
+  });
 
   group('Búsqueda', () {
     test('ignora tildes y mayúsculas', () {

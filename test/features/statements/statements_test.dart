@@ -1135,6 +1135,30 @@ void main() {
       expect(find.text('Davivienda'), findsNothing);
     });
 
+    testWidgets('si las cuentas tardan, se pueden volver a pedir', (
+      tester,
+    ) async {
+      var asked = 0;
+      final container = await pumpApp(
+        tester,
+        overrides: [
+          accountsProvider.overrideWith((_) {
+            asked++;
+            return Stream.fromFuture(Completer<List<Account>>().future);
+          }),
+        ],
+      );
+      unawaited(
+        container.read(routerProvider).push<void>(Routes.importStatement),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Reintentar'), findsNothing);
+      await tester.pump(slowAfter);
+      final before = asked;
+      await tapText(tester, 'Reintentar');
+      expect(asked, before + 1);
+    });
+
     testWidgets('en una cuenta en dólares, se lee en dólares y guarda pesos', (
       tester,
     ) async {

@@ -124,6 +124,37 @@ void main() {
     });
   });
 
+  group('El nombre de un traslado', () {
+    test('lo anotado como gasto dice de dónde a dónde fue', () async {
+      final own = await accounts.watch().first;
+      String name(String title, {TransactionSource? source, String? to}) =>
+          movementName(
+            tx(
+              title,
+              60000,
+              now,
+              kind: TransactionKind.transfer,
+              source: source ?? TransactionSource.manual,
+            ).copyWith(counterpartId: () => to),
+            own,
+          );
+      for (final title in ['Gasto', 'Gasto en efectivo', 'Mercado']) {
+        expect(name(title, to: 'bancolombia'), 'De Nequi a Bancolombia');
+      }
+      // Sin saber a dónde fue, al menos dice qué es.
+      expect(name('Gasto'), 'Traslado');
+      // Lo que escribió la persona o el banco ya dice qué fue.
+      expect(name('Gastos de la finca', to: 'visa'), 'Gastos de la finca');
+      expect(
+        name('Retiro cajero', to: 'visa', source: TransactionSource.synced),
+        'Retiro cajero',
+      );
+      // Mientras sea un gasto, se llama como se anotó.
+      final expense = tx('Gasto', 1, now, source: TransactionSource.manual);
+      expect(movementName(expense, own), 'Gasto');
+    });
+  });
+
   group('La cifra es de lo que se pidió ver', () {
     String nameOf(String id) => switch (id) {
       'nequi' => 'Nequi',
@@ -152,8 +183,52 @@ void main() {
       final flow = of(const TransactionFilter(accountIds: {'nequi'}));
       expect(flow.title, 'Gastaste con Nequi en octubre');
       expect(flow.value, 85400 + 32000 + 32000);
-      expect(flow.caption, r'Hasta hoy entraron $150.000.');
+      expect(
+        flow.caption,
+        r'Hasta hoy entraron $150.000. Pasaste $120.000 a otras cuentas.',
+      );
       expect(flow.place, 'Nequi');
+    });
+
+    test('una cuenta: los traslados también le cambian la plata', () {
+      final cash = tx(
+        'Retiro',
+        60000,
+        now,
+        kind: TransactionKind.transfer,
+      ).copyWith(counterpartId: () => 'efectivo');
+      PeriodFlow at(String? id, List<Transaction> list) =>
+          PeriodFlow.of(list, const TransactionFilter(), now, within: id);
+      // Salió de Nequi y llegó al efectivo.
+      expect(
+        at('efectivo', [cash]).caption,
+        r'Hasta hoy entraron $60.000 de tus otras cuentas.',
+      );
+      expect(at('efectivo', [cash]).change, 60000);
+      expect(
+        at('nequi', [cash]).caption,
+        r'Hasta hoy no ha entrado plata. Pasaste $60.000 a otras cuentas.',
+      );
+      expect(at('nequi', [cash]).change, -60000);
+      final pay = tx(
+        'Pago',
+        40000,
+        now,
+        kind: TransactionKind.income,
+        account: 'efectivo',
+      );
+      expect(
+        at('efectivo', [cash, pay]).caption,
+        r'Hasta hoy entraron $100.000, contando traslados.',
+      );
+      // Entre todas, o entre las dos que se miran, no se movió nada.
+      expect(at(null, [cash]).caption, 'Hasta hoy no ha entrado plata.');
+      final both = PeriodFlow.of(
+        [cash],
+        const TransactionFilter(accountIds: {'nequi', 'efectivo'}),
+        now,
+      );
+      expect((both.movedIn, both.movedOut), (0, 0));
     });
 
     test('todo junto, con cualquier fecha', () {
