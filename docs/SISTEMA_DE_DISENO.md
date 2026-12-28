@@ -81,7 +81,9 @@ return DiscardGuard(
 - **Decir cómo quedó**: con `lastingContext(context)`, tomado antes de guardar. Así sale aunque la persona ya esté en otra pantalla.
 - **Deshacer**: `showUndo`. Si no se pudo, se vuelve a ofrecer: "intenta de nuevo" sin un botón no sirve.
 - **Sin internet**: franja al pie (`onlineProvider`), también en los formularios y en las pantallas de monto; lo guardado sigue a la vista. Si la frase no cabe en un renglón, se dice más corta.
-- **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube. Al empezar otra acción, el aviso de la anterior se retira (`runBusy` ya lo hace): su "Deshacer" parecería el de la nueva.
+- **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube. Al empezar otra acción, el aviso de la anterior se retira (`runBusy` ya lo hace): su "Deshacer" parecería el de la nueva. Con una hoja al frente espera a que se cierre, y en una pantalla de monto sale encima del teclado: `showToast` ya lo resuelve.
+- **Comparar, promediar o proyectar**: solo con los días que Inti conoce (`KnownDays`). Quien empezó el 24 no tiene un octubre completo y un extracto cubre su mes y nada más. Si no alcanza, se dice por qué ("de octubre solo vemos una parte") y no se da la cifra.
+- **Falta plata**: se dice para qué (`shortfallReason`). Una cuenta en rojo no es un pago pendiente, y con plata que falta nada está "en orden".
 - **Botón que aún no se puede usar**: se deja activo y, al tocarlo, `revealErrors` lleva al primer dato que falta.
 
 ## Movimiento y respuesta al tacto
@@ -108,7 +110,7 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 - El teclado del teléfono solo acomoda la pantalla que está al frente (`FrontKeyboard`, ya puesto en las rutas): con una hoja encima, la de atrás no se vuelve a armar. Lo que pide el foco solo (`autofocus`) y puede quedar debajo de una hoja mira antes si su pantalla está al frente (`ModalRoute.isCurrentOf`), o se lo quitaría al campo de la hoja.
 - Un aviso breve con botón espera 30 segundos con lector o teclado físico, y "Deshacer" responde a Ctrl + Z (Cmd + Z en Apple).
 - Una lista armada por partes va en `OrderedSliverGroup`: con el grupo de Flutter, el lector y el tabulador se saltan filas.
-- `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector y contraste. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
+- `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector, el contraste y que nada tape un texto. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
 
 ## Voz
 
@@ -154,7 +156,7 @@ De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` a
 
 1. Busca primero en la galería. Si falta una variante, se agrega al componente, no a la pantalla.
 2. Ningún color, tamaño de letra, radio o duración suelta fuera de `lib/core/theme`. Lo revisa `test/core/theme/estilos_sueltos_test.dart`.
-3. La pantalla nueva se agrega a `test/helpers/screens.dart`: entra sola a las capturas y a la revisión de accesibilidad.
+3. La pantalla nueva se agrega a `test/helpers/screens/`: entra sola a las capturas y a la revisión de accesibilidad. Si muestra cifras, también como la ve alguien que apenas empieza (`primeros_dias.dart`). Para usar la app así: `flutter run --dart-define=INTI_DEMO=false`.
 4. Lo que mueve plata nunca va directo al repositorio. Los movimientos pasan por `Ledger`; cobrar, pagar y confirmar, por `BusinessLedger`; cotizaciones y facturas que salen de ellas, por `Billing`. Los tres comparten una fila: dos decisiones seguidas no se cruzan, y los saldos cuadran.
 5. Mírala antes de darla por lista:
 

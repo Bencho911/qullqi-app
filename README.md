@@ -11,6 +11,12 @@ flutter run
 
 Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. En la demostración, el código del registro y el PIN inicial son `123456`.
 
+Para verla como alguien que acaba de llegar, sin cuentas ni movimientos:
+
+```powershell
+flutter run --dart-define=INTI_DEMO=false
+```
+
 ## Dónde está cada cosa
 
 | Carpeta | Qué hay |
