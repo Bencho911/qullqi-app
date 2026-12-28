@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderFamily;
+import 'package:flutter_riverpod/misc.dart'
+    show NotifierProviderFamily, ProviderFamily;
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/freshness.dart';
@@ -32,6 +33,31 @@ import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 final ProviderFamily<RequestKey, String> _paymentKeyProvider =
     Provider.family<RequestKey, String>((ref, groupId) => RequestKey());
 
+/// Cuántas cosas se están guardando o deshaciendo en cada grupo. Va con el
+/// grupo y no con la pantalla: quien sale mientras se anota un pago y vuelve a
+/// entrar encuentra las filas quietas, y no lo anota otra vez.
+final NotifierProviderFamily<_Saving, int, String> _savingProvider =
+    NotifierProvider.family<_Saving, int, String>(_Saving.new);
+
+class _Saving extends Notifier<int> {
+  _Saving(this.groupId);
+
+  final String groupId;
+
+  @override
+  int build() => 0;
+
+  Future<void> during(Future<void> Function() save) async {
+    // Al cerrar la sesión se olvida, también a la mitad.
+    if (ref.mounted) state++;
+    try {
+      await save();
+    } finally {
+      if (ref.mounted) state--;
+    }
+  }
+}
+
 /// Un grupo: cómo vas tú, quién le debe a quién y en qué se ha ido la plata.
 class GroupDetailPage extends ConsumerStatefulWidget {
   const GroupDetailPage({required this.id, super.key});
@@ -50,7 +76,18 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   bool _leaving = false;
 
   GroupsRepository get _repo => ref.read(groupsRepositoryProvider);
+  _Saving get _saving => ref.read(_savingProvider(widget.id).notifier);
   DateTime get _now => ref.read(nowProvider);
+
+  /// [runBusy] para lo de este grupo, también si se sale de la pantalla.
+  Future<bool> _save(
+    Future<void> Function() action, {
+    required String failed,
+    bool inTurn = false,
+  }) {
+    final saving = _saving;
+    return runBusy(() => saving.during(action), failed: failed, inTurn: inTurn);
+  }
 
   /// Todos los pagos que faltan, o uno solo si es el único.
   Future<void> _settleUp(GroupAccount a) async {
@@ -82,11 +119,12 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
 
   Future<void> _settle(GroupAccount a, List<Transfer> paid) async {
     final repo = _repo;
+    final saving = _saving;
     final request = ref.read(_paymentKeyProvider(a.group.id));
     // Cómo quedó se dice aunque ya no esté en esta pantalla.
     final lasting = lastingContext(context);
     var done = const <Settlement>[];
-    final ok = await runBusy(() async {
+    final ok = await _save(() async {
       done = await repo.settleAll(
         groupId: a.group.id,
         transfers: paid,
@@ -109,7 +147,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
           : paid.length > 1
           ? 'Anotamos ${paid.length} pagos'
           : paidBackLine(a.person(t.from), a.person(t.to), t.amount),
-      undo: () => repo.deleteSettlements({for (final s in done) s.id}),
+      undo: () => saving.during(
+        () => repo.deleteSettlements({for (final s in done) s.id}),
+      ),
       undone: 'Las cuentas de ${a.group.name} quedaron como estaban',
       failed: 'No pudimos deshacerlo. El pago sigue anotado.',
     );
@@ -119,8 +159,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     final delete = await showExpenseSheet(context, a, e, _now);
     if (!delete || !mounted) return;
     final repo = _repo;
+    final saving = _saving;
     final lasting = lastingContext(context);
-    final ok = await runBusy(
+    final ok = await _save(
       () => repo.deleteExpense(e.id),
       failed: 'No pudimos eliminar ${e.title}. Sigue en las cuentas.',
       inTurn: true,
@@ -129,7 +170,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     showUndo(
       lasting,
       'Eliminamos ${e.title}',
-      undo: () => repo.restoreExpense(e.id),
+      undo: () => saving.during(() => repo.restoreExpense(e.id)),
       undone: '${e.title} volvió a las cuentas',
       failed: 'No pudimos recuperar ${e.title}. Anótalo de nuevo.',
     );
@@ -139,8 +180,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     final delete = await showPaymentSheet(context, a, s, _now);
     if (!delete || !mounted) return;
     final repo = _repo;
+    final saving = _saving;
     final lasting = lastingContext(context);
-    final ok = await runBusy(
+    final ok = await _save(
       () => repo.deleteSettlements({s.id}),
       failed: 'No pudimos eliminar el pago. Sigue anotado.',
       inTurn: true,
@@ -149,7 +191,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     showUndo(
       lasting,
       'Eliminamos el pago',
-      undo: () => repo.restoreSettlements({s.id}),
+      undo: () => saving.during(() => repo.restoreSettlements({s.id})),
       undone: 'El pago volvió a las cuentas',
       failed: 'No pudimos recuperar el pago. Anótalo de nuevo.',
     );
@@ -184,9 +226,10 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
   Future<void> _removePerson(GroupAccount a, Person p) async {
     if (!await confirmRemoval(context, a, p) || !mounted) return;
     final repo = _repo;
+    final saving = _saving;
     final lasting = lastingContext(context);
     final group = a.group;
-    final ok = await runBusy(
+    final ok = await _save(
       () => repo.removeMember(groupId: group.id, personId: p.id),
       failed: 'No pudimos sacar a ${p.name}. Sigue en el grupo.',
       inTurn: true,
@@ -195,7 +238,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     showUndo(
       lasting,
       'Sacamos a ${p.name} de ${group.name}',
-      undo: () => repo.restoreMember(groupId: group.id, personId: p.id),
+      undo: () => saving.during(
+        () => repo.restoreMember(groupId: group.id, personId: p.id),
+      ),
       undone: '${p.name} sigue en ${group.name}',
       failed: 'No pudimos deshacerlo. Agrega a ${p.name} de nuevo.',
     );
@@ -245,7 +290,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     final lasting = lastingContext(context);
     // Quien ya estuvo es la misma persona, con lo que debe y lo que le deben.
     final back = group.formerNamed(name);
-    final ok = await runBusy(
+    final ok = await _save(
       () => back == null
           ? repo.addMember(groupId: group.id, name: name)
           : repo.restoreMember(groupId: group.id, personId: back.id),
@@ -266,7 +311,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
     if (!await confirmGroupDeletion(context, a) || !mounted) return;
     final lasting = lastingContext(context);
     setState(() => _leaving = true);
-    final ok = await runBusy(
+    final ok = await _save(
       () => _repo.deleteGroup(a.group.id),
       failed: 'No pudimos eliminar $name. Sigue como estaba.',
       inTurn: true,
@@ -297,6 +342,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
 
   Widget _page(GroupAccount a) {
     final id = a.group.id;
+    final saving = busy || ref.watch(_savingProvider(id)) > 0;
     return AppPage.sky(
       title: a.group.name,
       actions: [
@@ -311,7 +357,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
         primary: AppButton(
           label: 'Agregar gasto',
           // Anotar un pago o eliminar algo también se ve aquí mientras tarda.
-          loading: busy,
+          loading: saving,
           onPressed: () => unawaited(context.push(Routes.addSharedExpense(id))),
         ),
       ),
@@ -320,8 +366,8 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
           a,
           now: ref.watch(nowProvider),
           // Mientras se guarda algo no se puede eliminar otra cosa.
-          onExpense: busy ? null : (e) => unawaited(_openExpense(a, e)),
-          onPayment: busy ? null : (s) => unawaited(_openPayment(a, s)),
+          onExpense: saving ? null : (e) => unawaited(_openExpense(a, e)),
+          onPayment: saving ? null : (s) => unawaited(_openPayment(a, s)),
         ),
       ],
       children: [
@@ -342,7 +388,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
             title: 'Quién le debe a quién',
             first: true,
             action: 'Quedar a mano',
-            onAction: busy ? null : () => unawaited(_settleUp(a)),
+            onAction: saving ? null : () => unawaited(_settleUp(a)),
             children: [
               RowGroup(
                 children: [
@@ -351,7 +397,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
                       a,
                       t,
                       // Tocarla otra vez mientras se anota la pagaría dos.
-                      onTap: busy ? null : () => unawaited(_settleOne(a, t)),
+                      onTap: saving ? null : () => unawaited(_settleOne(a, t)),
                     ),
                 ],
               ),

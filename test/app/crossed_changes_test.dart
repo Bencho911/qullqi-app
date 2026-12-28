@@ -216,21 +216,39 @@ void main() {
       expect(c.read(settlementsProvider).requireValue, hasLength(1));
     });
 
-    testWidgets('aunque salga, vuelva y lo repita', (tester) async {
+    testWidgets('mientras se deshace algo, tampoco se toca', (tester) async {
+      final c = await start(tester, latency: 4000);
+      await open(tester, c, Routes.group('g-casa'), latency: 4000);
+      await tapOn(tester, find.text('Mercado de la semana'), after: 300);
+      await tapOn(tester, find.text('Eliminar gasto'), after: 3000);
+      // Sin el mercado, tú le debes a Laura; al devolverlo, ella te debe a ti.
+      final other = find.textContaining('Le debes');
+      expect(other, findsOneWidget);
+      await tapOn(tester, find.text('Deshacer'), after: 300);
+      await tester.tap(other, warnIfMissed: false);
+      await wait(tester, 300);
+      expect(find.text('Ya le pagué'), findsNothing);
+      await wait(tester, 3000);
+      expect(debt, findsOneWidget);
+      expect(c.read(settlementsProvider).requireValue, isEmpty);
+    });
+
+    testWidgets('aunque salga y vuelva', (tester) async {
       final c = await start(tester, latency: 6000);
       final id = Routes.group('g-casa');
-      Future<void> settle() async {
-        await tapOn(tester, debt, after: 200);
-        await tapOn(tester, find.text('Ya me pagó'), after: 200);
-      }
-
       await open(tester, c, id, latency: 6000);
-      await settle();
+      await tapOn(tester, debt, after: 200);
+      await tapOn(tester, find.text('Ya me pagó'), after: 200);
       c.read(routerProvider).pop();
       await wait(tester, 200);
       unawaited(c.read(routerProvider).push<void>(id));
       await wait(tester, 200);
-      await settle();
+      // Sigue guardándose: ni la fila ni «Quedar a mano» responden.
+      for (final f in [debt, find.text('Quedar a mano')]) {
+        await tester.tap(f.last, warnIfMissed: false);
+        await wait(tester, 300);
+        expect(find.text('Ya me pagó'), findsNothing);
+      }
       await wait(tester, 9000);
       expect(c.read(settlementsProvider).requireValue, hasLength(1));
       // Cómo quedó se dice desde donde esté.
