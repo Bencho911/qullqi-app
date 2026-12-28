@@ -60,6 +60,20 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('acostado, el teclado no aplasta la barra del lado', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, size: const Size(844, 390));
+      container.read(routerProvider).go(Routes.transactions);
+      await tester.pumpAndSettle();
+      final before = tester.getRect(tab('Cuentas'));
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 209 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(tab('Cuentas')), before);
+    });
+
     testWidgets('atrás desde otra pestaña vuelve a Inicio', (tester) async {
       await pumpApp(tester);
       await tester.tap(tab('Planes'));

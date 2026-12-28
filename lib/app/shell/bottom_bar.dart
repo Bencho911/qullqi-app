@@ -78,12 +78,17 @@ class AppSideBar extends StatelessWidget {
     required this.onSelect,
     required this.onAdd,
     super.key,
+    this.behindKeyboard = 0,
   });
 
   final List<BarDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onAdd;
+
+  /// Cuánto le tapa el teclado. No se encoge con él: con el teléfono acostado
+  /// sus pestañas quedarían aplastadas.
+  final double behindKeyboard;
 
   static const double width = 92;
 
@@ -104,31 +109,37 @@ class AppSideBar extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, box) {
             const top = AppSize.button + AppSpace.md;
+            final height = box.maxHeight + behindKeyboard;
             final slot = math
-                .min(76, (box.maxHeight - top) / destinations.length)
+                .min(76, (height - top) / destinations.length)
                 .toDouble();
             return SizedBox(
               width: width,
-              child: Column(
-                children: [
-                  const SizedBox(height: AppSpace.xs),
-                  _AddButton(onTap: onAdd, size: AppSize.button),
-                  const SizedBox(height: AppSpace.xs),
-                  for (final (i, d) in destinations.indexed)
-                    SizedBox(
-                      width: width,
-                      height: slot,
-                      child: _Tab(
-                        destination: d,
-                        selected: i == selectedIndex,
-                        position: 'pestaña ${i + 1} de ${destinations.length}',
-                        onTap: () {
-                          if (i != selectedIndex) Haptics.select();
-                          onSelect(i);
-                        },
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                maxHeight: height,
+                child: Column(
+                  children: [
+                    const SizedBox(height: AppSpace.xs),
+                    _AddButton(onTap: onAdd, size: AppSize.button),
+                    const SizedBox(height: AppSpace.xs),
+                    for (final (i, d) in destinations.indexed)
+                      SizedBox(
+                        width: width,
+                        height: slot,
+                        child: _Tab(
+                          destination: d,
+                          selected: i == selectedIndex,
+                          position:
+                              'pestaña ${i + 1} de ${destinations.length}',
+                          onTap: () {
+                            if (i != selectedIndex) Haptics.select();
+                            onSelect(i);
+                          },
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             );
           },

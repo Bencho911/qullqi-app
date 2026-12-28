@@ -75,6 +75,7 @@ class AppShell extends ConsumerWidget {
     void add() => showAddSheet(context, ref);
 
     final side = AppSideBar.fits(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final pages = IndexedStack(
       index: index,
       sizing: StackFit.expand,
@@ -105,6 +106,10 @@ class AppShell extends ConsumerWidget {
                 selectedIndex: index,
                 onSelect: select,
                 onAdd: add,
+                // Lo que ya dejaba libre para los gestos no se cuenta otra vez.
+                behindKeyboard: keyboard == 0
+                    ? 0
+                    : keyboard - MediaQuery.viewPaddingOf(context).bottom,
               ),
             Expanded(
               // Las medidas de aquí adentro ya cuentan la barra y el teclado.
