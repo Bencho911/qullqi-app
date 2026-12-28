@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
@@ -12,6 +13,7 @@ import 'package:inti/features/sales/domain/sales.dart';
 import 'package:inti/features/sales/presentation/quote_detail_page.dart';
 
 import '../../helpers/actions.dart';
+import '../../helpers/money_flows.dart' show push;
 import '../../helpers/pump.dart';
 import '../business/support.dart';
 
@@ -704,6 +706,56 @@ void main() {
       expect(find.text('Por registrar en octubre  1'), findsOneWidget);
       await tapText(tester, 'Deshacer');
       expect(find.text('Registradas en octubre  2'), findsOneWidget);
+    });
+
+    testWidgets('eliminar la de un mes que ya pasó no dice que vuelve la de '
+        'este', (tester) async {
+      var today = DateTime(2027, 1, 26, 9);
+      final templates = MockInvoiceTemplatesRepository(
+        now: () => today,
+        latency: Duration.zero,
+      );
+      await tester.runAsync(
+        () => templates.create(
+          client: 'Cliente Mensual',
+          concept: 'Hosting',
+          base: 500000,
+          chargesIva: true,
+          dayOfMonth: 25,
+          termDays: 15,
+        ),
+      );
+      final container = await openRoute(
+        tester,
+        Routes.invoiceTemplates,
+        clock: () => today,
+        overrides: [
+          invoiceTemplatesRepositoryProvider.overrideWithValue(templates),
+        ],
+      );
+      await tapText(tester, 'Cliente Mensual');
+      await tapText(tester, 'Registrar la de enero');
+      final january = (await invoicesOf(
+        tester,
+        container,
+      )).firstWhere((i) => i.client == 'Cliente Mensual');
+      await push(tester, container, Routes.invoice(january.id));
+      expect(
+        find.text('La de enero vuelve a quedar por registrar'),
+        findsOneWidget,
+      );
+      // En febrero ya toca la de febrero, se elimine o no la de enero.
+      today = DateTime(2027, 2, 26, 9);
+      container.read(nowProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('vuelve a quedar por registrar'),
+        findsNothing,
+      );
+      expect(
+        find.text('Deja de contar en lo que te deben y en tu IVA'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('la que ya tocaba también se ve en el negocio', (tester) async {

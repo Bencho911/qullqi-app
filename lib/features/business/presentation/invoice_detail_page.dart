@@ -201,13 +201,18 @@ class _InvoiceViewState extends ConsumerState<_InvoiceView> with BusyAction {
     final now = ref.watch(nowProvider);
     final quotes = ref.watch(quotesProvider).value ?? const [];
     final templates = ref.watch(invoiceTemplatesProvider).value ?? const [];
-    // Su mensual, como va a quedar.
-    final monthly = templates
-        .where((t) => t.lastInvoiceId == id)
-        .map((t) => t.released());
+    // Su mensual, como va a quedar, si la que falta es la de esta factura: la
+    // de un mes que ya pasó no se vuelve a ofrecer.
+    final monthly = [
+      for (final t in templates.where((t) => t.lastInvoiceId == id))
+        if (t.released() case final free
+            when free.pendingThisMonth(now) &&
+                t.issuedIn(free.monthToRegister(now)))
+          free,
+    ];
     final origin = quotes.any((q) => q.invoiceId == id)
         ? 'Su cotización vuelve a esperar respuesta'
-        : monthly.any((t) => t.pendingThisMonth(now))
+        : monthly.isNotEmpty
         ? 'La de ${monthsToRegister(monthly, now)} vuelve a quedar por '
               'registrar'
         : null;
