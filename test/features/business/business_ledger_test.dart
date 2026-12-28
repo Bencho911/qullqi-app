@@ -24,11 +24,31 @@ class _FlakyInvoices extends MockInvoicesRepository {
   _FlakyInvoices({this.failures = 0}) : super(now: _now, latency: _latency);
 
   int failures;
+  bool reopens = true;
+
+  @override
+  Future<void> reopen(String id) async {
+    if (!reopens) throw Exception('sin red');
+    await super.reopen(id);
+  }
 
   @override
   Future<void> markPaid(String id, {DateTime? on}) async {
     if (failures-- > 0) throw Exception('sin red');
     await super.markPaid(id, on: on);
+  }
+}
+
+/// No deja borrar mientras [deletes] sea `false`.
+class _FlakyTransactions extends MockTransactionsRepository {
+  _FlakyTransactions() : super(now: _now, latency: _latency);
+
+  bool deletes = true;
+
+  @override
+  Future<void> deleteAll(Set<String> ids) async {
+    if (!deletes) throw Exception('sin red');
+    await super.deleteAll(ids);
   }
 }
 
@@ -70,12 +90,12 @@ class _World {
     : invoices = _FlakyInvoices(failures: invoices),
       bills = _FlakyBills(failures: bills),
       accounts = _FlakyAccounts(failures: accounts),
-      transactions = MockTransactionsRepository(now: _now, latency: _latency);
+      transactions = _FlakyTransactions();
 
   final _FlakyInvoices invoices;
   final _FlakyBills bills;
   final _FlakyAccounts accounts;
-  final MockTransactionsRepository transactions;
+  final _FlakyTransactions transactions;
 
   late final ledger = BusinessLedger(
     invoices: invoices,
@@ -358,6 +378,102 @@ void main() {
       expect((await w.bill(_bill)).paidOn, paidOn);
       expect(await w.movementsOf(_billAmount), hasLength(1));
       expect(await w.balance(_account), after);
+    });
+  });
+
+  group('Deshacer una importación', () {
+    const imported = ['x-1-0', 'x-1-1'];
+
+    /// Trae un extracto con el depósito de una factura y un gasto, y confirma
+    /// la factura con él.
+    Future<Invoice> importAndConfirm(_World w) async {
+      Transaction line(
+        String id,
+        String title,
+        int amount,
+        TransactionKind kind,
+      ) => Transaction(
+        id: id,
+        title: title,
+        amount: amount,
+        kind: kind,
+        accountId: _account,
+        categoryId: Categories.other.id,
+        ownership: Ownership.business,
+        date: DateTime(2026, 10, 23),
+        source: TransactionSource.imported,
+      );
+      await w.transactions.addAll([
+        line(
+          imported.first,
+          'Estudio Alameda',
+          _invoiceTotal,
+          TransactionKind.income,
+        ),
+        line(imported.last, 'Papelería', 12345, TransactionKind.expense),
+      ]);
+      final s = suggestMatches(
+        invoices: await currentOf(w.invoices.watch()),
+        transactions: await currentOf(w.transactions.watch()),
+        now: _now(),
+      ).singleWhere((s) => s.invoice.id == _invoice);
+      expect(s.deposit.id, imported.first);
+      await w.ledger.confirm(s);
+      return await w.invoice(_invoice);
+    }
+
+    Future<Iterable<String>> left(_World w) async =>
+        (await currentOf(w.transactions.watch()))
+            .map((t) => t.id)
+            .where(imported.contains);
+
+    test('la factura que se confirmó con ella vuelve a deberse', () async {
+      final w = _World();
+      final before = await w.balance(_account);
+      final paid = await importAndConfirm(w);
+      expect(paid.paidOn, DateTime(2026, 10, 23));
+
+      final owed = await w.ledger.removeMovements(imported);
+      expect(owed.map((i) => i.id), [_invoice]);
+      expect((await w.invoice(_invoice)).paidOn, isNull);
+      expect(await left(w), isEmpty);
+      // Las demás pagadas siguen igual, y lo importado no toca el saldo.
+      expect((await w.invoice('f-40')).paidOn, isNotNull);
+      expect(await w.balance(_account), before);
+    });
+
+    test('si no se pueden borrar, la factura sigue pagada', () async {
+      final w = _World();
+      final paid = await importAndConfirm(w);
+      w.transactions.deletes = false;
+      await expectLater(w.ledger.removeMovements(imported), throwsException);
+      expect((await w.invoice(_invoice)).paidOn, paid.paidOn);
+      expect(await left(w), hasLength(2));
+
+      // Y al volver a intentarlo, sí.
+      w.transactions.deletes = true;
+      expect(await w.ledger.removeMovements(imported), hasLength(1));
+      expect(await left(w), isEmpty);
+    });
+
+    test('si la factura no se puede reabrir, no se borra nada', () async {
+      final w = _World();
+      final paid = await importAndConfirm(w);
+      w.invoices.reopens = false;
+      await expectLater(w.ledger.removeMovements(imported), throwsException);
+      expect((await w.invoice(_invoice)).paidOn, paid.paidOn);
+      expect(await left(w), hasLength(2));
+    });
+
+    test('un doble toque la deshace una vez', () async {
+      final w = _World();
+      await importAndConfirm(w);
+      final both = await Future.wait([
+        w.ledger.removeMovements(imported),
+        w.ledger.removeMovements(imported),
+      ]);
+      expect([for (final owed in both) owed.length], [1, 1]);
+      expect(await left(w), isEmpty);
     });
   });
 

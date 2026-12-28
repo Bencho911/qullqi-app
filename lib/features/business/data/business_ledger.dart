@@ -149,6 +149,40 @@ class BusinessLedger {
     },
   );
 
+  /// Borra muchos de una sola vez (lo que trajo un extracto) y devuelve las
+  /// facturas que vuelven a deberse, para poder decirlo: las que se confirmaron
+  /// con uno de esos depósitos. Si no, quedarían pagadas con una plata que ya
+  /// no está.
+  ///
+  /// Queda todo o no queda nada.
+  Future<List<Invoice>> removeMovements(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    // Dos listas distintas no son el mismo pedido: la segunda espera.
+    final request = 'eliminar ${Object.hashAllUnordered(wanted)}';
+    return _once.run('movimientos', request, () async {
+      final paid = (await currentOf(invoices.watch()))
+          .where(_isPaidInvoice)
+          .toList();
+      final collected = {
+        for (final t in await currentOf(ledger.transactions.watch()))
+          if (wanted.contains(t.id)) ...invoicesPaidBy(t, paid),
+      }.toList();
+      try {
+        // Las facturas primero: los movimientos ya se borran todos o ninguno.
+        for (final i in collected) {
+          await invoices.reopen(i.id);
+        }
+        await ledger.removeAll(wanted);
+      } on Object {
+        for (final i in collected) {
+          await invoices.markPaid(i.id, on: i.paidOn);
+        }
+        rethrow;
+      }
+      return collected;
+    });
+  }
+
   /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
   /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota
   /// que la nombra.
