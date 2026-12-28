@@ -65,30 +65,48 @@ class AmountDisplay extends StatelessWidget {
   static double figureHeight(BuildContext context) =>
       _figureScaler(context).scale(56);
 
-  /// Cuánto alto pide en [width]: la pregunta puede llevar un nombre largo.
-  double heightIn(BuildContext context, double width) {
-    final scaler = MediaQuery.textScalerOf(context);
-    double heightOf(String text, TextStyle style, double width) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-      )..layout(maxWidth: math.max(0, width));
-      final height = painter.height;
-      painter.dispose();
-      return height;
-    }
+  static double _heightOf(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double width,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: math.max(0, width));
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
 
-    final room = width - AppSpace.side.horizontal;
+  /// Hasta dónde baja la cifra en [width]: encima va la pregunta, que puede
+  /// llevar un nombre largo.
+  double figureEnd(BuildContext context, double width) =>
+      _heightOf(
+        context,
+        label,
+        AppTypography.strong,
+        width - AppSpace.side.horizontal,
+      ) +
+      figureHeight(context);
+
+  /// Cuánto alto pide en [width].
+  double heightIn(BuildContext context, double width) {
     final message = error ?? warning ?? note;
-    return heightOf(label, AppTypography.strong, room) +
-        figureHeight(context) +
+    return figureEnd(context, width) +
         AppSpace.md +
         (message == null
             ? 0
             : AppSpace.xs +
-                  // Un error lleva su ícono al lado.
-                  heightOf(message, AppTypography.label, room - AppSpace.lg));
+                  _heightOf(
+                    context,
+                    message,
+                    AppTypography.label,
+                    // Un error lleva su ícono al lado.
+                    width - AppSpace.side.horizontal - AppSpace.lg,
+                  ));
   }
 
   @override

@@ -218,10 +218,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(r'$50.000'), findsOneWidget);
-      // El aviso sale encima del botón, no sobre él.
-      final toast = tester.getRect(find.byType(SnackBar));
-      final button = tester.getRect(find.text('Registrar gasto'));
-      expect(toast.overlaps(button), isFalse);
+      // En la misma pantalla: el aviso breve taparía la última fila de teclas.
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('sin monto pide escribirlo', (tester) async {

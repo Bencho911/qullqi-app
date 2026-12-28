@@ -86,10 +86,11 @@ class MoveForm extends StatelessWidget {
         label: paying ? '¿Cuánto vas a pagar?' : '¿Cuánto vas a mover?',
         digits: digits,
         note: paying ? _dueNote(to!, amount) : _allNote(from, amount),
+        // Que no hay internet ya lo dice la franja del pie.
         warning: online
             ? null
-            : 'Sin internet. Puedes dejarlo listo y '
-                  '${paying ? 'pagar' : 'mover la plata'} cuando vuelva.',
+            : 'Puedes dejarlo listo y ${paying ? 'pagar' : 'mover la plata'} '
+                  'cuando vuelva el internet.',
         error: onAccounts ? null : text,
       ),
       belowAmount: paying

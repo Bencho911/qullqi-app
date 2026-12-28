@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/failure_in_sheet.dart';
 import 'package:inti/core/widgets/keypad.dart';
 import 'package:inti/core/widgets/landscape.dart';
 import 'package:inti/core/widgets/number_pad.dart';
+import 'package:inti/core/widgets/offline_note.dart';
 import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/page_bleed.dart';
 import 'package:inti/core/widgets/step_switcher.dart';
@@ -21,7 +24,11 @@ import 'package:inti/core/widgets/step_switcher.dart';
 /// desliza con ellos y el teclado se queda; mientras no se ve, sale en la
 /// barra. Solo en una pantalla muy baja se desliza todo. En horizontal, la
 /// cifra y los datos van a la izquierda y el teclado a la derecha.
-class KeypadPage extends StatefulWidget {
+///
+/// Sin internet lo dice en la franja del pie. Lo que no se pudo hacer sale
+/// debajo de los datos y no en el aviso breve, que taparía la última fila de
+/// teclas justo cuando hay que corregir o reintentar.
+class KeypadPage extends ConsumerStatefulWidget {
   const KeypadPage({
     required this.title,
     required this.amount,
@@ -52,10 +59,10 @@ class KeypadPage extends StatefulWidget {
   final Widget action;
 
   @override
-  State<KeypadPage> createState() => _KeypadPageState();
+  ConsumerState<KeypadPage> createState() => _KeypadPageState();
 }
 
-class _KeypadPageState extends State<KeypadPage> {
+class _KeypadPageState extends ConsumerState<KeypadPage> {
   /// Menos que esto y los datos no se alcanzan a leer.
   static const double _minFields = 104;
 
@@ -66,10 +73,42 @@ class _KeypadPageState extends State<KeypadPage> {
   /// La cifra se fue con los datos: la barra dice cuánto va.
   bool _amountHidden = false;
 
-  void _onScrolled(double offset, double skyHeight) {
-    final hidden = offset > skyHeight * 0.6;
+  /// La falla sigue a la vista aunque se gire el teléfono.
+  final GlobalKey _failure = GlobalKey();
+
+  /// Los datos se movieron, con la cifra encima: mide [sky] y termina en [end].
+  /// Se pierde de vista por arriba o, si un aviso deja poco lugar, por abajo.
+  void _onScrolled(ScrollMetrics m, {required double sky, double end = 0}) {
+    final hidden = m.pixels > sky * 0.6 || m.viewportDimension < end;
     if (hidden != _amountHidden) setState(() => _amountHidden = hidden);
   }
+
+  /// [child] y debajo, si algo falló, qué no se pudo.
+  ///
+  /// Se quita al volver a tocar, así que nadie puede deslizarlo para leer el
+  /// resto: con la letra muy grande, se ajusta entero al lugar que hay.
+  Widget _withFailure(Widget child, {EdgeInsets padding = EdgeInsets.zero}) =>
+      LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight),
+              child: Padding(
+                padding: padding,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: math.max(0, box.maxWidth - padding.horizontal),
+                    child: FailureInSheet(key: _failure),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -98,21 +137,24 @@ class _KeypadPageState extends State<KeypadPage> {
     // En su propio lugar del marco: los avisos breves salen encima y nunca lo
     // tapan.
     final cta = AboveKeyboard(
-      child: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        child: LayoutBuilder(
-          builder: (context, box) => Padding(
-            padding: contentGutter(context, box.maxWidth),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.gutter,
-                AppSpace.xs,
-                AppSpace.gutter,
-                AppSpace.sm,
+      child: ColoredBox(
+        color: c.page,
+        child: SafeArea(
+          top: false,
+          left: false,
+          right: false,
+          child: LayoutBuilder(
+            builder: (context, box) => Padding(
+              padding: contentGutter(context, box.maxWidth),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.gutter,
+                  AppSpace.xs,
+                  AppSpace.gutter,
+                  AppSpace.sm,
+                ),
+                child: w.action,
               ),
-              child: w.action,
             ),
           ),
         ),
@@ -142,6 +184,10 @@ class _KeypadPageState extends State<KeypadPage> {
     // Tan baja que el teclado solo cabe al lado.
     if (isShortLandscape(context)) {
       final safe = MediaQuery.paddingOf(context);
+      final padWidth = math.min(size.width * 0.42, 340).toDouble();
+      final end = amount is AmountDisplay
+          ? amount.figureEnd(context, size.width - padWidth - safe.horizontal)
+          : 0.0;
       return Scaffold(
         appBar: bar,
         bottomNavigationBar: cta,
@@ -158,14 +204,32 @@ class _KeypadPageState extends State<KeypadPage> {
                 child: MediaQuery.removePadding(
                   context: context,
                   removeRight: true,
-                  child: _FieldList(
-                    padding: EdgeInsets.only(left: safe.left),
-                    onScrolled: (offset) =>
-                        _onScrolled(offset, AppSize.button * 2),
+                  // Lo de abajo ya lo cuida el pie.
+                  removeBottom: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      sky(),
-                      const SizedBox(height: AppSpace.xs),
-                      ...w.fields,
+                      Expanded(
+                        child: _withFailure(
+                          padding: EdgeInsets.only(left: safe.left),
+                          _FieldList(
+                            padding: EdgeInsets.only(left: safe.left),
+                            onScrolled: (m) => _onScrolled(
+                              m,
+                              sky: AppSize.button * 2,
+                              end: end,
+                            ),
+                            children: [
+                              sky(),
+                              const SizedBox(height: AppSpace.xs),
+                              ...w.fields,
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Con los datos y no sobre el botón: ahí le quitaría la
+                      // última fila al teclado.
+                      ?withOfflineNote(ref),
                     ],
                   ),
                 ),
@@ -174,7 +238,7 @@ class _KeypadPageState extends State<KeypadPage> {
             Padding(
               padding: EdgeInsets.only(right: safe.right),
               child: SizedBox(
-                width: math.min(size.width * 0.42, 340),
+                width: padWidth,
                 child: SingleChildScrollView(child: pad),
               ),
             ),
@@ -184,7 +248,7 @@ class _KeypadPageState extends State<KeypadPage> {
     }
     return Scaffold(
       appBar: bar,
-      bottomNavigationBar: cta,
+      bottomNavigationBar: withOfflineNote(ref, child: cta),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -200,67 +264,103 @@ class _KeypadPageState extends State<KeypadPage> {
             final below = w.belowAmount == null
                 ? 0.0
                 : AppSize.touch + AppSpace.md;
-            final figure =
-                scaler.scale(22) +
-                AmountDisplay.figureHeight(context) +
-                AppSpace.md +
-                below;
             // Un nombre largo o la letra grande hacen crecer el cielo. Si ya
             // no deja ver los datos, se desliza con ellos.
-            final skyHeight = switch (amount) {
-              final AmountDisplay a =>
+            final (skyHeight, end) = switch (amount) {
+              final AmountDisplay a => (
                 a.heightIn(context, box.maxWidth - gutter.horizontal) + below,
-              _ => figure,
+                a.figureEnd(context, box.maxWidth - gutter.horizontal),
+              ),
+              _ => (
+                scaler.scale(22) +
+                    AmountDisplay.figureHeight(context) +
+                    AppSpace.md +
+                    below,
+                0.0,
+              ),
             };
-            final fixedSky = rest - skyHeight >= _minFields;
-            final spare = box.maxWidth > AppSize.contentMax
-                ? math.max(0, rest - skyHeight - _maxFields).toDouble()
-                : 0.0;
             return PageBleed(
               insets: gutter,
-              // El teclado se queda abajo mientras deje ver la cifra.
-              child: rest >= figure + AppSize.touch
+              // El teclado se queda abajo mientras se lea algo encima: si es la
+              // pregunta y no la cifra, la barra dice cuánto va.
+              child: rest >= _minFields
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (fixedSky)
-                          Padding(
-                            padding: gutter,
-                            child: sky(extra: spare),
-                          ),
                         Expanded(
-                          child: _FieldList(
-                            padding: gutter.copyWith(
-                              top: fixedSky ? AppSpace.xs : 0,
+                          child: _withFailure(
+                            padding: gutter,
+                            LayoutBuilder(
+                              builder: (context, top) => _skyAndFields(
+                                sky: sky,
+                                skyHeight: skyHeight,
+                                end: end,
+                                // Con una falla a la vista queda menos.
+                                room: top.maxHeight,
+                                wide: box.maxWidth > AppSize.contentMax,
+                                gutter: gutter,
+                              ),
                             ),
-                            onScrolled: (offset) =>
-                                _onScrolled(fixedSky ? 0 : offset, skyHeight),
-                            children: [
-                              if (!fixedSky) ...[
-                                sky(),
-                                const SizedBox(height: AppSpace.xs),
-                              ],
-                              ...w.fields,
-                            ],
                           ),
                         ),
                         Padding(padding: gutter, child: pad),
                       ],
                     )
-                  : _FieldList(
+                  : _withFailure(
                       padding: gutter,
-                      onScrolled: (offset) => _onScrolled(offset, skyHeight),
-                      children: [
-                        sky(),
-                        pad,
-                        const SizedBox(height: AppSpace.xs),
-                        ...w.fields,
-                      ],
+                      _FieldList(
+                        padding: gutter,
+                        onScrolled: (m) => _onScrolled(m, sky: skyHeight),
+                        children: [
+                          sky(),
+                          pad,
+                          const SizedBox(height: AppSpace.xs),
+                          ...w.fields,
+                        ],
+                      ),
                     ),
             );
           },
         ),
       ),
+    );
+  }
+
+  /// Lo que va sobre el teclado, en [room] de alto: la cifra fija y los datos
+  /// debajo o, si no alcanzan a verse, todo junto.
+  Widget _skyAndFields({
+    required Widget Function({double extra}) sky,
+    required double skyHeight,
+    required double end,
+    required double room,
+    required bool wide,
+    required EdgeInsets gutter,
+  }) {
+    final fixed = room - skyHeight >= _minFields;
+    final spare = wide
+        ? math.max(0, room - skyHeight - _maxFields).toDouble()
+        : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (fixed)
+          Padding(
+            padding: gutter,
+            child: sky(extra: spare),
+          ),
+        Expanded(
+          child: _FieldList(
+            padding: gutter.copyWith(top: fixed ? AppSpace.xs : 0),
+            onScrolled: (m) => fixed
+                ? _onScrolled(m, sky: double.infinity)
+                : _onScrolled(m, sky: skyHeight, end: end),
+            children: [
+              if (!fixed) ...[sky(), const SizedBox(height: AppSpace.xs)],
+              ...widget.fields,
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -278,7 +378,7 @@ class _FieldList extends StatefulWidget {
 
   final EdgeInsets padding;
   final List<Widget> children;
-  final ValueChanged<double> onScrolled;
+  final ValueChanged<ScrollMetrics> onScrolled;
 
   @override
   State<_FieldList> createState() => _FieldListState();
@@ -298,7 +398,7 @@ class _FieldListState extends State<_FieldList> {
   bool _measure(ScrollMetrics m, int depth) {
     // Las filas de chips también se desplazan, pero hacia el lado.
     if (depth != 0 || m.axis != Axis.vertical) return false;
-    widget.onScrolled(m.pixels);
+    widget.onScrolled(m);
     final overflows = m.maxScrollExtent > AppSpace.xs;
     final more = m.extentAfter > AppSpace.xs;
     if (overflows != _overflows || more != _more) {

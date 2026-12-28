@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/money/currency.dart';
+import 'package:inti/core/net/connection.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/add/data/receipt_reader.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
@@ -20,6 +22,7 @@ import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../actions.dart';
+import '../pump.dart';
 import 'app_screen.dart';
 
 /// Movimientos, registrar, importar, reglas y resúmenes.
@@ -92,6 +95,11 @@ final List<AppScreen> transactionScreens = [
     Routes.transactions,
     overrides: [_transactionsStale],
   ),
+  AppScreen(
+    '16m-movimientos-sin-red',
+    Routes.transactions,
+    overrides: [offline],
+  ),
   const AppScreen('21-gasto', Routes.addExpense),
   AppScreen(
     '21b-gasto-cuenta',
@@ -133,11 +141,7 @@ final List<AppScreen> transactionScreens = [
       nit: '890.900.608-9',
     ),
   ),
-  AppScreen(
-    '21h-gasto-sin-monto',
-    Routes.addExpense,
-    act: (t) => tapOn(t, find.text('Registrar gasto')),
-  ),
+  const AppScreen('21h-gasto-sin-monto', Routes.addExpense, act: _save),
   AppScreen(
     '21i-gasto-sugerencia',
     Routes.addExpense,
@@ -158,6 +162,19 @@ final List<AppScreen> transactionScreens = [
     '21k-gasto-cuentas-fallan',
     Routes.addExpense,
     overrides: [accountsAre(() => Stream.error(Exception('sin red')))],
+  ),
+  AppScreen('21l-gasto-sin-red', Routes.addExpense, overrides: [offline]),
+  AppScreen(
+    '21m-gasto-falla',
+    Routes.addExpense,
+    overrides: [cannotAdd],
+    act: _failToSave,
+  ),
+  AppScreen(
+    '21n-gasto-falla-sin-red',
+    Routes.addExpense,
+    overrides: [cannotAdd, offline],
+    act: _failToSave,
   ),
   const AppScreen('22-ingreso', Routes.addIncome),
   const AppScreen('24-escanear', Routes.scanReceipt),
@@ -505,6 +522,42 @@ Future<void> _type(WidgetTester tester, List<String> keys) async {
 /// Toca un dato del formulario, aunque haya que deslizar para verlo.
 Future<void> _openField(WidgetTester tester, String label) =>
     tapOn(tester, find.text(label, skipOffstage: false));
+
+/// El botón, que con letra grande dice lo mismo que la barra de arriba.
+Future<void> _save(WidgetTester tester) =>
+    tapOn(tester, find.widgetWithText(AppButton, 'Registrar gasto'));
+
+/// Registra un gasto que no se puede guardar (ver [cannotAdd]).
+Future<void> _failToSave(WidgetTester tester) async {
+  await _type(tester, ['8', '5', '4', '0', '0']);
+  await _save(tester);
+  expect(find.textContaining('No pudimos guardar el gasto'), findsOneWidget);
+}
+
+/// El servidor no recibe movimientos nuevos.
+final Override cannotAdd = transactionsRepositoryProvider.overrideWith(
+  (_) => _FullLedger(),
+);
+
+class _FullLedger extends MockTransactionsRepository {
+  _FullLedger() : super(now: () => testNow, latency: Duration.zero);
+
+  @override
+  Future<void> add(Transaction transaction) async =>
+      throw Exception('sin respuesta');
+}
+
+/// El teléfono se quedó sin internet.
+final Override offline = connectionMonitorProvider.overrideWithValue(
+  const _NoNetwork(),
+);
+
+class _NoNetwork implements ConnectionMonitor {
+  const _NoNetwork();
+
+  @override
+  Stream<bool> watch() => Stream.value(false);
+}
 
 final Account _cash = Account(
   id: 'efectivo',
