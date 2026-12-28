@@ -506,12 +506,21 @@ class SharedGoal {
 
   Person? member(String id) => members.where((m) => m.id == id).firstOrNull;
 
-  SharedGoal withContribution(SharedContribution c) => SharedGoal(
+  SharedGoal withContribution(SharedContribution c) =>
+      _with([c, ...contributions]);
+
+  /// La misma sin [c]: vuelve a como estaba antes de separarlo.
+  SharedGoal withoutContribution(SharedContribution c) => _with([
+    for (final other in contributions)
+      if (!identical(other, c)) other,
+  ]);
+
+  SharedGoal _with(List<SharedContribution> contributions) => SharedGoal(
     id: id,
     name: name,
     target: target,
     members: members,
-    contributions: [c, ...contributions],
+    contributions: contributions,
     deadline: deadline,
   );
 }

@@ -212,6 +212,34 @@ void main() {
     );
     // Iban 2.100.000 y se separaron 100.000, no 200.000.
     expect(headline('2.200.000 pesos'), findsOneWidget);
+    // Y deshacerlo quita eso, aunque se haya pedido dos veces.
+    await tapText(tester, 'Deshacer');
+    expect(headline('2.100.000 pesos'), findsOneWidget);
+  });
+
+  testWidgets('la meta que se completó sin respuesta se celebra bien', (
+    tester,
+  ) async {
+    final goals = LostGoals();
+    await openRoute(
+      tester,
+      Routes.sharedGoal('sg-sai'),
+      overrides: [goals.asOverride],
+    );
+    await tapText(tester, 'Separar plata');
+    await tapText(tester, 'Todo lo que falta');
+    await tapText(tester, r'Separar $3.900.000');
+    expect(find.text('Completaron Viaje a San Andrés'), findsNothing);
+    // Pudo haber quedado: salir no dice que no se anotó nada.
+    await closeTask(tester);
+    expect(find.textContaining('No anotamos nada'), findsNothing);
+    expect(find.textContaining('Si alcanzó a quedar'), findsOneWidget);
+    await tapText(tester, 'Seguir editando');
+    goals.losing = false;
+    await tapText(tester, r'Separar $3.900.000');
+    // La meta ya lo traía: no se suma otra vez.
+    expect(find.text('Completaron Viaje a San Andrés'), findsOneWidget);
+    expect(find.textContaining(r'separaron $6.000.000'), findsOneWidget);
   });
 
   testWidgets('agregar a alguien otra vez no lo repite', (tester) async {
