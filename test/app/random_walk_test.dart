@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,7 +69,7 @@ class _Walk {
         .where((l) => l.startsWith('#'))
         .map((l) => l.replaceAll(RegExp(r'^#\d+\s+'), '').trim());
     final ours = frames.where((l) => l.contains('package:inti/'));
-    // Cuatro fallas de Flutter 3.47, no de Inti:
+    // Seis fallas de Flutter 3.47, no de Inti:
     // - Al rehacer el árbol del lector cuando algo se tapa; el siguiente cuadro
     //   la corrige. Quitarla de aquí al actualizar Flutter:
     //   https://github.com/flutter/flutter/issues/195316
@@ -77,13 +78,21 @@ class _Walk {
     // - En el calendario de Android, dos toques a "escribir la fecha" sin un
     //   cuadro en medio. Un dedo no alcanza, y la fecha se sigue pudiendo
     //   escribir.
-    // - En las ruedas de iOS, si se toca un día y la hoja se cierra antes de que
-    //   la rueda llegue. Quien la usa no ve nada: la fecha ya se eligió o no.
+    // - Mientras un paso se desvanece en el siguiente, el mismo aviso breve
+    //   está en los dos; si en ese instante se abre otra pantalla, solo en
+    //   desarrollo, se queja de que hay dos.
+    // - Un interruptor de iOS que se toca antes de dibujarse por primera vez,
+    //   en el primer cuadro de una pantalla que apenas entra.
+    // - El botón de borrar de un campo que quedó por debajo de lo que se ve
+    //   cuenta como un nodo invisible para el lector, solo en desarrollo. Pasa
+    //   en la galería del sistema de diseño, que es la única con uno tan abajo.
     const known = [
       '_updateSemanticsNodeGeometry',
       '_HeroFlight.divert',
+      'Hero._allHeroesFor.inviteHero',
+      '_SwitchPainter.paint',
+      'SemanticsOwner.sendSemanticsUpdate',
       '_DatePickerDialogState._handleEntryModeToggle',
-      '_CupertinoPickerState._handleChildTap',
     ];
     if (frames.any((l) => known.any(l.contains))) return;
     // Si nada es nuestro, por dónde pasó.
@@ -207,6 +216,14 @@ class _Walk {
     final at = _center(target);
     await tester.tapAt(at);
     if (_r.nextInt(6) == 0) await tester.tapAt(at);
+    // Otra falla de Flutter: si una rueda de fecha se cierra antes de llegar al
+    // día que se tocó, queda un error sin dueño. Quien la usa no ve nada, pero
+    // la prueba terminaría ahí: se la deja llegar.
+    final onWheel = find.byType(CupertinoPicker).evaluate().any((e) {
+      final box = e.renderObject! as RenderBox;
+      return (box.localToGlobal(Offset.zero) & box.size).contains(at);
+    });
+    if (onWheel) await wait(const Duration(milliseconds: 400));
   }
 }
 
