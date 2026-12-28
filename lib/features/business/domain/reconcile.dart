@@ -55,6 +55,19 @@ String withoutPaymentNote(String note, Invoice i) => note
     )
     .trim();
 
+/// Lo que se guarda al escribir [written] en un depósito que decía [note] y
+/// pagó [paid]: conserva la frase que lo une con cada factura. Sin ella, la
+/// factura se quedaría sin su pago.
+String noteKeeping(
+  String written, {
+  required String note,
+  required Iterable<Invoice> paid,
+}) => sentences([
+  paid.fold(written, withoutPaymentNote),
+  for (final i in paid)
+    if (withoutPaymentNote(note, i) != note) paymentNote(i),
+]);
+
 /// Las facturas de [invoices] que pagó [t].
 ///
 /// Solo cuenta la plata que entró: la nota de un gasto puede nombrar la factura

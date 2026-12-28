@@ -1,75 +1,73 @@
 import 'dart:async';
 
-/// Una acción a la vez por documento (una factura, una cotización).
+/// Una fila: lo que se pide corre completo, de a uno y en ese orden.
 ///
-/// Si la misma acción ya está en camino, el segundo llamado espera su
-/// resultado en vez de repetirla. Si es otra (deshacer lo que apenas se está
-/// guardando), espera su turno: responder con el resultado ajeno sería decir
-/// que quedó hecho algo que no se hizo.
-///
-/// El botón ocupado (`BusyAction`) evita el doble toque en una pantalla; esto
-/// lo evita aunque la acción se pida desde dos sitios.
+/// El botón ocupado (`BusyAction`) evita el doble toque en una pantalla. Esto
+/// evita que se crucen dos decisiones tomadas en sitios distintos.
 ///
 /// Cuenta con que toda solicitud termina, bien o mal: el límite de espera lo
 /// pone quien habla con el servidor, que además la cancela. Puesto aquí, la
 /// respuesta que llega tarde se sumaría a la del reintento, y el saldo se
 /// movería dos veces.
-class OneAtATime {
-  final _running = <String, ({String action, Future<Object?> result})>{};
+class InLine {
+  /// El turno del último que llegó.
+  Completer<void>? _last;
 
-  Future<T> run<T>(
-    String document,
-    String action,
-    Future<T> Function() body,
-  ) async {
-    while (true) {
-      final running = _running[document];
-      if (running == null) break;
-      if (running.action == action) return await running.result as T;
-      // Si la otra falla, lo sabe quien la pidió.
-      await running.result.then<void>((_) {}, onError: (_) {});
+  /// Lo último que se pidió, si se puede reconocer.
+  ({Object request, Future<Object?> result})? _latest;
+
+  /// Si hay algo en camino.
+  bool get busy => _last != null;
+
+  /// Corre [body] cuando termine lo que ya se pidió. Si lo de antes falla, lo
+  /// sabe quien lo pidió.
+  ///
+  /// [request] dice qué es ("cobrar esa factura en esa cuenta"). Si es lo mismo
+  /// que lo último que se pidió, y sigue en camino, es un doble toque: no se
+  /// repite, y los dos reciben el mismo resultado.
+  ///
+  /// Dentro de [body] no se pide otro turno: esperaría al suyo.
+  Future<T> run<T>(Future<T> Function() body, {Object? request}) {
+    final latest = _latest;
+    if (request != null && latest != null && latest.request == request) {
+      return latest.result as Future<T>;
     }
-    final result = body();
-    _running[document] = (action: action, result: result);
+    final result = _inTurn(body);
+    _latest = request == null ? null : (request: request, result: result);
+    return result;
+  }
+
+  Future<T> _inTurn<T>(Future<T> Function() body) async {
+    final ahead = _last?.future;
+    final turn = _last = Completer<void>();
     try {
-      return await result;
+      if (ahead != null) await ahead;
+      return await body();
     } finally {
-      _running.remove(document);
+      if (identical(_last, turn)) {
+        _last = null;
+        _latest = null;
+      }
+      turn.complete();
     }
   }
 }
 
-/// Una fila por documento: lo que se pide corre completo, de a uno y en ese
-/// orden.
-///
-/// Para [OneAtATime] pedir lo mismo dos veces es pedirlo una. Aquí cada pedido
-/// cuenta: el segundo puede corregir al primero.
-class InLine {
-  final _last = <String, Completer<void>>{};
+/// Lo que la app tiene a la vista de un repositorio, o `null` si no ha llegado
+/// o no se pudo actualizar. Evita volver a pedir lo que ya se sabe.
+typedef Seen<T> = List<T>? Function();
 
-  /// Si hay algo en camino para [document].
-  bool busy(String document) => _last.containsKey(document);
-
-  /// Corre [body] cuando termine lo que ya se pidió para [documents]. El lugar
-  /// en la fila se guarda desde ya. Si lo de antes falla, lo sabe quien lo
-  /// pidió.
-  Future<T> run<T>(
-    Iterable<String> documents,
-    Future<T> Function() body,
-  ) async {
-    final mine = documents.toSet();
-    final ahead = {for (final d in mine) ?_last[d]?.future};
-    final turn = Completer<void>();
-    for (final d in mine) {
-      _last[d] = turn;
-    }
-    try {
-      if (ahead.isNotEmpty) await Future.wait(ahead);
-      return await body();
-    } finally {
-      _last.removeWhere((_, last) => identical(last, turn));
-      turn.complete();
-    }
+/// Pide [ask]. Si falla, mira con [done] si de todos modos quedó: pudo perderse
+/// solo la respuesta, y repetirlo o deshacerlo sería peor.
+Future<void> askOnce(
+  Future<void> Function() ask, {
+  required Future<bool> Function() done,
+}) async {
+  try {
+    await ask();
+  } on Object {
+    // Si tampoco se puede mirar, es que no quedó.
+    if (!await done().onError((_, _) => false)) rethrow;
   }
 }
 

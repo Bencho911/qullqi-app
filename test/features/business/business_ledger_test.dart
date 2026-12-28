@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -214,28 +212,6 @@ void main() {
       expect((await w.invoice(_invoice)).paidOn, isNull);
       expect(await w.movementsOf(_invoiceTotal), isEmpty);
       expect(await w.balance(_account), before);
-    });
-
-    test('si la primera falla, la que esperaba igual se hace', () async {
-      final once = OneAtATime();
-      final done = <String>[];
-      final first = once.run('f', 'cobrar', () async {
-        await Future<void>.delayed(_latency);
-        throw Exception('sin red');
-      });
-      final second = once.run('f', 'deshacer', () async => done.add('b'));
-      await expectLater(first, throwsException);
-      await second;
-      expect(done, ['b']);
-    });
-
-    test('documentos distintos no se esperan', () async {
-      final once = OneAtATime();
-      final slow = Completer<void>();
-      final first = once.run('f-1', 'cobrar', () => slow.future);
-      await once.run('f-2', 'cobrar', () async {});
-      slow.complete();
-      await first;
     });
   });
 

@@ -135,17 +135,17 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     required String failed,
   }) async {
     final q = _quote;
-    final repo = ref.read(quotesRepositoryProvider);
+    final billing = ref.read(billingProvider);
     final lasting = lastingContext(context);
     final ok = await runBusy(
-      () => repo.setStatus(q.id, status),
+      () => billing.setStatus(q, status),
       failed: failed,
     );
     if (!ok || !lasting.mounted) return;
     showUndo(
       lasting,
       done,
-      undo: () => repo.setStatus(q.id, q.status),
+      undo: () => billing.setStatus(q, q.status),
       undone: 'La cotización ${q.number} quedó como estaba',
     );
   }
@@ -208,14 +208,15 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
 
   Future<void> _delete() async {
     final q = _quote;
-    final repo = ref.read(quotesRepositoryProvider);
+    final billing = ref.read(billingProvider);
     final root = lastingContext(context);
+    late final Quote gone;
     context.leave();
     await removeWithUndo(
       root,
       what: 'la cotización ${q.number}',
-      remove: () => repo.delete(q.id),
-      restore: () => repo.restore(q),
+      remove: () async => gone = await billing.removeQuote(q),
+      restore: () => billing.restoreQuote(gone),
     );
   }
 

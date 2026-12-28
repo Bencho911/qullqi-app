@@ -35,6 +35,10 @@ extension AsyncState<T> on AsyncValue<T> {
   /// Falló y no hay nada anterior que mostrar.
   bool get failed => hasError && !hasValue;
 
+  /// El dato, si es el de ahora: ni se está pidiendo otra vez ni falló la
+  /// última actualización.
+  T? get upToDate => hasValue && !hasError && !isLoading ? value : null;
+
   /// El estado que se pinta. Mientras Riverpod reintenta, una falla se ve como
   /// carga: la persona miraría bloques grises sin saber que algo falló. Aquí
   /// una falla es un `AsyncError` desde el primer momento, con `isLoading` si

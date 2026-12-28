@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -23,30 +24,45 @@ typedef Reopened = ({
 /// Para la pantalla es un solo paso y se puede repetir sin miedo: antes de
 /// actuar mira cómo está todo, y el movimiento lleva un id que sale del
 /// documento. Ni un doble toque ni un reintento lo cuentan dos veces.
+///
+/// Va en la fila del [Ledger]: mientras se confirma que un depósito pagó una
+/// factura, nadie más cambia ese depósito ni esa factura.
 class BusinessLedger {
   BusinessLedger({
     required this.invoices,
     required this.bills,
     required this.ledger,
     required this.now,
+    this.seenInvoices,
+    this.seenBills,
   });
 
   final InvoicesRepository invoices;
   final BillsRepository bills;
   final Ledger ledger;
   final DateTime Function() now;
-  final _once = OneAtATime();
+  final Seen<Invoice>? seenInvoices;
+  final Seen<Bill>? seenBills;
+
+  /// [steps], de un solo paso. Un doble toque es un solo pedido.
+  Future<T> _run<T>(
+    String document,
+    String action,
+    Future<T> Function(LedgerSteps now) steps,
+  ) => ledger.inOneStep(steps, request: (document, action));
 
   /// El cliente pagó: la plata entró a [accountId].
   Future<void> collect(String invoiceId, {required String accountId}) =>
-      _once.run('factura:$invoiceId', 'cobrar', () async {
-        final i = (await currentOf(invoices.watch()))
-            .where((i) => i.id == invoiceId)
-            .firstOrNull;
-        if (i == null || i.paidOn != null) return;
-        await _settle(
+      _run('factura:$invoiceId', 'cobrar en $accountId', (step) async {
+        final i = await _invoice(step, invoiceId);
+        final payment = invoicePaymentId(i.id);
+        // Pagada con un depósito que ya estaba: no entró plata otra vez.
+        if (i.paidOn != null && await step.find(payment) == null) {
+          throw StateError('Esa factura ya se pagó de otra forma');
+        }
+        await step.post(
           Transaction(
-            id: invoicePaymentId(i.id),
+            id: payment,
             title: 'Pago ${i.client}',
             amount: i.total,
             kind: TransactionKind.income,
@@ -57,51 +73,72 @@ class BusinessLedger {
             note: paymentNote(i),
             source: TransactionSource.manual,
           ),
-          close: () => invoices.markPaid(i.id),
         );
+        await _orUndo(() => _markPaid(i.id), undo: () => step.remove(payment));
       });
 
   /// Deshace [collect]: quita el ingreso y la factura vuelve a deberse.
   Future<void> undoCollect(String invoiceId) =>
-      _once.run('factura:$invoiceId', 'deshacer cobro', () async {
-        await _forget(invoicePaymentId(invoiceId));
-        await invoices.reopen(invoiceId);
+      _run('factura:$invoiceId', 'deshacer cobro', (step) async {
+        final gone = await step.remove(invoicePaymentId(invoiceId));
+        if (gone == null) throw StateError('Ese cobro ya no está');
+        await _orUndo(
+          () => _reopenInvoice(invoiceId),
+          undo: () => step.restore(gone),
+        );
       });
 
   /// El depósito de [s] pagó su factura. La plata ya estaba en los
   /// movimientos: no se crea otro ingreso.
   Future<void> confirm(ReconcileSuggestion s) =>
-      _once.run('factura:${s.invoice.id}', 'confirmar', () async {
-        await invoices.markPaid(s.invoice.id, on: s.deposit.date);
-        try {
-          await ledger.change(s.deposit, _noted(s));
-        } on Object {
-          await invoices.reopen(s.invoice.id);
-          rethrow;
+      _run('factura:${s.invoice.id}', 'confirmar', (step) async {
+        final i = await _invoice(step, s.invoice.id);
+        final deposit = await step.find(s.deposit.id);
+        if (deposit == null || !deposit.isIncome) {
+          throw StateError('Ese depósito ya no cuenta como ingreso');
         }
+        if (i.paidOn != null && invoicesPaidBy(deposit, [i]).isEmpty) {
+          throw StateError('Esa factura ya se pagó de otra forma');
+        }
+        await _markPaid(i.id, on: deposit.date);
+        await _orUndo(
+          () => step.edit(
+            deposit.id,
+            (t) => t.copyWith(note: withPaymentNote(t.note, i)),
+          ),
+          undo: () async =>
+              i.paidOn == null ? await _reopenInvoice(i.id) : null,
+        );
       });
 
   /// Deshace [confirm]: el depósito queda como estaba.
   Future<void> undoConfirm(ReconcileSuggestion s) =>
-      _once.run('factura:${s.invoice.id}', 'deshacer confirmación', () async {
-        await ledger.change(_noted(s), s.deposit);
-        await invoices.reopen(s.invoice.id);
+      _run('factura:${s.invoice.id}', 'deshacer confirmación', (step) async {
+        final deposit = await step.find(s.deposit.id);
+        if (deposit == null || invoicesPaidBy(deposit, [s.invoice]).isEmpty) {
+          throw StateError('Ese depósito ya no la paga');
+        }
+        final noted = s.deposit.copyWith(
+          note: withPaymentNote(s.deposit.note, s.invoice),
+        );
+        await step.change(noted, s.deposit);
+        await _orUndo(
+          () => _reopenInvoice(s.invoice.id),
+          undo: () => step.change(s.deposit, noted),
+        );
       });
-
-  /// El depósito de [s] con la nota que nombra su factura.
-  static Transaction _noted(ReconcileSuggestion s) =>
-      s.deposit.copyWith(note: withPaymentNote(s.deposit.note, s.invoice));
 
   /// Le pagaste al proveedor desde [accountId].
   Future<void> pay(String billId, {required String accountId}) =>
-      _once.run('proveedor:$billId', 'pagar', () async {
-        final b = (await currentOf(bills.watch()))
-            .where((b) => b.id == billId)
-            .firstOrNull;
-        if (b == null || b.paidOn != null) return;
-        await _settle(
+      _run('proveedor:$billId', 'pagar desde $accountId', (step) async {
+        final b = await _bill(step, billId);
+        final payment = billPaymentId(b.id);
+        if (b.paidOn != null && await step.find(payment) == null) {
+          throw StateError('Ese pago ya se registró de otra forma');
+        }
+        await step.post(
           Transaction(
-            id: billPaymentId(b.id),
+            id: payment,
             title: b.supplier,
             amount: b.amount,
             kind: TransactionKind.expense,
@@ -112,42 +149,57 @@ class BusinessLedger {
             note: b.concept,
             source: TransactionSource.manual,
           ),
-          close: () => bills.markPaid(b.id),
+        );
+        await _orUndo(
+          () => _markBillPaid(b.id),
+          undo: () => step.remove(payment),
         );
       });
 
   /// Deshace [pay]: quita el gasto y el pago vuelve a quedar pendiente.
-  Future<void> undoPay(String billId) =>
-      _once.run('proveedor:$billId', 'deshacer pago', () async {
-        await _forget(billPaymentId(billId));
-        await bills.reopen(billId);
+  Future<void> undoPay(String billId) => _run(
+    'proveedor:$billId',
+    'deshacer pago',
+    (step) async {
+      final gone = await step.remove(billPaymentId(billId));
+      if (gone == null) throw StateError('Ese pago ya no está');
+      await _orUndo(() => _reopenBill(billId), undo: () => step.restore(gone));
+    },
+  );
+
+  /// Quita [b] de lo que se debe. Si ya se pagó, su movimiento se queda.
+  /// Devuelve cómo estaba, para poder devolverlo igual.
+  Future<Bill> removeBill(Bill b) =>
+      _run('proveedor:${b.id}', 'eliminar', (step) async {
+        final gone = await _bill(step, b.id);
+        await bills.delete(b.id);
+        return gone;
       });
+
+  /// Deshace [removeBill].
+  Future<void> restoreBill(Bill b) =>
+      _run('proveedor:${b.id}', 'devolver', (_) => bills.restore(b));
 
   /// Borra [tx]. Lo que se pagó con él vuelve a deberse: si no, borrar un pago
   /// que se marcó por error borraría también la deuda.
-  Future<Reopened> removeMovement(Transaction tx) => _once.run(
-    'movimiento:${tx.id}',
-    'eliminar',
-    () async {
-      final collected = tx.isIncome
-          ? invoicesPaidBy(
-              tx,
-              (await currentOf(invoices.watch())).where(_isPaidInvoice),
-            )
-          : const <Invoice>[];
-      final bill = isBillPayment(tx.id)
-          ? (await currentOf(bills.watch()))
-                .where((b) => b.paidOn != null && tx.id == billPaymentId(b.id))
-                .firstOrNull
-          : null;
-      return await _reopen(
-        collected,
-        bill,
-        release: () => ledger.remove(tx),
-        hold: () => ledger.restore(tx),
-      );
-    },
-  );
+  Future<Reopened> removeMovement(Transaction tx) =>
+      _run('movimiento:${tx.id}', 'eliminar', (step) async {
+        final t = await step.find(tx.id);
+        // Ya se había borrado, y con él se soltó lo que pagaba.
+        if (t == null) return _already;
+        final bill = isBillPayment(t.id)
+            ? (await _bills(step))
+                  .where((b) => b.paidOn != null && t.id == billPaymentId(b.id))
+                  .firstOrNull
+            : null;
+        return await _reopen(
+          step,
+          t.isIncome ? invoicesPaidBy(t, await _paidInvoices(step)) : const [],
+          bill,
+          release: (step) => step.remove(t.id),
+          hold: (step) => step.restore(t),
+        );
+      });
 
   /// Borra muchos de una sola vez (lo que trajo un extracto) y devuelve las
   /// facturas que vuelven a deberse, para poder decirlo: las que se confirmaron
@@ -159,154 +211,224 @@ class BusinessLedger {
     final wanted = ids.toSet();
     // Dos listas distintas no son el mismo pedido: la segunda espera.
     final request = 'eliminar ${Object.hashAllUnordered(wanted)}';
-    return _once.run('movimientos', request, () async {
-      final paid = (await currentOf(invoices.watch()))
-          .where(_isPaidInvoice)
-          .toList();
+    return _run('movimientos', request, (step) async {
+      final paid = await _paidInvoices(step);
       final collected = {
-        for (final t in await currentOf(ledger.transactions.watch()))
+        for (final t in await step.all())
           if (wanted.contains(t.id)) ...invoicesPaidBy(t, paid),
       }.toList();
-      try {
-        // Las facturas primero: los movimientos ya se borran todos o ninguno.
-        for (final i in collected) {
-          await invoices.reopen(i.id);
-        }
-        await ledger.removeAll(wanted);
-      } on Object {
-        for (final i in collected) {
-          await invoices.markPaid(i.id, on: i.paidOn);
-        }
-        rethrow;
-      }
+      await _orUndo(
+        () async {
+          // Las facturas primero: los movimientos ya se borran todos o ninguno.
+          for (final i in collected) {
+            await _reopenInvoice(i.id);
+          }
+          await step.removeAll(wanted);
+        },
+        undo: () async {
+          for (final i in collected) {
+            await _markPaid(i.id, on: i.paidOn);
+          }
+        },
+      );
       return collected;
     });
   }
 
+  /// Guarda en [tx] la nota que escribió la persona, sin soltar las facturas
+  /// que pagó. Sin saber cuáles son no se guarda nada.
+  Future<void> writeNote(Transaction tx, String written) =>
+      ledger.inOneStep((step) async {
+        final t = await step.find(tx.id);
+        final note = t?.note ?? '';
+        final paid = t == null || !t.isIncome || note.isEmpty
+            ? const <Invoice>[]
+            : invoicesPaidBy(t, await _paidInvoices(step));
+        await step.edit(
+          tx.id,
+          (t) => t.copyWith(
+            note: noteKeeping(written, note: note, paid: paid),
+          ),
+        );
+      });
+
   /// [before] no era el pago de un cliente sino un traslado: queda como
   /// [after], sin nombrar las facturas que pagó, y ellas vuelven a deberse. Si
   /// no, seguirían pagadas con una plata que ya no cuenta como ingreso.
-  Future<Reopened> becameTransfer(Transaction before, Transaction after) async {
-    final collected = currentOf(invoices.watch())
-        .then((all) => invoicesPaidBy(before, all.where(_isPaidInvoice)));
-    // Se pide sin esperar a saber cuáles son: si la persona se corrige mientras
-    // llegan, eso va después y es lo que queda.
-    await ledger.change(
-      before,
-      collected.then(
-        (paid) => after.copyWith(
-          note: paid.fold<String>(after.note ?? '', withoutPaymentNote),
-        ),
-      )..ignore(), // Si falla, falla el cambio.
-    );
-    return await _reopen(
-      await collected,
-      null,
-      hold: () => ledger.change(after, before),
-    );
-  }
+  Future<Reopened> becameTransfer(Transaction before, Transaction after) =>
+      ledger.inOneStep((step) async {
+        final t = await step.find(before.id);
+        if (t == null) throw StateError('Ese movimiento ya no está');
+        final paid = invoicesPaidBy(t, await _paidInvoices(step));
+        final own = LedgerSteps.merged(t, before, after);
+        final transfer = own.copyWith(
+          note: paid.fold<String>(own.note ?? '', withoutPaymentNote),
+        );
+        return await _reopen(
+          step,
+          paid,
+          null,
+          release: (step) => step.change(t, transfer),
+          hold: (step) => step.change(transfer, t),
+        );
+      });
 
-  /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
-  /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota
-  /// que la nombra.
-  Future<Reopened> stillOwed(Invoice i) =>
-      _once.run('factura:${i.id}', 'todavía sin pagar', () async {
+  /// La factura [shown] se dio por pagada y no lo estaba. Sale el ingreso que
+  /// se anotó; a un depósito del banco, que no se borra, solo se le quita la
+  /// nota que la nombra.
+  Future<Reopened> stillOwed(Invoice shown) =>
+      _run('factura:${shown.id}', 'todavía sin pagar', (step) async {
+        final i = await _invoice(step, shown.id);
+        if (i.paidOn == null) return _already;
         final payments = [
-          for (final t in await currentOf(ledger.transactions.watch()))
+          for (final t in await step.all())
             if (invoicesPaidBy(t, [i]).isNotEmpty) t,
         ];
         bool noted(Transaction t) => t.id == invoicePaymentId(i.id);
         Transaction free(Transaction t) =>
             t.copyWith(note: withoutPaymentNote(t.note ?? '', i));
         return await _reopen(
+          step,
           [i],
           null,
-          release: () async {
+          release: (step) async {
             for (final t in payments) {
-              await (noted(t) ? ledger.remove(t) : ledger.change(t, free(t)));
+              await (noted(t) ? step.remove(t.id) : step.change(t, free(t)));
             }
           },
-          hold: () async {
+          hold: (step) async {
             for (final t in payments) {
-              await (noted(t) ? ledger.restore(t) : ledger.change(free(t), t));
+              await (noted(t) ? step.restore(t) : step.change(free(t), t));
             }
           },
         );
       });
 
-  /// La compra [b] se dio por pagada y no lo estaba.
-  Future<Reopened> stillOwedTo(Bill b) =>
-      _once.run('proveedor:${b.id}', 'todavía sin pagar', () async {
-        final payment = (await currentOf(ledger.transactions.watch()))
-            .where((t) => t.id == billPaymentId(b.id))
-            .firstOrNull;
+  /// La compra [shown] se dio por pagada y no lo estaba.
+  Future<Reopened> stillOwedTo(Bill shown) =>
+      _run('proveedor:${shown.id}', 'todavía sin pagar', (step) async {
+        final b = await _bill(step, shown.id);
+        if (b.paidOn == null) return _already;
+        final payment = await step.find(billPaymentId(b.id));
         return await _reopen(
+          step,
           const [],
           b,
-          release: () async {
-            if (payment != null) await ledger.remove(payment);
-          },
-          hold: () async {
-            if (payment != null) await ledger.restore(payment);
-          },
+          release: (step) => step.remove(billPaymentId(b.id)),
+          hold: (step) async =>
+              payment == null ? null : await step.restore(payment),
         );
       });
 
-  static bool _isPaidInvoice(Invoice i) => i.paidOn != null;
+  /// Ya estaba así, por algo que iba en camino: no hay nada que deshacer.
+  static final Reopened _already = (
+    invoices: const [],
+    bill: null,
+    undo: () => Future.error(StateError('Ya estaba así')),
+  );
 
-  /// Suelta la plata con [release], si falta, y deja pendiente lo que se pagó
-  /// con ella. Si algo falla, [hold] y las mismas fechas dejan todo como
-  /// estaba.
+  /// Suelta la plata con [release] y deja pendiente lo que se pagó con ella.
+  /// [hold] y las mismas fechas dejan todo como estaba. Lo uno y lo otro queda
+  /// completo o no queda.
   Future<Reopened> _reopen(
+    LedgerSteps step,
     List<Invoice> collected,
     Bill? bill, {
-    required Future<void> Function() hold,
-    Future<void> Function()? release,
+    required Future<void> Function(LedgerSteps step) release,
+    required Future<void> Function(LedgerSteps step) hold,
   }) async {
-    Future<void> undo() async {
-      await hold();
+    Future<void> open(LedgerSteps step) async {
+      await release(step);
       for (final i in collected) {
-        await invoices.markPaid(i.id, on: i.paidOn);
+        await _reopenInvoice(i.id);
       }
-      if (bill != null) await bills.markPaid(bill.id, on: bill.paidOn);
+      if (bill != null) await _reopenBill(bill.id);
     }
 
-    try {
-      await release?.call();
+    Future<void> close(LedgerSteps step) async {
+      await hold(step);
       for (final i in collected) {
-        await invoices.reopen(i.id);
+        await _markPaid(i.id, on: i.paidOn);
       }
-      if (bill != null) await bills.reopen(bill.id);
+      if (bill != null) await _markBillPaid(bill.id, on: bill.paidOn);
+    }
+
+    await _orUndo(() => open(step), undo: () => close(step));
+    return (
+      invoices: collected,
+      bill: bill,
+      undo: () => ledger.inOneStep((step) async {
+        // Mientras tanto se pudo pagar de otra forma: no se paga dos veces.
+        final paid = {for (final i in await _paidInvoices(step)) i.id};
+        if (collected.any((i) => paid.contains(i.id)) ||
+            bill != null &&
+                (await _bills(step))
+                    .any((b) => b.id == bill.id && b.paidOn != null)) {
+          throw StateError('Ya se pagó de otra forma');
+        }
+        await _orUndo(() => close(step), undo: () => open(step));
+      }),
+    );
+  }
+
+  /// Queda [steps] completo o no queda nada: si falla, [undo] deshace lo que
+  /// alcanzó a pasar.
+  Future<void> _orUndo(
+    Future<void> Function() steps, {
+    required Future<void> Function() undo,
+  }) async {
+    try {
+      await steps();
     } on Object {
       await undo();
       rethrow;
     }
-    return (invoices: collected, bill: bill, undo: undo);
   }
 
-  /// Anota [tx], mueve el saldo y cierra el documento. Si algo falla, deshace
-  /// lo anterior: o queda todo, o no queda nada.
-  Future<void> _settle(
-    Transaction tx, {
-    required Future<void> Function() close,
-  }) async {
-    // Pudo quedar de un intento que se cortó a la mitad.
-    await _forget(tx.id);
-    await ledger.post(tx);
-    try {
-      await close();
-    } on Object {
-      await ledger.remove(tx);
-      rethrow;
-    }
-  }
+  Future<List<Invoice>> _invoices(LedgerSteps step) async =>
+      (step.upToDate ? seenInvoices?.call() : null) ??
+      await currentOf<List<Invoice>>(invoices.watch());
 
-  Future<void> _forget(String movementId) async {
-    final tx = (await currentOf(ledger.transactions.watch()))
-        .where((t) => t.id == movementId)
-        .firstOrNull;
-    if (tx != null) await ledger.remove(tx);
-  }
+  Future<List<Bill>> _bills(LedgerSteps step) async =>
+      (step.upToDate ? seenBills?.call() : null) ??
+      await currentOf<List<Bill>>(bills.watch());
+
+  Future<Iterable<Invoice>> _paidInvoices(LedgerSteps step) async =>
+      (await _invoices(step)).where((i) => i.paidOn != null);
+
+  Future<Invoice> _invoice(LedgerSteps step, String id) async =>
+      (await _invoices(step)).firstWhere((i) => i.id == id);
+
+  Future<Bill> _bill(LedgerSteps step, String id) async =>
+      (await _bills(step)).firstWhere((b) => b.id == id);
+
+  // Cada uno mira si quedó antes de darlo por perdido.
+
+  Future<void> _markPaid(String id, {DateTime? on}) => askOnce(
+    () => invoices.markPaid(id, on: on),
+    done: () => _nowPaid(id, paid: true),
+  );
+
+  Future<void> _reopenInvoice(String id) =>
+      askOnce(() => invoices.reopen(id), done: () => _nowPaid(id, paid: false));
+
+  Future<bool> _nowPaid(String id, {required bool paid}) async =>
+      (await currentOf(invoices.watch()))
+          .any((i) => i.id == id && (i.paidOn != null) == paid);
+
+  Future<void> _markBillPaid(String id, {DateTime? on}) => askOnce(
+    () => bills.markPaid(id, on: on),
+    done: () => _billNowPaid(id, paid: true),
+  );
+
+  Future<void> _reopenBill(String id) => askOnce(
+    () => bills.reopen(id),
+    done: () => _billNowPaid(id, paid: false),
+  );
+
+  Future<bool> _billNowPaid(String id, {required bool paid}) async =>
+      (await currentOf(bills.watch()))
+          .any((b) => b.id == id && (b.paidOn != null) == paid);
 }
 
 final businessLedgerProvider = Provider<BusinessLedger>(
@@ -315,5 +437,7 @@ final businessLedgerProvider = Provider<BusinessLedger>(
     bills: ref.watch(billsRepositoryProvider),
     ledger: ref.watch(ledgerProvider),
     now: ref.watch(clockProvider),
+    seenInvoices: () => ref.read(invoicesProvider).upToDate,
+    seenBills: () => ref.read(billsProvider).upToDate,
   ),
 );

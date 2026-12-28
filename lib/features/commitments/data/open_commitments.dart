@@ -109,10 +109,7 @@ class CommitmentPayments {
   /// Deshace [pay]: el pago vuelve a quedar pendiente.
   Future<void> undo(Commitment c) async {
     await reopen([c]);
-    final movement = history()
-        .where((t) => t.id == paymentMovementId(c))
-        .firstOrNull;
-    if (movement != null) await ledger.remove(movement);
+    await ledger.inOneStep((step) => step.remove(paymentMovementId(c)));
   }
 }
 

@@ -179,20 +179,6 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     _savedNote = next;
   }
 
-  /// Lo que se guarda: [written] y la frase que lo une con sus facturas. Sin
-  /// saber cuáles son no se guarda nada.
-  Future<String> _noteWith(String written) async {
-    final note = _t.note ?? '';
-    if (!_t.isIncome || note.isEmpty) return written;
-    if (ref.read(invoicesProvider).failed) ref.invalidate(invoicesProvider);
-    final paid = _paidBy(_t, await ref.read(invoicesProvider.future));
-    return sentences([
-      paid.fold(written, withoutPaymentNote),
-      for (final i in paid)
-        if (withoutPaymentNote(note, i) != note) paymentNote(i),
-    ]);
-  }
-
   /// Muestra [after] mientras [save] lo guarda.
   Future<T> _showing<T>(Transaction after, Future<T> Function() save) async {
     if (mounted) setState(() => _sent = after);
@@ -321,11 +307,8 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
 
   /// No era un ingreso: si con él se había pagado una factura, vuelve a
   /// deberse, y se dice.
-  Future<void> _stopBeingIncome(Transaction transfer) async {
+  Future<void> _stopBeingIncome(Transaction after) async {
     final before = _t;
-    // Sin la frase que nombra la factura: lo que se cambie mientras tanto no se
-    // la devuelve.
-    final after = transfer.copyWith(note: _ownNote(before));
     final ledger = ref.read(businessLedgerProvider);
     final lasting = lastingContext(context);
     late final Reopened reopened;
@@ -380,15 +363,19 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _saveNote() async {
     hideKeyboard();
     final note = _note.text.trim();
-    final ledger = ref.read(ledgerProvider);
-    late Transaction saved;
-    final ok = await runBusy(() async {
-      final written = await _noteWith(note);
-      final before = _t;
-      saved = before.copyWith(note: written);
-      // Lo que se cambie mientras tanto ya la lleva.
-      await _showing(saved, () => ledger.change(before, saved));
-    }, failed: 'No pudimos guardar la nota. Sigue escrita aquí.');
+    final before = _t;
+    final saved = before.copyWith(
+      note: noteKeeping(
+        note,
+        note: before.note ?? '',
+        paid: _paidBy(before, ref.read(invoicesProvider).value),
+      ),
+    );
+    final ledger = ref.read(businessLedgerProvider);
+    final ok = await runBusy(
+      () => _showing(saved, () => ledger.writeNote(before, note)),
+      failed: 'No pudimos guardar la nota. Sigue escrita aquí.',
+    );
     if (!ok || !mounted) return;
     setState(() {
       _savedNote = _ownNote(saved);

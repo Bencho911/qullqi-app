@@ -131,23 +131,37 @@ void main() {
       });
     }
 
-    test(
-      'lo que se pidió primero va primero, aunque tarde en saberse',
-      () async {
-        final w = _World(Random(2));
-        final t = _movement();
-        await w.open(t);
-        final toCash = resolveTransfer(t, isTransfer: true, other: w.cash);
-        final toBox = resolveTransfer(t, isTransfer: true, other: w.box);
-        final late = Completer<Transaction>();
-        final first = w.ledger.change(t, late.future);
-        final second = w.ledger.change(toCash, toBox);
-        late.complete(toCash);
-        await Future.wait([first, second]);
-        expect((await w.saved('x'))!.counterpartId, w.box.id);
-        await w.expectBalanced('x');
-      },
-    );
+    test('un cambio no borra otro que ya iba en camino', () async {
+      final w = _World(Random(2));
+      final t = _movement();
+      await w.open(t);
+      // Dos pantallas distintas, cada una con lo que veía.
+      await Future.wait([
+        w.ledger.change(t, t.copyWith(note: 'Para la semana')),
+        w.ledger.change(t, resolveTransfer(t, isTransfer: true, other: w.cash)),
+        w.ledger.change(t, t.copyWith(ownership: Ownership.business)),
+      ]);
+      final saved = (await w.saved('x'))!;
+      expect(
+        (saved.note, saved.counterpartId, saved.ownership),
+        ('Para la semana', w.cash.id, Ownership.business),
+      );
+      await w.expectBalanced('x');
+    });
+
+    test('lo que ya no está no se cambia, y se sabe', () async {
+      final w = _World(Random(6));
+      final t = _movement(source: TransactionSource.manual);
+      await w.open(t);
+      final gone = w.ledger.remove(t);
+      await expectLater(
+        w.ledger.change(t, t.copyWith(note: 'Para la semana')),
+        throwsStateError,
+      );
+      await gone;
+      expect(await w.saved('x'), isNull);
+      await w.expectBalanced('x');
+    });
 
     test('borrarlo devuelve lo que alcanzó a mover', () async {
       final w = _World(Random(3));
@@ -221,17 +235,7 @@ void main() {
           going.add(asked.then((_) {}, onError: (_) {}));
       void change(String what, Transaction next) {
         steps.add(what);
-        send(
-          w.ledger.change(
-            asked,
-            random.nextBool()
-                ? next
-                : Future.delayed(
-                    Duration(microseconds: random.nextInt(2000)),
-                    () => next,
-                  ),
-          ),
-        );
+        send(w.ledger.change(asked, next));
         asked = next;
       }
 
@@ -284,37 +288,69 @@ void main() {
   });
 
   group('La fila', () {
-    test(
-      'cada quien espera a los de antes, y solo a los de su documento',
-      () async {
-        final line = InLine();
-        final done = <String>[];
-        final slow = Completer<void>();
-        final all = [
-          line.run(['a'], () async {
-            await slow.future;
-            done.add('a1');
-          }),
-          line.run(['a', 'b'], () async => done.add('ab')),
-          line.run(['b'], () async => done.add('b')),
-          line.run(['c'], () async => done.add('c')),
-        ];
-        expect((line.busy('b'), line.busy('d')), (true, false));
-        await pumpEventQueue();
-        expect(done, ['c']);
-        slow.complete();
-        await Future.wait(all);
-        expect(done, ['c', 'a1', 'ab', 'b']);
-        expect(line.busy('a'), isFalse);
-      },
-    );
+    test('cada pedido corre completo, en el orden en que se hizo', () async {
+      final line = InLine();
+      final done = <String>[];
+      final slow = Completer<void>();
+      final all = [
+        line.run(() async {
+          done.add('empieza a');
+          await slow.future;
+          done.add('termina a');
+        }),
+        line.run(() async => done.add('b')),
+        line.run(() async => done.add('c')),
+      ];
+      await pumpEventQueue();
+      expect(done, ['empieza a']);
+      expect(line.busy, isTrue);
+      slow.complete();
+      await Future.wait(all);
+      expect(done, ['empieza a', 'termina a', 'b', 'c']);
+      expect(line.busy, isFalse);
+    });
+
+    test('un doble toque es un solo pedido; después de otro, ya no', () async {
+      final line = InLine();
+      var times = 0;
+      Future<int> ask(String what) => line.run(() async {
+        await pumpEventQueue(times: 2);
+        return ++times;
+      }, request: what);
+      final twice = await Future.wait([ask('cobrar'), ask('cobrar')]);
+      expect(twice, [1, 1]);
+      // Cobrar, deshacer y cobrar otra vez son tres.
+      final three = [ask('cobrar'), ask('deshacer'), ask('cobrar')];
+      expect(await Future.wait(three), [2, 3, 4]);
+      expect(await ask('cobrar'), 5);
+    });
 
     test('si uno falla, el siguiente igual corre', () async {
       final line = InLine();
-      final first = line.run<void>(['a'], () async => throw Exception('red'));
-      final second = line.run(['a'], () async => 'listo');
+      final first = line.run<void>(() async => throw Exception('red'));
+      final second = line.run(() async => 'listo');
       await expectLater(first, throwsException);
       expect(await second, 'listo');
     });
   });
+
+  test(
+    'si se pierde la respuesta, se mira si quedó antes de repetir',
+    () async {
+      var asked = 0;
+      Future<void> ask() async {
+        asked++;
+        throw Exception('red');
+      }
+
+      await askOnce(ask, done: () async => true);
+      await expectLater(askOnce(ask, done: () async => false), throwsException);
+      // Tampoco se pudo mirar: es que no quedó.
+      await expectLater(
+        askOnce(ask, done: () async => throw Exception('red')),
+        throwsException,
+      );
+      expect(asked, 3);
+    },
+  );
 }

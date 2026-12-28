@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/rules/presentation/rules_page.dart';
-import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show normalizeForSearch;
@@ -76,7 +75,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     }
     final lasting = lastingContext(context);
     final notifier = ref.read(categoryRulesProvider.notifier);
-    final repo = ref.read(transactionsRepositoryProvider);
+    final ledger = ref.read(ledgerProvider);
     final before = ref.read(categoryRulesProvider);
     final affected = _applyToPast && merchants != null
         ? _changes(rule, merchants).affected
@@ -84,9 +83,9 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     final ok = await runBusy(() async {
       // Primero lo que puede fallar, en un solo envío: si no sale, no queda ni
       // la regla ni la mitad de los movimientos.
-      await repo.updateAll([
-        for (final t in affected) t.copyWith(categoryId: rule.categoryId),
-      ]);
+      await ledger.editAll([
+        for (final t in affected) t.id,
+      ], (t) => t.copyWith(categoryId: rule.categoryId));
       await notifier.add(
         keyword: rule.keyword,
         categoryId: rule.categoryId,
@@ -106,12 +105,12 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
       undo: () async {
         // Sobre lo que haya ahora: solo vuelve la categoría, y no la de los que
         // se movieron a mano después.
-        final now = await currentOf(repo.watch());
-        await repo.updateAll([
-          for (final t in now)
-            if (was[t.id] case final id? when t.categoryId == rule.categoryId)
-              t.copyWith(categoryId: id),
-        ]);
+        await ledger.editAll(
+          was.keys,
+          (t) => t.categoryId == rule.categoryId
+              ? t.copyWith(categoryId: was[t.id])
+              : t,
+        );
         await notifier.restore(before);
       },
       undone: affected.isEmpty

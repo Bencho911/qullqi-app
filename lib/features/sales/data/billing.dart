@@ -7,6 +7,8 @@ import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
+import 'package:inti/features/transactions/data/ledger.dart'
+    show moneyLineProvider;
 
 /// Días que tiene el cliente para pagar la factura que sale de una cotización.
 const int quoteTermDays = 15;
@@ -32,28 +34,64 @@ class RemovedInvoice {
 ///
 /// Al eliminarla pasa al revés: su cotización vuelve a esperar respuesta, o su
 /// mes vuelve a quedar por registrar. Si no, no habría cómo rehacerla.
+///
+/// Va en la fila de lo que mueve plata: una factura no se elimina mientras se
+/// está cobrando.
 class Billing {
   Billing({
     required this.invoices,
     required this.quotes,
     required this.templates,
     required this.now,
-  });
+    InLine? line,
+  }) : _line = line ?? InLine();
 
   final InvoicesRepository invoices;
   final QuotesRepository quotes;
   final InvoiceTemplatesRepository templates;
   final DateTime Function() now;
-  final _once = OneAtATime();
+  final InLine _line;
+
+  /// [steps], cuando le toque. Un doble toque es un solo pedido.
+  Future<T> _run<T>(
+    String document,
+    String action,
+    Future<T> Function() steps,
+  ) => _line.run(steps, request: (document, action));
 
   Future<bool> _exists(String invoiceId) async =>
       (await currentOf(invoices.watch())).any((i) => i.id == invoiceId);
 
+  Future<Quote> _quote(String id) async =>
+      (await currentOf(quotes.watch())).firstWhere((q) => q.id == id);
+
+  Future<void> _delete(Invoice i) => askOnce(
+    () => invoices.delete(i.id),
+    done: () async => !await _exists(i.id),
+  );
+
+  Future<void> _reopenQuote(String id) => askOnce(
+    () => quotes.reopen(id),
+    done: () async => (await _quote(id)).invoiceId == null,
+  );
+
+  /// Anota con [note] de dónde salió [invoice], que se acaba de crear. Si no se
+  /// puede, la factura no se queda: la app diría que no se registró, y estaría
+  /// en la lista.
+  Future<String> _noted(Invoice invoice, Future<void> Function() note) async {
+    try {
+      await note();
+    } on Object {
+      if (invoice.paidOn == null) await invoices.delete(invoice.id);
+      rethrow;
+    }
+    return invoice.id;
+  }
+
   /// El cliente aceptó: registra la factura y devuelve su id.
   Future<String> accept(String quoteId) =>
-      _once.run('cotizacion:$quoteId', 'aceptar', () async {
-        final q = (await currentOf(quotes.watch()))
-            .firstWhere((q) => q.id == quoteId);
+      _run('cotizacion:$quoteId', 'aceptar', () async {
+        final q = await _quote(quoteId);
         if (q.invoiceId case final id?) {
           if (await _exists(id)) return id;
           // Se eliminó desde otro lado: se registra de nuevo.
@@ -67,24 +105,60 @@ class Billing {
           due: daysAfter(now(), quoteTermDays),
           requestId: 'cotizacion:$quoteId',
         );
-        await quotes.linkInvoice(quoteId, invoice.id);
-        return invoice.id;
+        return await _noted(
+          invoice,
+          () => askOnce(
+            () => quotes.linkInvoice(quoteId, invoice.id),
+            done: () async => (await _quote(quoteId)).invoiceId == invoice.id,
+          ),
+        );
       });
 
   /// Deshace [accept]: elimina la factura y la cotización vuelve a esperar
   /// respuesta.
   Future<void> undoAccept(String quoteId) =>
-      _once.run('cotizacion:$quoteId', 'deshacer', () async {
-        final q = (await currentOf(quotes.watch()))
-            .firstWhere((q) => q.id == quoteId);
-        if (q.invoiceId case final id?) await invoices.delete(id);
-        await quotes.reopen(quoteId);
+      _run('cotizacion:$quoteId', 'deshacer', () async {
+        final q = await _quote(quoteId);
+        final invoice = (await currentOf(invoices.watch()))
+            .where((i) => i.id == q.invoiceId)
+            .firstOrNull;
+        if (invoice != null) await _delete(invoice);
+        try {
+          await _reopenQuote(quoteId);
+        } on Object {
+          if (invoice != null) await invoices.restore(invoice);
+          rethrow;
+        }
       });
+
+  /// Deja [quote] como [status]. Una que ya se aceptó tiene su factura y no
+  /// cambia más.
+  Future<void> setStatus(Quote quote, QuoteStatus status) =>
+      _run('cotizacion:${quote.id}', status.name, () async {
+        final q = await _quote(quote.id);
+        if (q.status == QuoteStatus.accepted) {
+          throw StateError('Esa cotización ya se aceptó');
+        }
+        await quotes.setStatus(q.id, status);
+      });
+
+  /// Elimina [quote]. Si tenía factura, la factura se queda. Devuelve cómo
+  /// estaba, para poder devolverla igual.
+  Future<Quote> removeQuote(Quote quote) =>
+      _run('cotizacion:${quote.id}', 'eliminar', () async {
+        final gone = await _quote(quote.id);
+        await quotes.delete(quote.id);
+        return gone;
+      });
+
+  /// Deshace [removeQuote].
+  Future<void> restoreQuote(Quote quote) =>
+      _run('cotizacion:${quote.id}', 'devolver', () => quotes.restore(quote));
 
   /// Registra la factura de este mes y devuelve su id, o `null` si ya estaba
   /// registrada.
   Future<String?> registerMonth(String templateId) =>
-      _once.run('mensual:$templateId', 'registrar', () async {
+      _run('mensual:$templateId', 'registrar', () async {
         final t = (await currentOf(templates.watch()))
             .firstWhere((t) => t.id == templateId);
         final today = dateOnly(now());
@@ -102,34 +176,45 @@ class Billing {
           due: daysAfter(today, t.termDays),
           requestId: 'mensual:$templateId:${today.year}-${today.month}',
         );
-        await templates.markIssued(templateId, invoiceId: invoice.id);
-        return invoice.id;
+        return await _noted(
+          invoice,
+          () => templates.markIssued(templateId, invoiceId: invoice.id),
+        );
       });
 
-  /// Elimina [invoice] y libera de dónde salió. Queda todo o no queda nada.
-  Future<RemovedInvoice> remove(Invoice invoice) =>
-      _once.run('factura:${invoice.id}', 'eliminar', () async {
-        final quote = (await currentOf(quotes.watch()))
-            .where((q) => q.invoiceId == invoice.id)
-            .firstOrNull;
-        final template = (await currentOf(templates.watch()))
-            .where((t) => t.lastInvoiceId == invoice.id)
-            .firstOrNull;
-        await invoices.delete(invoice.id);
-        try {
-          if (quote != null) await quotes.reopen(quote.id);
-          if (template != null) await templates.release(template.id);
-        } on Object {
-          await invoices.restore(invoice);
-          rethrow;
-        }
-        return RemovedInvoice(invoice, quote: quote, template: template);
-      });
+  /// Elimina la factura [shown] y libera de dónde salió. Queda todo o no queda
+  /// nada.
+  Future<RemovedInvoice> remove(Invoice shown) => _run(
+    'factura:${shown.id}',
+    'eliminar',
+    () async {
+      final (all, offers, monthly) = await (
+        currentOf(invoices.watch()),
+        currentOf(quotes.watch()),
+        currentOf(templates.watch()),
+      ).wait;
+      // Como está ahora y no como se veía: mientras tanto pudo pagarse.
+      final invoice = all.firstWhere((i) => i.id == shown.id);
+      final quote = offers.where((q) => q.invoiceId == invoice.id).firstOrNull;
+      final template = monthly
+          .where((t) => t.lastInvoiceId == invoice.id)
+          .firstOrNull;
+      await _delete(invoice);
+      try {
+        if (quote != null) await _reopenQuote(quote.id);
+        if (template != null) await templates.release(template.id);
+      } on Object {
+        await invoices.restore(invoice);
+        rethrow;
+      }
+      return RemovedInvoice(invoice, quote: quote, template: template);
+    },
+  );
 
   /// Deshace [remove]: vuelve la factura, y con ella su cotización aceptada o
   /// su mes registrado.
   Future<void> restore(RemovedInvoice removed) =>
-      _once.run('factura:${removed.invoice.id}', 'devolver', () async {
+      _run('factura:${removed.invoice.id}', 'devolver', () async {
         final RemovedInvoice(:invoice, :quote, :template) = removed;
         await invoices.restore(invoice);
         try {
@@ -154,5 +239,6 @@ final billingProvider = Provider<Billing>(
     quotes: ref.watch(quotesRepositoryProvider),
     templates: ref.watch(invoiceTemplatesRepositoryProvider),
     now: ref.watch(clockProvider),
+    line: ref.watch(moneyLineProvider),
   ),
 );

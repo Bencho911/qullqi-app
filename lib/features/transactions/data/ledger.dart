@@ -1,12 +1,12 @@
-import 'dart:async' show FutureOr;
-
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -32,30 +32,31 @@ class _Effect {
 /// Cada cambio queda completo o no queda, y pedir dos veces lo mismo (un doble
 /// toque en "Deshacer") no mueve la plata dos veces.
 ///
-/// Lo que se le hace a un movimiento pasa siempre por aquí, y va en fila: si la
-/// persona se corrige mientras se guarda lo anterior, los dos cambios mirarían
-/// el mismo saldo y uno se perdería.
+/// Lo que cambia un movimiento, o lo que se pagó con él, pasa siempre por aquí
+/// y va en una sola fila. Si la persona decide otra cosa mientras se guarda la
+/// primera, cruzados mirarían el mismo saldo o la misma factura y una se
+/// perdería.
 class Ledger {
   Ledger({
     required this.transactions,
     required this.accounts,
     required this.now,
-  });
+    this.seen,
+    this.seenAccounts,
+    InLine? line,
+  }) : _line = line ?? InLine();
 
   final TransactionsRepository transactions;
   final AccountsRepository accounts;
   final DateTime Function() now;
+  final Seen<Transaction>? seen;
+  final Seen<Account>? seenAccounts;
+  final InLine _line;
 
   static int _seq = 0;
 
-  /// Lo que se borró y no ha vuelto.
-  final _removed = <String>{};
-
-  /// Lo que ya se pidió anotar.
+  /// Los envíos que ya se pidieron: el primero no puede estar guardado.
   final _asked = <String>{};
-
-  /// Lo que va en camino, por movimiento.
-  final _line = InLine();
 
   /// Lo que se mandó a guardar y todavía no movió su saldo. Si se pierde la
   /// respuesta, el movimiento puede haber quedado sin él.
@@ -64,6 +65,25 @@ class Ledger {
   /// Id único local (el backend asignará el definitivo).
   String newId(String prefix) =>
       '$prefix-${now().microsecondsSinceEpoch}-${_seq++}';
+
+  /// Corre [steps] de un solo paso: hasta que terminen, nadie más cambia los
+  /// movimientos ni lo que se pagó con ellos. El lugar en la fila se guarda
+  /// desde ya.
+  ///
+  /// Adentro se usan los [LedgerSteps] que recibe. Llamar otra vez al libro
+  /// sería esperar un turno que no va a llegar. [request] es para reconocer un
+  /// doble toque (ver [InLine.run]).
+  Future<T> inOneStep<T>(
+    Future<T> Function(LedgerSteps now) steps, {
+    Object? request,
+  }) {
+    // Con algo en camino, lo que se ve puede estar por cambiar.
+    final upToDate = !_line.busy;
+    return _line.run(
+      () => steps(LedgerSteps._(this, upToDate: upToDate)),
+      request: request,
+    );
+  }
 
   /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo. Sin [date]
   /// fue ahora mismo.
@@ -83,35 +103,96 @@ class Ledger {
   }) {
     assert(kind != TransactionKind.transfer, 'Los traslados usan move()');
     assert(amount > 0, 'El monto debe ser positivo');
-    final id = requestId == null ? newId('m') : 'm-$requestId';
-    return _line.run([id], () async {
-      if (!_asked.add(id)) {
-        final done = await _saved(id);
-        if (done != null) {
-          if (_unmoved.contains(id)) {
-            await _move(apply: _effects(done, await _heldFor([done])));
-            _unmoved.remove(id);
-          }
-          return done;
-        }
-      }
-      final tx = Transaction(
-        id: id,
-        title: (title?.trim().isNotEmpty ?? false)
-            ? title!.trim()
-            : Categories.byId(categoryId).name,
-        amount: amount,
-        kind: kind,
-        accountId: accountId,
-        categoryId: categoryId,
-        ownership: ownership,
-        date: date ?? now(),
-        note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
-        source: TransactionSource.manual,
-      );
-      await _post(tx);
+    final tx = Transaction(
+      id: requestId == null ? newId('m') : 'm-$requestId',
+      title: (title?.trim().isNotEmpty ?? false)
+          ? title!.trim()
+          : Categories.byId(categoryId).name,
+      amount: amount,
+      kind: kind,
+      accountId: accountId,
+      categoryId: categoryId,
+      ownership: ownership,
+      date: date ?? now(),
+      note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
+      source: TransactionSource.manual,
+    );
+    return inOneStep((now) => now.record(tx));
+  }
+
+  /// Anota [tx] (ver [LedgerSteps.post]).
+  Future<void> post(Transaction tx) => inOneStep((now) => now.post(tx));
+
+  /// Borra un movimiento y deja los saldos como si nunca se hubiera anotado.
+  /// Uno importado de un extracto nunca los movió: solo se borra.
+  Future<void> remove(Transaction tx) => inOneStep((now) => now.remove(tx.id));
+
+  /// Borra muchos de una sola vez (ver [LedgerSteps.removeAll]).
+  Future<void> removeAll(Iterable<String> ids) =>
+      inOneStep((now) => now.removeAll(ids.toSet()));
+
+  /// Deshace [remove]: el mismo movimiento vuelve, con su efecto en el saldo.
+  Future<void> restore(Transaction tx) => inOneStep((now) => now.restore(tx));
+
+  /// Lo que cambió de [before] a [after] (la categoría, si fue un traslado, a
+  /// dónde llegó), y nada más. Con los dos al revés, lo deshace.
+  Future<void> change(Transaction before, Transaction after) =>
+      inOneStep((now) => now.change(before, after));
+
+  /// Cambia varios de una sola vez (ver [LedgerSteps.editAll]).
+  Future<void> editAll(
+    Iterable<String> ids,
+    Transaction Function(Transaction t) change,
+  ) => inOneStep((now) => now.editAll(ids.toSet(), change));
+}
+
+/// Lo que se le puede hacer a los movimientos mientras se tiene el turno.
+///
+/// Se parte siempre de lo que hay guardado y no de lo que se veía: así repetir
+/// algo no lo hace dos veces, y un cambio no borra otro.
+class LedgerSteps {
+  LedgerSteps._(this._ledger, {required this.upToDate});
+
+  final Ledger _ledger;
+
+  /// Nadie cambió nada justo antes: lo que la app tiene a la vista es lo que
+  /// hay, y no hace falta volver a pedirlo.
+  final bool upToDate;
+
+  /// Lo que se escribió en este paso. `null`, si se borró.
+  final _written = <String, Transaction?>{};
+
+  TransactionsRepository get _repo => _ledger.transactions;
+  Set<String> get _unmoved => _ledger._unmoved;
+
+  /// Los movimientos como están ahora.
+  Future<List<Transaction>> all() async {
+    final known =
+        (upToDate ? _ledger.seen?.call() : null) ??
+        await currentOf<List<Transaction>>(_repo.watch());
+    if (_written.isEmpty) return known;
+    return [
+      for (final t in known)
+        if (!_written.containsKey(t.id)) t,
+      ..._written.values.nonNulls,
+    ];
+  }
+
+  /// Cómo está [id] ahora, o `null` si no está.
+  Future<Transaction?> find(String id) async => _written.containsKey(id)
+      ? _written[id]
+      : (await all()).where((t) => t.id == id).firstOrNull;
+
+  /// Guarda [tx] y devuelve lo que quedó: si ya se había enviado, lo de antes.
+  Future<Transaction> record(Transaction tx) async {
+    final done = _ledger._asked.add(tx.id) ? null : await find(tx.id);
+    if (done == null) {
+      await _add(tx);
       return tx;
-    });
+    }
+    // Quedó anotado y le faltaba su saldo.
+    if (_unmoved.contains(tx.id)) await _turnInto(done, done);
+    return done;
   }
 
   /// Anota [tx] y mueve los saldos que le tocan. Si algo falla no queda nada:
@@ -119,58 +200,32 @@ class Ledger {
   ///
   /// Si ya estaba anotado, queda como dice [tx]: repetir "Ya lo pagué" sin ver
   /// que ya había quedado, o con otra cuenta, lo descuenta una sola vez.
-  Future<void> post(Transaction tx) => _line.run([tx.id], () async {
-    final saved = _asked.add(tx.id) ? null : await _saved(tx.id);
-    await (saved == null ? _post(tx) : _turnInto(saved, tx));
-  });
-
-  Future<void> _post(Transaction tx) async {
-    _removed.remove(tx.id);
-    _unmoved.add(tx.id);
-    try {
-      await transactions.add(tx);
-    } on Object {
-      // ¿Quedó y se perdió la respuesta? Entonces solo falta el saldo.
-      if (await _saved(tx.id) == null) rethrow;
-    }
-    try {
-      await _move(apply: _effects(tx, await _heldFor([tx])));
-      _unmoved.remove(tx.id);
-    } on Object {
-      await transactions.delete(tx.id);
-      rethrow;
-    }
+  Future<void> post(Transaction tx) async {
+    final saved = await find(tx.id);
+    await (saved == null ? _add(tx) : _turnInto(saved, tx));
   }
 
-  /// Borra un movimiento y deja los saldos como si nunca se hubiera anotado.
-  /// Uno importado de un extracto nunca los movió: solo se borra.
-  Future<void> remove(Transaction tx) {
-    final sure = !_line.busy(tx.id);
-    return _line.run([tx.id], () async {
-      if (!_removed.add(tx.id)) return;
-      try {
-        // Con algo en camino, lo que se ve pudo no quedar: se borra como está.
-        final gone = sure ? tx : await _saved(tx.id) ?? tx;
-        try {
-          await transactions.delete(gone.id);
-        } on Object {
-          // ¿Se borró y se perdió la respuesta? Entonces solo falta el saldo.
-          if (await _saved(gone.id) != null) rethrow;
-        }
-        try {
-          // Un saldo que nunca se movió no se devuelve.
-          if (!_unmoved.remove(gone.id)) {
-            await _move(revert: _effects(gone, await _heldFor([gone])));
-          }
-        } on Object {
-          await transactions.add(gone);
-          rethrow;
-        }
-      } on Object {
-        _removed.remove(tx.id);
-        rethrow;
+  /// Borra [id] y devuelve sus saldos. Devuelve cómo estaba, o `null` si ya no
+  /// estaba.
+  Future<Transaction?> remove(String id) async {
+    final gone = await find(id);
+    if (gone == null) return null;
+    await askOnce(
+      () => _repo.delete(id),
+      done: () async => await _fresh(id) == null,
+    );
+    _written[id] = null;
+    try {
+      // Un saldo que nunca se movió no se devuelve.
+      if (!_unmoved.remove(id)) {
+        await _move(revert: _effects(gone, await _heldFor([gone])));
       }
-    });
+    } on Object {
+      await _repo.add(gone);
+      _written[id] = gone;
+      rethrow;
+    }
+    return gone;
   }
 
   /// Borra muchos de una sola vez (lo que trajo un extracto). Quedan borrados
@@ -178,109 +233,175 @@ class Ledger {
   ///
   /// Se borran como están ahora: si uno se marcó después como traslado a una
   /// cuenta que se lleva a mano, el saldo de esa cuenta también vuelve.
-  Future<void> removeAll(Iterable<String> ids) {
-    final asked = ids.toSet();
-    return _line.run(asked, () async {
-      final wanted = asked.difference(_removed);
-      if (wanted.isEmpty) return;
-      final gone = [
-        for (final t in await currentOf(transactions.watch()))
-          if (wanted.contains(t.id)) t,
-      ];
-      final held = await _heldFor(gone);
-      _removed.addAll(wanted);
-      try {
-        await transactions.deleteAll(wanted);
-        try {
-          await _move(revert: [for (final t in gone) ..._effects(t, held)]);
-        } on Object {
-          await transactions.addAll(gone);
-          rethrow;
-        }
-      } on Object {
-        _removed.removeAll(wanted);
-        rethrow;
+  Future<void> removeAll(Set<String> ids) async {
+    final gone = [
+      for (final t in await all())
+        if (ids.contains(t.id)) t,
+    ];
+    if (gone.isEmpty) return;
+    final wanted = {for (final t in gone) t.id};
+    final held = await _heldFor(gone);
+    await askOnce(
+      () => _repo.deleteAll(wanted),
+      done: () async =>
+          !(await currentOf(_repo.watch())).any((t) => wanted.contains(t.id)),
+    );
+    _written.addAll({for (final id in wanted) id: null});
+    try {
+      await _move(revert: [for (final t in gone) ..._effects(t, held)]);
+    } on Object {
+      await _repo.addAll(gone);
+      _written.addAll({for (final t in gone) t.id: t});
+      rethrow;
+    }
+  }
+
+  /// Vuelve a poner [tx], que se había borrado. Si ya volvió, no hace nada.
+  Future<void> restore(Transaction tx) async {
+    if (await find(tx.id) == null) await _add(tx);
+  }
+
+  /// Aplica lo que cambió de [before] a [after], y nada más: si entre tanto le
+  /// cambió otra cosa (una nota, de quién es), esa se queda.
+  ///
+  /// Falla si ya no aplica: ponerle categoría a lo que se volvió un traslado.
+  Future<void> change(Transaction before, Transaction after) {
+    assert(before.id == after.id, 'Tiene que ser el mismo movimiento');
+    return edit(before.id, (t) {
+      final next = merged(t, before, after);
+      if (!_same(merged(next, before, after), next) ||
+          !_took(next, before, after)) {
+        throw StateError('Ese cambio ya no aplica');
       }
+      return next;
     });
   }
 
-  /// Deshace [remove]: el mismo movimiento vuelve, con su efecto en el saldo.
-  Future<void> restore(Transaction tx) => _line.run([tx.id], () async {
-    if (!_removed.contains(tx.id)) return;
+  /// Si [next] trae todo lo que cambió de [before] a [after].
+  static bool _took(Transaction next, Transaction before, Transaction after) {
+    bool took(Object? Function(Transaction t) of) =>
+        of(before) == of(after) || of(next) == of(after);
+    return took((t) => t.kind) &&
+        took((t) => t.categoryId) &&
+        took((t) => t.counterpartId);
+  }
+
+  /// Cambia [id] con [change], que recibe cómo está. Falla si ya no está.
+  Future<void> edit(
+    String id,
+    Transaction Function(Transaction t) change,
+  ) async {
+    final saved = await find(id);
+    if (saved == null) throw StateError('Ese movimiento ya no está');
+    await _turnInto(saved, change(saved));
+  }
+
+  /// Cambia los de [ids] en un solo envío, sin contar los que quedan igual. Es
+  /// para lo que no mueve saldos: la categoría, o si son personales o del
+  /// negocio.
+  Future<void> editAll(
+    Set<String> ids,
+    Transaction Function(Transaction t) change,
+  ) async {
+    final changed = [
+      for (final t in await all())
+        if (ids.contains(t.id))
+          if (change(t) case final after when !_same(t, after)) after,
+    ];
+    if (changed.isEmpty) return;
+    await askOnce(
+      () => _repo.updateAll(changed),
+      done: () async {
+        final now = {for (final t in await currentOf(_repo.watch())) t.id: t};
+        return changed.every((t) => _same(now[t.id], t));
+      },
+    );
+    _written.addAll({for (final t in changed) t.id: t});
+  }
+
+  /// [saved] con lo que cambió de [before] a [after].
+  static Transaction merged(
+    Transaction saved,
+    Transaction before,
+    Transaction after,
+  ) {
+    T pick<T>(T Function(Transaction t) of) =>
+        of(before) == of(after) ? of(saved) : of(after);
+    final kind = pick((t) => t.kind);
+    final transfer = kind == TransactionKind.transfer;
+    final category = pick((t) => t.categoryId);
+    final internal = Categories.internal.id;
+    return saved.copyWith(
+      kind: kind,
+      // Un traslado y su categoría van juntos, aunque lleguen de dos cambios.
+      categoryId: transfer
+          ? internal
+          : category == internal
+          ? Categories.other.id
+          : category,
+      ownership: pick((t) => t.ownership),
+      needsReview: pick((t) => t.needsReview),
+      note: pick((t) => t.note) ?? '',
+      incoming: transfer && pick((t) => t.incoming),
+      counterpartId: () => transfer ? pick((t) => t.counterpartId) : null,
+    );
+  }
+
+  Future<void> _add(Transaction tx) async {
+    _unmoved.add(tx.id);
+    await askOnce(
+      () => _repo.add(tx),
+      done: () async => await _fresh(tx.id) != null,
+    );
+    _written[tx.id] = tx;
     try {
-      await _post(tx);
+      await _move(apply: _effects(tx, await _heldFor([tx])));
+      _unmoved.remove(tx.id);
     } on Object {
-      _removed.add(tx.id);
+      await _repo.delete(tx.id);
+      _written[tx.id] = null;
       rethrow;
     }
-  });
-
-  /// Cambia [before] por [after] (la categoría, si fue un traslado, a dónde
-  /// llegó) y lleva los saldos de uno al otro. Con los dos al revés, lo
-  /// deshace.
-  ///
-  /// Si para saber cómo queda hay que esperar algo, [after] puede llegar
-  /// después: su lugar en la fila se guarda desde ya.
-  Future<void> change(Transaction before, FutureOr<Transaction> after) {
-    // Con algo en camino, lo que se ve ([before]) pudo no quedar.
-    final sure = !_line.busy(before.id);
-    return _line.run([before.id], () async {
-      final next = await after;
-      assert(before.id == next.id, 'Tiene que ser el mismo movimiento');
-      final held = await _heldFor([before, next]);
-      // Si el saldo no cambia, basta con escribirlo.
-      if (sure &&
-          !_unmoved.contains(next.id) &&
-          listEquals(_effects(before, held), _effects(next, held))) {
-        return await transactions.update(next);
-      }
-      final saved = await _saved(next.id);
-      await (saved == null
-          ? transactions.update(next)
-          : _turnInto(saved, next, held: held));
-    });
   }
 
   /// Escribe [after] en el lugar de [saved] y lleva los saldos de uno al otro.
-  /// Parte de lo que hay guardado, no de lo que se veía: si ya se había hecho,
-  /// el saldo no se mueve otra vez.
-  Future<void> _turnInto(
-    Transaction saved,
-    Transaction after, {
-    Set<String> held = const {},
-  }) async {
-    final own = held.isEmpty ? await _heldFor([saved, after]) : held;
-    final was = _unmoved.contains(after.id)
-        ? const <_Effect>[]
-        : _effects(saved, own);
-    final now = _effects(after, own);
-    try {
-      await transactions.update(after);
-    } on Object {
-      // ¿Quedó y se perdió la respuesta? Entonces solo falta el saldo.
-      final current = await _saved(after.id);
-      if (listEquals(was, now) ||
-          current == null ||
-          !listEquals(_effects(current, own), now)) {
-        rethrow;
-      }
-    }
+  Future<void> _turnInto(Transaction saved, Transaction after) async {
+    final moved = !_unmoved.contains(after.id);
+    if (moved && _same(saved, after)) return;
+    final held = await _heldFor([saved, after]);
+    final was = moved ? _effects(saved, held) : const <_Effect>[];
+    final now = _effects(after, held);
+    if (!_same(saved, after)) await _update(after);
     if (!listEquals(was, now)) {
       try {
         await _move(revert: was, apply: now);
       } on Object {
-        await transactions.update(saved);
+        await _update(saved);
         rethrow;
       }
     }
     _unmoved.remove(after.id);
   }
 
-  /// Cómo está guardado, o `null` si no está.
-  Future<Transaction?> _saved(String id) async =>
-      (await currentOf(transactions.watch()))
-          .where((t) => t.id == id)
-          .firstOrNull;
+  Future<void> _update(Transaction t) async {
+    await askOnce(
+      () => _repo.update(t),
+      done: () async => _same(await _fresh(t.id), t),
+    );
+    _written[t.id] = t;
+  }
+
+  /// Cómo está [id] en el repositorio, sin fiarse de lo que ya se sabe.
+  Future<Transaction?> _fresh(String id) async =>
+      (await currentOf(_repo.watch())).where((t) => t.id == id).firstOrNull;
+
+  static bool _same(Transaction? a, Transaction b) {
+    Object of(Transaction t) => (
+      (t.title, t.amount, t.kind, t.accountId, t.categoryId, t.ownership),
+      (t.date, t.needsReview, t.note, t.incoming, t.counterpartId),
+    );
+    return a != null && of(a) == of(b);
+  }
 
   /// El traslado [t] también cambia el saldo de la otra cuenta, si la persona
   /// la lleva a mano. Los que se hicieron desde Inti ya lo movieron.
@@ -290,14 +411,22 @@ class Ledger {
       t.source != TransactionSource.inti;
 
   /// Las cuentas que la persona lleva a mano. Solo se piden si alguno de [list]
-  /// las necesita.
-  Future<Set<String>> _heldFor(List<Transaction> list) async =>
-      !list.any(_reachesOther)
-      ? const {}
-      : {
-          for (final a in await currentOf(accounts.watch()))
-            if (a.isManual) a.id,
-        };
+  /// las necesita y no están ya a la vista.
+  Future<Set<String>> _heldFor(List<Transaction> list) async {
+    final others = {
+      for (final t in list)
+        if (_reachesOther(t)) t.counterpartId!,
+    };
+    if (others.isEmpty) return const {};
+    final known = _ledger.seenAccounts?.call() ?? const <Account>[];
+    final all = others.every((id) => known.any((a) => a.id == id))
+        ? known
+        : await currentOf(_ledger.accounts.watch());
+    return {
+      for (final a in all)
+        if (a.isManual) a.id,
+    };
+  }
 
   /// Los saldos que [t] movió en Inti, con [held] las cuentas llevadas a mano.
   ///
@@ -316,6 +445,7 @@ class Ledger {
     List<_Effect> revert = const [],
     List<_Effect> apply = const [],
   }) async {
+    final accounts = _ledger.accounts;
     Future<void> on(_Effect e) => accounts.applyDelta(e.accountId, e.delta);
     Future<void> off(_Effect e) => accounts.revertDelta(e.accountId, e.delta);
     final undo = <Future<void> Function()>[];
@@ -337,10 +467,17 @@ class Ledger {
   }
 }
 
+/// La fila de todo lo que mueve plata: los movimientos, y las facturas, los
+/// proveedores y las cotizaciones que se pagan o se registran con ellos.
+final moneyLineProvider = Provider<InLine>((ref) => InLine());
+
 final ledgerProvider = Provider<Ledger>(
   (ref) => Ledger(
     transactions: ref.watch(transactionsRepositoryProvider),
     accounts: ref.watch(accountsRepositoryProvider),
     now: ref.watch(clockProvider),
+    line: ref.watch(moneyLineProvider),
+    seen: () => ref.read(transactionsProvider).upToDate,
+    seenAccounts: () => ref.read(accountsProvider).upToDate,
   ),
 );

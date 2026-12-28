@@ -7,6 +7,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/account_owner.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -178,7 +179,14 @@ void main() {
         latency: Duration.zero,
       );
       transactions = _Movements();
-      owner = AccountOwner(accounts: accounts, transactions: transactions);
+      owner = AccountOwner(
+        accounts: accounts,
+        ledger: Ledger(
+          transactions: transactions,
+          accounts: accounts,
+          now: () => testNow,
+        ),
+      );
     });
 
     Future<Account> nequi() async =>
