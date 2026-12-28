@@ -58,7 +58,9 @@ class GoalsHeader extends ConsumerWidget {
 
   static String _whereItIs(GoalsView v) {
     // Si ya se gastó una parte, decir que sigue ahí sería mentira.
-    final where = v.overcommitted
+    final where = v.noAccounts
+        ? 'La plata la guardas tú: Inti solo lleva la cuenta.'
+        : v.overcommitted
         ? 'Está dentro de tu disponible para gastar.'
         : 'Sigue en tus cuentas y dentro de tu disponible para gastar.';
     final Savings(:shared, :sharedFailed) = v.savings;

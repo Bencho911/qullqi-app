@@ -97,6 +97,7 @@ class GoalsView {
     required this.goals,
     required this.savings,
     required this.inAccounts,
+    this.noAccounts = false,
   });
 
   final DateTime now;
@@ -111,6 +112,9 @@ class GoalsView {
   /// Lo que hay en las cuentas de la vista, o `null` si no se sabe (no han
   /// cargado, o no hay ninguna).
   final int? inAccounts;
+
+  /// La vista no tiene cuentas: lo separado está donde la persona lo guarde.
+  final bool noAccounts;
 
   int get saved => savings.total;
 
@@ -150,6 +154,7 @@ final goalsViewProvider = Provider<AsyncValue<GoalsView>>((ref) {
       inAccounts: wallets == null || wallets.isEmpty
           ? null
           : wallets.fold<int>(0, (s, a) => s + a.balance),
+      noAccounts: wallets?.isEmpty ?? false,
     );
   });
 });
