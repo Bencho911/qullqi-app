@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/core/widgets/widgets.dart';
+
+import '../../helpers/actions.dart';
+import '../../helpers/pump.dart';
+
+/// Una pantalla con un campo y un botón que elimina algo.
+Future<List<String>> _pump(
+  WidgetTester tester, {
+  String action = 'Deshacer',
+  Size size = phone,
+}) async {
+  final done = <String>[];
+  await pumpScreen(
+    tester,
+    Scaffold(
+      body: Column(
+        children: [
+          const TextField(),
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showToast(
+                context,
+                'Eliminamos la factura F-0042',
+                actionLabel: action,
+                onAction: () => done.add(action),
+              ),
+              child: const Text('Eliminar'),
+            ),
+          ),
+        ],
+      ),
+    ),
+    size: size,
+  );
+  return done;
+}
+
+/// Elimina sin tocar la pantalla: llega al botón con el tabulador.
+Future<void> _deleteWithKeyboard(WidgetTester tester) async {
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+  expect(find.text('Eliminamos la factura F-0042'), findsOneWidget);
+}
+
+Future<void> _press(
+  WidgetTester tester,
+  LogicalKeyboardKey hold, [
+  LogicalKeyboardKey key = LogicalKeyboardKey.keyZ,
+]) async {
+  await tester.sendKeyDownEvent(hold);
+  await tester.sendKeyEvent(key);
+  await tester.sendKeyUpEvent(hold);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('con teclado, «Deshacer» espera lo mismo que con lector', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await tapText(tester, 'Eliminar');
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsNothing);
+
+    await _deleteWithKeyboard(tester);
+    await tester.pump(const Duration(seconds: 28));
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsOneWidget);
+    // Y quien ya lo leyó lo puede quitar.
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsNothing);
+  });
+
+  for (final (name, hold) in [
+    ('Ctrl + Z', LogicalKeyboardKey.controlLeft),
+    ('Cmd + Z', LogicalKeyboardKey.metaLeft),
+  ]) {
+    testWidgets('$name deshace sin recorrer la pantalla, una sola vez', (
+      tester,
+    ) async {
+      final done = await _pump(tester);
+      await _deleteWithKeyboard(tester);
+      await _press(tester, hold);
+      expect(done, ['Deshacer']);
+      expect(find.text('Deshacer'), findsNothing);
+      await _press(tester, hold);
+      expect(done, ['Deshacer']);
+    });
+  }
+
+  testWidgets('en un campo, Ctrl + Z deshace lo escrito', (tester) async {
+    final done = await _pump(tester);
+    await tester.enterText(find.byType(TextField), 'Papelería');
+    await tester.pump(const Duration(seconds: 1));
+    await tapText(tester, 'Eliminar');
+    await tester.enterText(find.byType(TextField), 'Papelería El Norte');
+    await tester.pump(const Duration(seconds: 1));
+    await _press(tester, LogicalKeyboardKey.controlLeft);
+    expect(find.text('Papelería El Norte'), findsNothing);
+    expect(done, isEmpty);
+  });
+
+  testWidgets('lo que no es deshacer no responde a Ctrl + Z', (tester) async {
+    final done = await _pump(tester, action: 'Ver factura');
+    await _deleteWithKeyboard(tester);
+    await _press(tester, LogicalKeyboardKey.controlLeft);
+    expect(done, isEmpty);
+    expect(find.text('Ver factura'), findsOneWidget);
+  });
+
+  testWidgets('en una tableta con teclado, el aviso dice con qué se deshace', (
+    tester,
+  ) async {
+    await _pump(tester, size: const Size(834, 1194));
+    await tapText(tester, 'Eliminar');
+    expect(find.text('Ctrl+Z'), findsNothing);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    await _deleteWithKeyboard(tester);
+    expect(find.text('Ctrl+Z'), findsOneWidget);
+  });
+}

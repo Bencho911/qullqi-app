@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
@@ -37,12 +38,15 @@ Duration toastDuration(
   return Duration(milliseconds: (seconds * (largeText ? 1500 : 1000)).round());
 }
 
+/// La acción que devuelve lo que se acaba de confirmar.
+const String _undoLabel = 'Deshacer';
+
 /// Aviso breve abajo: confirma algo que ya pasó y, si se puede, ofrece
 /// deshacerlo. Nada que la persona deba atender vive solo aquí.
 ///
 /// Dura lo que toma leerlo, y más si trae una acción o la letra es grande. Con
-/// lector de pantalla o control por botones dura mucho más: hay que alcanzar a
-/// llegar al botón.
+/// lector de pantalla, control por botones o teclado físico dura mucho más: hay
+/// que alcanzar a llegar al botón. "Deshacer" además responde a Ctrl + Z.
 ///
 /// La acción sirve una sola vez: un doble toque en "Deshacer" no puede deshacer
 /// dos veces.
@@ -67,28 +71,53 @@ void showToast(
     if (FailureInSheet.tell(message)) return;
   }
   final c = context.colors;
-  final assisted = MediaQuery.accessibleNavigationOf(context);
   final hasAction = actionLabel != null;
+  final keyboard =
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  final assisted =
+      MediaQuery.accessibleNavigationOf(context) || (keyboard && hasAction);
   final messenger = ScaffoldMessenger.of(context);
   var used = false;
+  void act() {
+    // El aviso tarda un momento en irse: otro toque ya no cuenta.
+    if (used) return;
+    used = true;
+    messenger.hideCurrentSnackBar();
+    onAction?.call();
+  }
+
   final text = Text(
     message,
     semanticsLabel: Cop.spokenIn(message),
     style: AppTypography.strong.copyWith(color: c.page),
   );
-  final action = !hasAction
+  final undoes = actionLabel == _undoLabel;
+  // Donde suele haber teclado, el aviso dice con qué se deshace. En un teléfono
+  // le quitaría lugar al mensaje.
+  final hint =
+      undoes &&
+      keyboard &&
+      MediaQuery.sizeOf(context).width > AppSize.contentMax;
+  final button = !hasAction
       ? null
       : TextButton(
           style: TextButton.styleFrom(foregroundColor: c.page),
-          onPressed: () {
-            // El aviso tarda un momento en irse: otro toque ya no cuenta.
-            if (used) return;
-            used = true;
-            messenger.hideCurrentSnackBar();
-            onAction?.call();
-          },
-          child: Text(actionLabel),
+          onPressed: act,
+          child: !hint
+              ? Text(actionLabel)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: AppSpace.xs,
+                  children: [
+                    Text(actionLabel),
+                    Text(
+                      context.isApple ? 'Cmd+Z' : 'Ctrl+Z',
+                      style: AppTypography.small.copyWith(color: c.page),
+                    ),
+                  ],
+                ),
         );
+  final action = undoes ? _UndoKeys(onUndo: act, child: button!) : button;
   // Con texto grande la acción baja a su propia línea en vez de apretar el
   // mensaje.
   final stacked = action != null && isLargeText(context);
@@ -151,4 +180,49 @@ void showToast(
         ),
       ),
     );
+}
+
+/// Ctrl + Z (Cmd + Z en Apple) deshace mientras el aviso está a la vista: con
+/// el tabulador habría que recorrer toda la pantalla para llegar al botón.
+class _UndoKeys extends StatefulWidget {
+  const _UndoKeys({required this.onUndo, required this.child});
+
+  final VoidCallback onUndo;
+  final Widget child;
+
+  @override
+  State<_UndoKeys> createState() => _UndoKeysState();
+}
+
+class _UndoKeysState extends State<_UndoKeys> {
+  static const List<SingleActivator> _keys = [
+    SingleActivator(LogicalKeyboardKey.keyZ, control: true),
+    SingleActivator(LogicalKeyboardKey.keyZ, meta: true),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    // Solo le llega lo que nadie más usó: en un campo, deshace lo escrito.
+    FocusManager.instance.addLateKeyEventHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_onKey);
+    super.dispose();
+  }
+
+  KeyEventResult _onKey(KeyEvent event) {
+    // Con la app bloqueada el aviso sigue debajo, quieto y sin verse.
+    if (!TickerMode.valuesOf(context).enabled) return KeyEventResult.ignored;
+    if (!_keys.any((k) => k.accepts(event, HardwareKeyboard.instance))) {
+      return KeyEventResult.ignored;
+    }
+    widget.onUndo();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
