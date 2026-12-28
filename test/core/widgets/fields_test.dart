@@ -52,6 +52,54 @@ void main() {
     });
   });
 
+  group('Corregir un monto', () {
+    TextEditingValue change(
+      String before,
+      TextSelection selected,
+      String after, {
+      int? caret,
+      bool cents = false,
+    }) => CopInputFormatter(withCents: cents).formatEditUpdate(
+      TextEditingValue(text: before, selection: selected),
+      TextEditingValue(
+        text: after,
+        selection: TextSelection.collapsed(offset: caret ?? after.length),
+      ),
+    );
+    TextSelection all(String s) =>
+        TextSelection(baseOffset: 0, extentOffset: s.length);
+
+    test('pegar encima de otro se entiende igual que en un campo vacío', () {
+      const before = '2.500.000';
+      for (final (pasted, expected) in [
+        ('4500000.50', '4.500.000,50'),
+        ('3,500,000', '3.500.000'),
+        ('3.500.000,00', '3.500.000'),
+        ('1234567', '1.234.567'),
+      ]) {
+        expect(
+          change(before, all(before), pasted, cents: true).text,
+          expected,
+          reason: pasted,
+        );
+      }
+      // Escribir una cifra encima de todo no es pegar.
+      expect(change(before, all(before), '7').text, '7');
+    });
+
+    test('borrar justo después de un punto borra la cifra de antes', () {
+      final value = change(
+        '1.234.567',
+        const TextSelection.collapsed(offset: 6),
+        '1.234567',
+        caret: 5,
+      );
+      expect(value.text, '123.567');
+      // Sigue entre las mismas cifras.
+      expect(value.text.substring(value.selection.end), '567');
+    });
+  });
+
   group('Centavos al escribir', () {
     test('van después de la coma, y son dos', () {
       expect(_keys('300,50', cents: true), '300,50');

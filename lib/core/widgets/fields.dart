@@ -266,18 +266,39 @@ class CopInputFormatter extends TextInputFormatter {
     return text.replaceRange(at, at + 1, ',');
   }
 
+  /// Borrar un punto de miles borra la cifra de antes: el punto lo pone el
+  /// campo, así que solo volvería a salir y la tecla parecería dañada.
+  static TextEditingValue _pastDot(
+    TextEditingValue before,
+    TextEditingValue now,
+  ) {
+    final at = now.selection.end;
+    if (at < 1 || !before.selection.isCollapsed) return now;
+    if (before.selection.end != at + 1 || before.text[at] != '.') return now;
+    if (before.text.replaceRange(at, at + 1, '') != now.text) return now;
+    return TextEditingValue(
+      text: now.text.replaceRange(at - 1, at, ''),
+      selection: TextSelection.collapsed(offset: at - 1),
+    );
+  }
+
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
-    TextEditingValue newValue,
+    TextEditingValue typedValue,
   ) {
+    final newValue = _pastDot(oldValue, typedValue);
     final raw = withCents
         ? _dotAsComma(oldValue.text, newValue)
         : newValue.text;
     var whole = raw;
     String? cents;
-    // Escribir y borrar cambian de a un carácter; pegar, varios.
-    if (raw.length - oldValue.text.length > 1) {
+    // Escribir y borrar cambian de a un carácter; pegar, varios. Lo que estaba
+    // seleccionado se reemplaza: no cuenta.
+    final replaced = oldValue.selection.isValid
+        ? oldValue.selection.end - oldValue.selection.start
+        : 0;
+    if (raw.length - (oldValue.text.length - replaced) > 1) {
       final typed = raw.replaceAll(RegExp('[^0-9.,]'), '');
       final match = _pastedCents.firstMatch(typed);
       whole = match == null ? typed : typed.substring(0, match.start);
