@@ -272,12 +272,8 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Account? get _known =>
       _other ?? TransferGuess.of(_t, _accounts).otherThan(_t);
 
-  Future<Account?> _askOther() => pickTransferAccount(
-    context,
-    transaction: _t,
-    accounts: _accounts,
-    current: _known,
-  );
+  Future<Account?> _askOther() =>
+      pickTransferAccount(context, ref, transaction: _t, current: _known);
 
   Future<void> _resolve({required bool isTransfer, Account? other}) async {
     setState(() => _answer = isTransfer);

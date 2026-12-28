@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -133,22 +135,25 @@ class TransferRoute extends StatelessWidget {
 /// Pregunta cuál fue la otra cuenta de un traslado. `null` si se cierra sin
 /// elegir.
 Future<Account?> pickTransferAccount(
-  BuildContext context, {
+  BuildContext context,
+  WidgetRef ref, {
   required Transaction transaction,
-  required List<Account> accounts,
   Account? current,
 }) async {
-  final others = [
-    for (final a in accounts)
+  List<Account> others() => [
+    for (final a
+        in ref.read(visibleAccountsProvider).value ?? const <Account>[])
       if (a.id != transaction.accountId) a,
   ];
   final id = await pickAccount(
     context,
     title: transaction.comesIn ? '¿De dónde salió?' : '¿A dónde llegó?',
-    accounts: others,
+    accounts: others(),
     selected: current?.id,
   );
-  return others.where((a) => a.id == id).firstOrNull;
+  if (id == null || !context.mounted) return null;
+  // Se miran otra vez: pudo agregarla desde la misma lista.
+  return others().where((a) => a.id == id).firstOrNull;
 }
 
 /// Las dos respuestas, fijas al pie.

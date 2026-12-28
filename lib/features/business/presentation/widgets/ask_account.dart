@@ -41,5 +41,8 @@ Future<Account?> askAccount(
     ...money.where((a) => a.ownership == Ownership.personal),
   ];
   final id = await pickAccount(context, title: title, accounts: accounts);
-  return accounts.where((a) => a.id == id).firstOrNull;
+  if (id == null || !context.mounted) return null;
+  // La que se acaba de agregar desde la lista no estaba en la de antes.
+  final now = ref.read(visibleAccountsProvider).value ?? all;
+  return now.where((a) => a.id == id).firstOrNull;
 }

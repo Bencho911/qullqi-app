@@ -26,6 +26,7 @@ Future<bool> settlePayment(
 }) async {
   final payments = ref.read(commitmentPaymentsProvider);
   final root = lastingContext(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   final List<Account> all;
   try {
     await ref.read(accountsProvider.future);
@@ -57,8 +58,11 @@ Future<bool> settlePayment(
     ),
   );
   if (id == null || !root.mounted) return false;
+  // La que se acaba de agregar desde la lista no estaba en la de antes.
+  final now = container.read(accountsProvider).value ?? accounts;
+  final from = now.where((a) => a.id == id).firstOrNull;
+  if (from == null && id != _alreadyThere) return false;
   onChosen?.call();
-  final from = accounts.where((a) => a.id == id).firstOrNull;
   return await changeAndTell(
     root,
     () => payments.pay(c, from: from),

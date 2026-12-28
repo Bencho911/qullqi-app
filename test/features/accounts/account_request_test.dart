@@ -11,6 +11,8 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/account_request.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
+import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
@@ -204,14 +206,88 @@ void main() {
     }
   });
 
+  // La cuenta recién agregada no estaba en la lista cuando se abrió: si se
+  // buscara ahí, la persona volvería sin que se anotara nada, y sin saberlo.
+  group('Agregarla desde "¿de qué cuenta?" deja hecho lo que se empezó', () {
+    testWidgets('un cobro', (tester) async {
+      await openAt(tester, Routes.invoice('f-42'));
+      await tapText(tester, 'Ya me pagaron');
+      await addByHand(tester, 'Alcancía');
+      expect(find.text(r'Entraron $1.785.000 a Alcancía'), findsOneWidget);
+      expect(find.text('Ya me pagaron'), findsNothing);
+    });
+
+    testWidgets('el pago a un proveedor', (tester) async {
+      await openAt(tester, Routes.bills);
+      await tapText(tester, 'Papelería El Norte: Insumos de oficina');
+      await tapText(tester, 'Ya le pagué');
+      await addByHand(tester, 'Alcancía');
+      expect(find.text(r'Salieron $180.000 de Alcancía'), findsOneWidget);
+    });
+
+    testWidgets('un pago fijo', (tester) async {
+      final container = await pumpApp(tester, size: const Size(390, 2400));
+      container.read(routerProvider).go(Routes.payments);
+      await tester.pumpAndSettle();
+      await tapNamed(tester, RegExp('^Arriendo'));
+      await tapText(tester, 'Ya lo pagué');
+      await addByHand(tester, 'Alcancía');
+      expect(find.text(r'Salieron $1.200.000 de Alcancía'), findsOneWidget);
+    });
+
+    testWidgets('el IVA', (tester) async {
+      final container = await pumpApp(
+        tester,
+        clock: () => DateTime(2026, 11, 5, 10),
+      );
+      await push(tester, container, Routes.iva);
+      await tapText(tester, 'Ya lo pagué');
+      await addByHand(tester, 'Alcancía');
+      expect(find.textContaining('de Alcancía'), findsOneWidget);
+      expect(find.text('Ya lo pagué'), findsNothing);
+    });
+
+    testWidgets('un traslado, desde el movimiento', (tester) async {
+      final container = await openAt(tester, Routes.transaction('t4'));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      await addByHand(tester, 'Alcancía');
+      final t = container
+          .read(transactionsProvider)
+          .requireValue
+          .firstWhere((t) => t.id == 't4');
+      expect(t.kind, TransactionKind.transfer);
+      expect(accountOf(container, t.counterpartId!).shortName, 'Alcancía');
+      expect(find.text('No fue un traslado'), findsOneWidget);
+    });
+
+    testWidgets('un traslado, al revisarlos', (tester) async {
+      final container = await openAt(tester, Routes.reviewTransfers);
+      final asked = container
+          .read(transactionsProvider)
+          .requireValue
+          .where((t) => t.needsReview)
+          .map((t) => t.id)
+          .toSet();
+      await tapText(tester, 'No fue esa cuenta');
+      await addByHand(tester, 'Alcancía');
+      expect(find.text('Alcancía'), findsOneWidget);
+      await tapText(tester, 'Sí, es un traslado');
+      final done = container
+          .read(transactionsProvider)
+          .requireValue
+          .where((t) => asked.contains(t.id) && !t.needsReview)
+          .single;
+      expect(accountOf(container, done.counterpartId!).shortName, 'Alcancía');
+    });
+  });
+
   testWidgets('con una respuesta que no es una cuenta, no se confunden', (
     tester,
   ) async {
     // "Ya lo pagué" pregunta con qué, y también acepta "Ya está en mis
-    // movimientos". Una cuenta recién agregada no puede pasar por eso: el pago
-    // quedaría hecho sin su gasto.
+    // movimientos". Una cuenta recién agregada se reconoce por no ser esa.
     late Future<String?> answer;
-    await pumpApp(tester);
+    final container = await pumpApp(tester);
     final context = tester.element(find.byType(Scaffold).first);
     answer = pickAccount(
       context,
@@ -224,7 +300,11 @@ void main() {
     String? got = 'sin respuesta';
     unawaited(answer.then((v) => got = v));
     await tester.pumpAndSettle();
-    expect(got, isNull);
+    final added = container
+        .read(accountsProvider)
+        .requireValue
+        .firstWhere((a) => a.shortName == 'Alcancía');
+    expect(got, added.id);
   });
 }
 

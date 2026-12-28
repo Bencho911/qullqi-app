@@ -54,8 +54,8 @@ class _ReviewTransfersPageState extends ConsumerState<ReviewTransfersPage>
     final accounts = ref.read(visibleAccountsProvider).value ?? const [];
     final picked = await pickTransferAccount(
       context,
+      ref,
       transaction: t,
-      accounts: accounts,
       current: _pickedFor(t) ?? TransferGuess.of(t, accounts).otherThan(t),
     );
     if (picked == null || !mounted) return;

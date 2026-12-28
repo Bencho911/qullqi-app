@@ -35,8 +35,8 @@ enum _Detour { add, reconnect }
 /// terminar vuelve aquí y la devuelve, aunque no estuviera en [accounts].
 ///
 /// - [extra] es una respuesta que no es una cuenta ("Ya está en mis
-///   movimientos"). Quien la usa distingue las dos por el id, así que con ella
-///   una cuenta recién agregada no se devuelve: se vuelve a preguntar.
+///   movimientos"). Se reconoce por su valor y no por no estar en [accounts]:
+///   tampoco está la cuenta recién agregada.
 /// - [reconnects]: la cuenta no sirve con el permiso vencido (de ahí va a salir
 ///   plata). Tocarla lleva a renovarlo y vuelve con ella.
 /// - [note] explica por qué falta alguna, y [addHint], qué cuentas sirven.
@@ -73,11 +73,7 @@ Future<String?> pickAccount(
     case _Detour.reconnect:
       return await router.push<String>(Routes.reconnect(id!), extra: request);
     case _Detour.add:
-      final added = await router.push<String>(
-        Routes.connectAccount,
-        extra: request,
-      );
-      return extra == null ? added : null;
+      return await router.push<String>(Routes.connectAccount, extra: request);
   }
 }
 
