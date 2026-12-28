@@ -9,7 +9,7 @@ flutter pub get
 flutter run
 ```
 
-Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. En la demostración, el código del registro y el PIN inicial son `123456`.
+Todo funciona con datos de demostración detrás de las mismas interfaces (`*Repository`) que usará el backend. En la demostración se entra con cualquier correo y contraseña; si creas una cuenta, el código del SMS es `123456`. El PIN lo creas tú, y no puede ser una fecha ni números seguidos o repetidos.
 
 Para verla como alguien que acaba de llegar, sin cuentas ni movimientos:
 
