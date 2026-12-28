@@ -19,15 +19,32 @@ Future<bool> askDebtors(
   required int Function() perPerson,
   required VoidCallback onChanged,
 }) async {
-  final save = await showAppSheet<bool>(
+  final form = GlobalKey<_DebtorsFormState>();
+  final count = ValueNotifier(names.names.length);
+  final save = await showFormSheet<bool>(
     context,
     title: '¿Quiénes te deben?',
-    builder: (_) => _DebtorsForm(
+    form: (_) => _DebtorsForm(
+      key: form,
       names: names,
       concept: concept,
       max: max,
       perPerson: perPerson,
-      onChanged: onChanged,
+      onChanged: () {
+        count.value = names.names.length;
+        onChanged();
+      },
+    ),
+    action: (_) => ValueListenableBuilder(
+      valueListenable: count,
+      builder: (_, n, _) => AppButton(
+        label: switch (n) {
+          0 => 'Anotar deudas',
+          1 => 'Anotar 1 deuda',
+          _ => 'Anotar $n deudas',
+        },
+        onPressed: () => form.currentState?.save(),
+      ),
     ),
   );
   return save ?? false;
@@ -40,6 +57,7 @@ class _DebtorsForm extends StatefulWidget {
     required this.max,
     required this.perPerson,
     required this.onChanged,
+    super.key,
   });
 
   final PeopleDraft names;
@@ -62,53 +80,37 @@ class _DebtorsFormState extends State<_DebtorsForm> {
     setState(() {});
   }
 
-  void _save() {
+  void save() {
     setState(() => _tried = true);
     if (!widget.names.ready) return revealErrors(context);
     closeWith(context, true);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final n = widget.names.names.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SheetText(
-          'Si pagaste tú, cada persona te debe '
-          '${Cop.format(widget.perPerson())}.',
-        ),
-        PeopleField(
-          draft: widget.names,
-          label: 'Personas',
-          max: widget.max,
-          onChanged: _changed,
-          error: _tried ? widget.names.missing : null,
-        ),
-        const SizedBox(height: AppSpace.lg),
-        AppField(
-          label: '¿De qué fue la cuenta? (opcional)',
-          hint: 'Ej. cena de Sofía',
-          controller: widget.concept,
-          maxLength: 40,
-          textCapitalization: TextCapitalization.sentences,
-          textInputAction: TextInputAction.done,
-          onChanged: (_) => _changed(),
-        ),
-        const SizedBox(height: AppSpace.md),
-        SheetButtons(
-          children: [
-            AppButton(
-              label: switch (n) {
-                0 => 'Anotar deudas',
-                1 => 'Anotar 1 deuda',
-                _ => 'Anotar $n deudas',
-              },
-              onPressed: _save,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SheetText(
+        'Si pagaste tú, cada persona te debe '
+        '${Cop.format(widget.perPerson())}.',
+      ),
+      PeopleField(
+        draft: widget.names,
+        label: 'Personas',
+        max: widget.max,
+        onChanged: _changed,
+        error: _tried ? widget.names.missing : null,
+      ),
+      const SizedBox(height: AppSpace.lg),
+      AppField(
+        label: '¿De qué fue la cuenta? (opcional)',
+        hint: 'Ej. cena de Sofía',
+        controller: widget.concept,
+        maxLength: 40,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) => _changed(),
+      ),
+    ],
+  );
 }

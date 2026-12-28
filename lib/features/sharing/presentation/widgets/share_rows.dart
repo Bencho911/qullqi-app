@@ -178,38 +178,16 @@ Future<void> askShare(
   required int current,
   required int? fixed,
   required ValueChanged<int?> onChanged,
-}) => showAppSheet<void>(
+}) => showFormSheet<void>(
   context,
   title: person.isMe
       ? '¿Cuánto te toca a ti?'
       : '¿Cuánto le toca a ${person.name}?',
-  builder: (context) => _ShareForm(
-    label: person.isMe ? 'Te corresponde' : 'Le corresponde',
-    fixed: fixed,
-    current: current,
-    onChanged: onChanged,
-  ),
-);
-
-class _ShareForm extends StatelessWidget {
-  const _ShareForm({
-    required this.label,
-    required this.fixed,
-    required this.current,
-    required this.onChanged,
-  });
-
-  final String label;
-  final int? fixed;
-  final int current;
-  final ValueChanged<int?> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Column(
+  form: (context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       MoneyField(
-        label: label,
+        label: person.isMe ? 'Te corresponde' : 'Le corresponde',
         initial: fixed,
         hint: Cop.format(current).substring(1),
         autofocus: true,
@@ -218,24 +196,28 @@ class _ShareForm extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: (_) => closeWith<void>(context),
       ),
-      const SizedBox(height: AppSpace.sm),
-      SheetButtons(
-        children: [
-          AppButton(
-            label: 'Usar este valor',
-            onPressed: () => closeWith<void>(context),
+      if (fixed != null)
+        Padding(
+          // El botón trae su aire: su texto queda en el margen.
+          padding: const EdgeInsets.only(
+            left: AppSpace.gutter - AppSpace.sm,
+            top: AppSpace.xs,
           ),
-          if (fixed != null)
-            AppButton.text(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AppButton.text(
               label: 'Volver a partes iguales',
-              expand: true,
               onPressed: () {
                 onChanged(null);
                 closeWith<void>(context);
               },
             ),
-        ],
-      ),
+          ),
+        ),
     ],
-  );
-}
+  ),
+  action: (context) => AppButton(
+    label: 'Usar este valor',
+    onPressed: () => closeWith<void>(context),
+  ),
+);
