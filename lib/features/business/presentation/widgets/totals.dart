@@ -154,7 +154,7 @@ class TotalNote extends StatelessWidget {
     return Semantics(
       container: true,
       label: base == 0
-          ? '$label sin calcular'
+          ? '$label: falta escribir el valor'
           : '$label: ${Cop.spoken(base + iva)}'
                 '${withIva ? ', con ${Cop.spoken(iva)} de IVA' : ', sin IVA'}',
       excludeSemantics: true,

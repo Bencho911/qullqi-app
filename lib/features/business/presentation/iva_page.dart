@@ -196,9 +196,9 @@ class _IvaHeader extends StatelessWidget {
           TermMeter(
             from: closed ? period.end : period.start,
             to: closed ? period.due : _lastDay(period),
-            // La fecha es de referencia: pasada, no se dibuja como vencida.
-            now: closed && left < 0 ? period.due : now,
-            semanticLabel: closed ? 'Plazo para pagar' : 'Va del bimestre',
+            now: now,
+            reference: closed,
+            semanticLabel: closed ? 'Plazo para pagar' : 'Bimestre',
           ),
         ],
       ),
