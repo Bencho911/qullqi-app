@@ -547,6 +547,39 @@ void main() {
       expect(plan.due, 600);
       expect(plan.left, 400);
     });
+
+    test('lo que queda baja en el orden en que se ven los pagos', () {
+      // El IVA que pasó su fecha no está vencido: va después de lo que sí.
+      UpcomingPayment pay(String id, int day, int amount, PaymentKind kind) =>
+          UpcomingPayment(
+            id: id,
+            title: id,
+            amount: amount,
+            due: DateTime(2026, 10, day),
+            ownership: Ownership.business,
+            kind: kind,
+          );
+      final plan = PaymentPlan.of(
+        MoneySummary(
+          liquid: 1000,
+          committed: 600,
+          netWorth: 1000,
+          payments: [
+            pay('iva', 12, 400, PaymentKind.tax),
+            pay('hilos', 15, 200, PaymentKind.bill),
+          ],
+        ),
+        now,
+      );
+      expect(
+        [
+          for (final s in [...plan.overdue, ...plan.soon])
+            (s.payment.id, s.before, s.after),
+        ],
+        [('hilos', 1000, 800), ('iva', 800, 400)],
+      );
+      expect(plan.left, 400);
+    });
   });
 
   group('Secciones', () {

@@ -23,10 +23,23 @@ class PaymentPlan {
 
   factory PaymentPlan.of(MoneySummary summary, DateTime now) {
     final horizon = Horizon.of(summary, now);
-    final pending = horizon.steps.where((s) => !s.overdue(now));
+    // Se descuenta en el orden en que se ven: el IVA que ya pasó su fecha no
+    // está vencido, y va después de lo que sí.
+    var left = horizon.start;
+    List<HorizonStep> discounted(bool Function(HorizonStep s) test) => [
+      for (final s in horizon.steps.where(test))
+        HorizonStep(
+          payment: s.payment,
+          day: s.day,
+          before: left,
+          after: left -= s.payment.amount,
+        ),
+    ];
+    final overdue = discounted((s) => s.overdue(now));
+    final pending = discounted((s) => !s.overdue(now));
     return PaymentPlan(
       horizon: horizon,
-      overdue: horizon.steps.where((s) => s.overdue(now)).toList(),
+      overdue: overdue,
       soon: pending.where((s) => s.day <= soonDays).toList(),
       later: pending.where((s) => s.day > soonDays).toList(),
       beyond: summary.payments
