@@ -26,6 +26,7 @@ class KnownDays {
     final statements = <(String, int, int), _Span>{};
     for (final t in all) {
       final d = t.date;
+      if (d.isAfter(now)) continue;
       if (t.source != TransactionSource.imported) {
         days[(d.year * 100 + d.month) * 100 + d.day] ??= dateOnly(d);
         continue;
@@ -50,17 +51,25 @@ class KnownDays {
 
   static const int _week = 7;
 
+  /// Sin un solo movimiento en este tiempo, es que dejó de usarla.
+  static const int _absence = 45;
+
   /// Desde el primer movimiento, sin contar los gastos viejos que se anotaron
   /// sueltos: el arriendo del 1 no dice qué pasó desde entonces. Si son tres o
-  /// más, no es que apenas empiece: así mueve su plata.
+  /// más, no es que apenas empiece: así mueve su plata. Quien vuelve después
+  /// de una ausencia empieza otra vez.
   static DateTime? _start(List<DateTime> days) {
     if (days.isEmpty) return null;
-    var loose = 0;
-    while (loose + 1 < days.length &&
-        daysBetween(days[loose], days[loose + 1]) > _week) {
-      loose++;
+    var first = 0;
+    for (var i = 1; i < days.length; i++) {
+      if (daysBetween(days[i - 1], days[i]) > _absence) first = i;
     }
-    return days[loose < 3 ? loose : 0];
+    var day = first;
+    while (day + 1 < days.length &&
+        daysBetween(days[day], days[day + 1]) > _week) {
+      day++;
+    }
+    return days[day - first < 3 ? day : first];
   }
 
   /// De un extracto solo se ven sus movimientos: si el primero es del 5, los

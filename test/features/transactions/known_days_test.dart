@@ -84,6 +84,22 @@ void main() {
       expect(known.covers(sep1, sep30), isTrue);
     });
 
+    test('quien vuelve después de dos meses empieza otra vez', () {
+      final known = _known([
+        ..._daily(7, 1, 31),
+        ..._daily(10, 20, 24),
+        // Una fecha mal puesta no lo cambia.
+        _spent(DateTime(2027, 10, 24)),
+      ]);
+      expect(known.has(DateTime(2026, 9, 15)), isFalse);
+      expect(known.countIn(oct1, _now), 5);
+      // Un pago al mes no es una ausencia.
+      final monthly = _known([
+        for (var m = 1; m <= 10; m++) _spent(DateTime(2026, m, 5)),
+      ]);
+      expect(monthly.has(DateTime(2026, 3)), isTrue);
+    });
+
     test('un extracto cubre su mes, aunque el primero sea del 5', () {
       final known = _known([
         for (final d in [5, 15, 25])
