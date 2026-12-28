@@ -81,8 +81,9 @@ void main() {
       expect(month.covers(DateTime(2026, 9, 30, 23, 59), now), isFalse);
       expect(month.covers(DateTime(2026, 11), now), isFalse);
       const last30 = TransactionFilter(range: DateRange.last30);
-      expect(last30.covers(DateTime(2026, 9, 24), now), isTrue);
-      expect(last30.covers(DateTime(2026, 9, 23, 23, 59), now), isFalse);
+      // Con hoy son 30 días, ni uno más.
+      expect(last30.covers(DateTime(2026, 9, 25), now), isTrue);
+      expect(last30.covers(DateTime(2026, 9, 24, 23, 59), now), isFalse);
       expect(last30.covers(now, now), isTrue);
       expect(last30.covers(DateTime(2026, 10, 24, 15), now), isFalse);
     });
@@ -193,7 +194,7 @@ void main() {
     test('los últimos 30 días cruzan de un mes a otro', () {
       final r = run(const TransactionFilter(range: DateRange.last30));
       expect(r.any((t) => t.title == 'Arriendo septiembre'), isTrue);
-      expect(r.any((t) => t.date.isBefore(DateTime(2026, 9, 24))), isFalse);
+      expect(r.any((t) => t.date.isBefore(DateTime(2026, 9, 25))), isFalse);
     });
 
     test('por cuenta y categoría a la vez', () {

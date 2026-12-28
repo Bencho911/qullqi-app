@@ -91,7 +91,7 @@ class PeriodFlow {
           DateTime(month.year, month.month, d),
       ],
       DateRange.last30 => [
-        for (var d = 30; d >= 0; d--)
+        for (var d = 29; d >= 0; d--)
           DateTime(now.year, now.month, now.day - d),
       ],
       DateRange.all => [
