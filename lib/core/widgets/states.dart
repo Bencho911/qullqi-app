@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -248,44 +249,104 @@ mixin _NoticesSlowness<W extends StatefulWidget> on State<W> {
   }
 }
 
-/// Filas de carga con la forma de las filas reales. Si tardan de más, lo dicen,
-/// con [onRetry] si hay cómo volver a pedir.
-class SkeletonRows extends StatefulWidget {
-  const SkeletonRows({super.key, this.count = 4, this.onRetry});
+/// Arma otra cosa cuando una carga ya no es normal: un "Cargando…" en una fila
+/// no se puede quedar así para siempre.
+class WhenSlow extends StatefulWidget {
+  const WhenSlow({required this.builder, super.key});
 
-  final int count;
+  final Widget Function(BuildContext context, {required bool slow}) builder;
+
+  @override
+  State<WhenSlow> createState() => _WhenSlowState();
+}
+
+class _WhenSlowState extends State<WhenSlow> with _NoticesSlowness<WhenSlow> {
+  @override
+  Widget build(BuildContext context) => widget.builder(context, slow: slow);
+}
+
+/// Dice que una carga está tardando y deja volver a pedirla. Mientras es normal
+/// no ocupa nada.
+///
+/// Sin [onRetry] vuelve a pedir todo lo que no ha llegado: nadie se queda
+/// mirando una carga sin salida porque a la pantalla se le olvidó decir cómo.
+class SlowLoad extends StatefulWidget {
+  const SlowLoad({super.key, this.onRetry});
+
   final VoidCallback? onRetry;
 
   @override
-  State<SkeletonRows> createState() => _SkeletonRowsState();
+  State<SlowLoad> createState() => _SlowLoadState();
 }
 
-class _SkeletonRowsState extends State<SkeletonRows>
-    with _NoticesSlowness<SkeletonRows> {
+class _SlowLoadState extends State<SlowLoad> with _NoticesSlowness<SlowLoad> {
+  /// Tocó "Reintentar": el botón lo muestra, y vuelve si sigue sin llegar.
+  bool _asked = false;
+
+  void _retry() {
+    setState(() => _asked = true);
+    _timer = Timer(slowAfter, () => setState(() => _asked = false));
+    (widget.onRetry ?? _askAgain)();
+  }
+
+  void _askAgain() {
+    final container = ProviderScope.containerOf(context, listen: false);
+    for (final active in container.allProviders().toList()) {
+      final source = active.provider;
+      if (source is! StreamProvider && source is! FutureProvider) continue;
+      if (container.read<Object?>(source) case AsyncValue(hasValue: false)) {
+        container.invalidate(source);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => !slow
+      ? const SizedBox.shrink()
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: SectionNote(
+                'Está tardando más de lo normal. Puede ser tu internet.',
+                padding: AppSpace.side.copyWith(top: AppSpace.md),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(
+                left: AppSpace.gutter - AppSpace.sm,
+              ),
+              child: MergeSemantics(
+                child: Semantics(
+                  liveRegion: _asked,
+                  child: AppButton.text(
+                    label: _asked ? 'Cargando…' : 'Reintentar',
+                    onPressed: _asked ? null : _retry,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+}
+
+/// Filas de carga con la forma de las filas reales. Si tardan de más, lo dicen
+/// y dejan volver a pedir (ver [SlowLoad]).
+class SkeletonRows extends StatelessWidget {
+  const SkeletonRows({super.key, this.count = 4, this.onRetry});
+
+  final int count;
+
+  /// Por defecto, vuelve a pedir lo que no ha llegado.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (slow)
-        Semantics(
-          liveRegion: true,
-          child: SectionNote(
-            'Está tardando más de lo normal. Puede ser tu internet.',
-            padding: AppSpace.side.copyWith(top: AppSpace.md),
-          ),
-        ),
-      if (slow && widget.onRetry != null)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsets.only(left: AppSpace.gutter - AppSpace.sm),
-            child: AppButton.text(
-              label: 'Reintentar',
-              onPressed: widget.onRetry,
-            ),
-          ),
-        ),
-      for (var i = 0; i < widget.count; i++)
+      SlowLoad(onRetry: onRetry),
+      for (var i = 0; i < count; i++)
         SizedBox(
           height: AppSize.row,
           child: Padding(
@@ -322,6 +383,8 @@ class LoadingRows extends StatelessWidget {
   /// "tus cuentas". Dentro de un `AsyncView` no hace falta: él ya lo dice.
   final String? what;
   final int count;
+
+  /// Por defecto, vuelve a pedir lo que no ha llegado.
   final VoidCallback? onRetry;
 
   @override

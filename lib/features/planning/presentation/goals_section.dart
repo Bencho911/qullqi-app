@@ -231,30 +231,37 @@ class _SharedGoals extends ConsumerWidget {
   final Savings savings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Section(
-    title: 'Con otras personas',
-    children: [
-      RowTile(
-        leading: const LeadingIcon(AppIcons.sharedGoal),
-        title: 'Metas compartidas',
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget row(String subtitle) => RowTile(
+      leading: const LeadingIcon(AppIcons.sharedGoal),
+      title: 'Metas compartidas',
+      subtitle: subtitle,
+      value: savings.shared == 0 ? null : AmountPer(savings.shared, 'tu parte'),
+      showChevron: true,
+      onTap: () => unawaited(context.push(Routes.sharedGoals)),
+    );
+    return Section(
+      title: 'Con otras personas',
+      children: [
         // No es lo mismo no tener ninguna que no haber podido mirar.
-        subtitle: switch (ref.watch(sharedGoalsProvider).settled) {
-          AsyncValue(value: final all?) => switch (all.length) {
+        switch (ref.watch(sharedGoalsProvider).settled) {
+          AsyncValue(value: final all?) => row(switch (all.length) {
             0 => 'Ahorra con tu pareja o tus amigos',
             1 => '1 meta',
             final n => '$n metas',
-          },
-          AsyncError() => 'No pudimos cargarlas. Toca para ver',
-          _ => 'Cargando…',
+          }),
+          AsyncError() => row('No pudimos cargarlas. Toca para ver'),
+          _ => WhenSlow(
+            builder: (_, {required slow}) => row(
+              slow
+                  ? 'Está tardando más de lo normal. Toca para ver'
+                  : 'Cargando…',
+            ),
+          ),
         },
-        value: savings.shared == 0
-            ? null
-            : AmountPer(savings.shared, 'tu parte'),
-        showChevron: true,
-        onTap: () => unawaited(context.push(Routes.sharedGoals)),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _Empty extends ConsumerWidget {

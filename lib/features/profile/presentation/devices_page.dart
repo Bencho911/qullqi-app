@@ -187,7 +187,7 @@ class _LoadingDevice extends StatelessWidget {
             ),
           ),
         ),
-        SkeletonRows(count: 0, onRetry: onRetry),
+        SlowLoad(onRetry: onRetry),
       ],
     );
   }

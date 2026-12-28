@@ -312,6 +312,12 @@ final List<AppScreen> accessScreens = [
       ),
     ],
   ),
+  AppScreen(
+    '98g-mis-datos-carga-lenta',
+    Routes.myData,
+    overrides: [quotesProvider.overrideWith((_) => const Stream.empty())],
+    act: waitTooLong,
+  ),
   const AppScreen('99-enlace-roto', '/no-existe'),
   const AppScreen('99b-galeria', Routes.gallery),
 ];
