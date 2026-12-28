@@ -6,6 +6,7 @@ import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/page.dart' show TitleText;
 import 'package:inti/core/widgets/pressable.dart';
 
 /// Campo de texto: la pregunta arriba y la respuesta grande sobre una línea.
@@ -550,6 +551,45 @@ class PickField extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final message = error != null || warning != null;
+    final detailStyle = AppTypography.amount.copyWith(
+      color: c.inkMuted,
+      fontWeight: FontWeight.w600,
+    );
+    // Con letra grande, al lado del ícono "−$350.000" o una palabra larga se
+    // partirían: el dato va debajo, con todo el ancho.
+    final below = detail != null && isLargeText(context);
+    final row = Row(
+      children: [
+        if (leading != null) ...[leading!, const SizedBox(width: AppSpace.sm)],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: AppTypography.small.copyWith(color: c.inkMuted),
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AppSpace.sm,
+                children: [
+                  Text(
+                    value,
+                    style: AppTypography.strong.copyWith(
+                      color: placeholder ? c.inkMuted : c.ink,
+                    ),
+                  ),
+                  if (detail != null && !below)
+                    Text(detail!, style: detailStyle),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpace.xs),
+        Icon(AppIcons.pick, size: AppSize.iconSm, color: c.inkMuted),
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -568,53 +608,16 @@ class PickField extends StatelessWidget {
                     top: AppSpace.xs,
                     bottom: AppSpace.xs,
                   ),
-                  child: Row(
-                    children: [
-                      if (leading != null) ...[
-                        leading!,
-                        const SizedBox(width: AppSpace.sm),
-                      ],
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  child: !below
+                      ? row
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: AppSpace.xxs,
                           children: [
-                            Text(
-                              label,
-                              style: AppTypography.small.copyWith(
-                                color: c.inkMuted,
-                              ),
-                            ),
-                            Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              spacing: AppSpace.sm,
-                              children: [
-                                Text(
-                                  value,
-                                  style: AppTypography.strong.copyWith(
-                                    color: placeholder ? c.inkMuted : c.ink,
-                                  ),
-                                ),
-                                if (detail != null)
-                                  Text(
-                                    detail!,
-                                    style: AppTypography.amount.copyWith(
-                                      color: c.inkMuted,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            row,
+                            TitleText(detail!, style: detailStyle),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: AppSpace.xs),
-                      Icon(
-                        AppIcons.pick,
-                        size: AppSize.iconSm,
-                        color: c.inkMuted,
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),

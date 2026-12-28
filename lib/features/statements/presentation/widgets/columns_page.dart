@@ -10,7 +10,6 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/statements/domain/statement_table.dart';
 import 'package:inti/features/statements/presentation/widgets/statement_lines.dart';
-import 'package:inti/features/transactions/domain/foreign_money.dart';
 
 /// Qué trae cada columna del archivo, con los primeros renglones a la vista
 /// para comprobarlo. Sirve para cualquier banco, aunque no conozcamos su

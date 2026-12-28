@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/format/sentences.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
@@ -13,7 +14,6 @@ import 'package:inti/features/statements/domain/statement_table.dart';
 import 'package:inti/features/statements/presentation/line_selection.dart';
 import 'package:inti/features/statements/presentation/widgets/statement_lines.dart';
 import 'package:inti/features/transactions/domain/day_range.dart';
-import 'package:inti/features/transactions/domain/foreign_money.dart';
 import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 
 /// De qué lado quedó todo cuando el extracto solo trae de uno.

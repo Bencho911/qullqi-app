@@ -10,7 +10,6 @@ import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/statements/presentation/line_selection.dart';
-import 'package:inti/features/transactions/domain/foreign_money.dart';
 
 /// Los renglones del extracto. Un año puede traer cientos: solo se construyen
 /// los que se ven.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
@@ -7,6 +8,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
+import 'package:inti/features/transactions/presentation/widgets/account_choice.dart';
 
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
@@ -117,6 +119,54 @@ void main() {
     );
     expect(find.text(_inFavor), findsOneWidget);
     expect(find.textContaining(r'Debes $0'), findsNothing);
+  });
+
+  testWidgets('y al elegirla para registrar una compra', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpScreen(
+      tester,
+      Scaffold(
+        body: AccountChoice(
+          label: 'Pagaste con',
+          account: _visa(-180000),
+          onTap: () {},
+        ),
+      ),
+    );
+    expect(find.text(_inFavor), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Pagaste con: $_spoken. Cambiar'),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('con la letra al 200 % la cifra no se parte', (tester) async {
+    for (final field in [AccountField.new, AccountChoice.new]) {
+      await pumpScreen(
+        tester,
+        size: const Size(320, 640),
+        textScale: 2,
+        Scaffold(
+          body: field(
+            label: 'Desde',
+            account: _visa(-1234567890),
+            onTap: () {},
+            error: 'No alcanza.',
+          ),
+        ),
+      );
+      final holds = find.text(r'A tu favor $1.234.567.890');
+      final style = tester.renderObject<RenderParagraph>(
+        find.descendant(of: holds, matching: find.byType(RichText)),
+      );
+      // La cifra entera en un renglón, aunque la frase tome dos.
+      final figure = style.getBoxesForSelection(
+        const TextSelection(baseOffset: 11, extentOffset: 25),
+      );
+      expect(figure.map((b) => b.top.round()).toSet(), hasLength(1));
+      expect(tester.getRect(holds).right, lessThanOrEqualTo(320));
+    }
   });
 
   testWidgets('sin deber y sin nada a favor, sigue como estaba', (

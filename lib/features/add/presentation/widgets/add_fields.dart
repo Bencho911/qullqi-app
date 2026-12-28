@@ -159,39 +159,18 @@ class DetailsField extends StatelessWidget {
     final d = details;
     final note = d.fullNote;
     final both = d.title.isNotEmpty && note.isNotEmpty;
-    // Con letra grande, al lado del ícono una palabra larga o el NIT se
-    // partirían: la nota va debajo, con todo el ancho.
-    final below = both && isLargeText(context);
-    final field = PickField(
+    return PickField(
       label: expense ? 'Comercio y nota' : 'De quién y nota',
       value: d.title.isNotEmpty
           ? d.title
           : note.isNotEmpty
           ? note
           : 'Agregar, si quieres',
-      detail: both && !below ? note : null,
+      detail: both ? note : null,
       semanticValue: both ? '${d.title}, $note' : null,
       placeholder: d.isEmpty,
       leading: const LeadingIcon(AppIcons.note),
       onTap: onTap,
-    );
-    if (!below) return field;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        field,
-        ExcludeSemantics(
-          child: Padding(
-            padding: AppSpace.side.copyWith(bottom: AppSpace.xs),
-            child: Text(
-              note,
-              style: AppTypography.body.copyWith(
-                color: context.colors.inkMuted,
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

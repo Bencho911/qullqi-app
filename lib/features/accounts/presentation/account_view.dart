@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
@@ -18,7 +19,6 @@ import 'package:inti/features/accounts/presentation/widgets/account_settings.dar
 import 'package:inti/features/accounts/presentation/widgets/identity_header.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
 import 'package:inti/features/move_money/domain/move_preset.dart';
-import 'package:inti/features/transactions/domain/foreign_money.dart';
 
 /// Una cuenta: cuánto hay, de cuándo es ese dato y qué ha pasado en ella.
 class AccountView extends ConsumerWidget {

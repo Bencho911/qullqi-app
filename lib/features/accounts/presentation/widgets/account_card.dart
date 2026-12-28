@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
@@ -15,13 +16,19 @@ import 'package:inti/features/accounts/domain/account.dart';
 /// Lo que hay en una cuenta, lo que se debe en una tarjeta o lo que quedó a
 /// favor en ella: "Tienes $850.000", "Debes $1.320.000", "A tu favor $180.000".
 ///
-/// [pesos] es cómo se escribe el monto: [Cop.spoken] para el lector.
-String accountHolds(Account a, {String Function(int) pesos = Cop.format}) =>
-    a.credit > 0
-    ? 'A tu favor ${pesos(a.credit)}'
-    : a.isCard
-    ? 'Debes ${pesos(a.debt)}'
-    : 'Tienes ${pesos(a.balance)}';
+/// Con [ownMoney] va en la moneda de la cuenta ("Tienes USD 300,50"), y con
+/// [spoken], como lo dice el lector.
+String accountHolds(Account a, {bool ownMoney = false, bool spoken = false}) {
+  final (verb, pesos) = a.credit > 0
+      ? ('A tu favor', a.credit)
+      : a.isCard
+      ? ('Debes', a.debt)
+      : ('Tienes', a.balance);
+  final amount = ownMoney && a.isForeign
+      ? (spoken ? foreignSpoken : foreignText)(pesos / a.rate, a.currency)
+      : (spoken ? Cop.spoken : Cop.format)(pesos);
+  return '$verb $amount';
+}
 
 /// Círculo de una cuenta: las iniciales en el color de su banco. Las tarjetas
 /// de crédito llevan además una franja, para no confundirlas con la cuenta
@@ -136,7 +143,7 @@ class AccountCard extends StatelessWidget {
         semanticLabel: Cop.spokenRow([
           a.spokenName,
           if (!a.isCard) a.spokenDetail,
-          accountHolds(a, pesos: Cop.spoken),
+          accountHolds(a, spoken: true),
           if (business) 'Negocio',
           if (reconnect) 'Permiso vencido',
         ]),

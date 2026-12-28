@@ -66,7 +66,7 @@ class AccountRow extends StatelessWidget {
       semanticLabel: Cop.spokenRow([
         a.spokenName,
         if (!a.isCard && !a.isManual) a.spokenLine,
-        accountHolds(a, pesos: Cop.spoken),
+        accountHolds(a, spoken: true),
         // Lo que quedó a favor ya se dijo arriba.
         if (expired || (a.isCard && a.credit == 0) || a.isManual) subtitle,
         if (business) 'Negocio',

@@ -208,7 +208,7 @@ class _AccountOption extends StatelessWidget {
       semanticLabel: Cop.spokenRow([
         a.spokenName,
         if (expired) subtitle else if (!a.isCard) a.spokenLine,
-        accountHolds(a, pesos: Cop.spoken),
+        accountHolds(a, spoken: true),
         if (business) 'Negocio',
       ]),
       onTap: onTap,
@@ -261,7 +261,7 @@ class AccountField extends StatelessWidget {
       detail: a == null ? null : accountHolds(a),
       semanticValue: a == null
           ? 'Sin elegir'
-          : '${a.spokenName}. ${accountHolds(a, pesos: Cop.spoken)}',
+          : '${a.spokenName}. ${accountHolds(a, spoken: true)}',
       leading: a == null ? const LeadingIcon(AppIcons.wallet) : AccountBadge(a),
       error: error,
       warning: warning,

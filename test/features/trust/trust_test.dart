@@ -46,7 +46,7 @@ void main() {
     test('conversión y formato', () {
       expect(ExchangeRates.toCop(250, Currency.usd), 1025000);
       expect(ExchangeRates.toCop(10, Currency.cop), 10);
-      expect(formatForeign(1200, Currency.eur), 'EUR 1.200');
+      expect(foreignText(1200, Currency.eur), 'EUR 1.200');
       expect(Currency.cop.isHome, isTrue);
       expect(Currency.usd.isHome, isFalse);
     });
