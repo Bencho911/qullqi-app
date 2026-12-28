@@ -90,11 +90,15 @@ class TaxesPage extends ConsumerWidget {
                   now: now,
                   whose: _whose(hasBusiness, hidden: figures.hiddenInGmf),
                 ),
-                for (final (:summary, :hidden) in figures.years)
+                for (final year in figures.years)
                   _IncomeTax(
-                    year: summary,
+                    year: year.summary,
                     now: now,
-                    whose: _whose(hasBusiness, hidden: hidden),
+                    whose: _whose(hasBusiness, hidden: year.hidden),
+                    // Lo que vale para todos se dice una vez, debajo del
+                    // último.
+                    note: year == figures.years.last,
+                    sameAsLast: year.hidden == figures.years.last.hidden,
                   ),
               ],
             ),
@@ -208,11 +212,21 @@ class _IncomeTax extends StatelessWidget {
     required this.year,
     required this.now,
     required this.whose,
+    required this.note,
+    required this.sameAsLast,
   });
 
   final YearSummary year;
   final DateTime now;
+
+  /// Ver [_whose].
   final String? whose;
+
+  /// Lleva la explicación.
+  final bool note;
+
+  /// [whose] es la misma del último, que ya la dice.
+  final bool sameAsLast;
 
   /// "La renta de 2027" también es la que se presenta en 2027, que es la de
   /// 2026: mientras se declara esa, cada año se nombra por lo que es.
@@ -234,11 +248,14 @@ class _IncomeTax extends StatelessWidget {
           FactRow.money('Gastos en salud', year.health),
         ],
       ),
-      _FigureNote(
-        whose,
-        'Es una ayuda con lo que hay en Inti, no una declaración: para '
-        'declarar usa tus certificados de ingresos y retenciones.',
-      ),
+      if (note)
+        _FigureNote(
+          whose,
+          'Es una ayuda con lo que hay en Inti, no una declaración: para '
+          'declarar usa tus certificados de ingresos y retenciones.',
+        )
+      else if (whose != null && !sameAsLast)
+        SectionNote(whose!),
     ],
   );
 }

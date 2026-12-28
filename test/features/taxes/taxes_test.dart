@@ -441,6 +441,10 @@ void main() {
       expect(find.text('Para declarar 2026'), findsOneWidget);
       expect(find.text(r'$4.000.000'), findsWidgets);
       expect(find.text('Lo que va de 2027'), findsOneWidget);
+      expect(
+        find.textContaining('Es una ayuda con lo que hay en Inti'),
+        findsOneWidget,
+      );
       // Cuando se le vence a la última cédula, sigue la de este año.
       await on(DateTime(2027, 11, 20));
       expect(find.text('Para declarar 2026'), findsNothing);
