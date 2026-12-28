@@ -156,9 +156,14 @@ class MockTransactionsRepository implements TransactionsRepository {
 
   static List<Transaction> _seed(DateTime now) {
     final today = dateOnly(now);
-    DateTime at(int daysAgo, int h, int m) => today
-        .subtract(Duration(days: daysAgo))
-        .add(Duration(hours: h, minutes: m));
+    // Abierta por la mañana, lo que sería de esta tarde es de ayer.
+    DateTime at(int daysAgo, int h, int m) {
+      final date = DateTime(today.year, today.month, today.day - daysAgo, h, m);
+      return date.isAfter(now)
+          ? DateTime(date.year, date.month, date.day - 1, h, m)
+          : date;
+    }
+
     Transaction t(
       String id,
       String title,
@@ -296,7 +301,8 @@ class MockTransactionsRepository implements TransactionsRepository {
         'bancolombia',
         Categories.home,
         p,
-        DateTime(now.year, now.month - 1, 28, 8, 30),
+        // Lejos del que vence en unos días: parecería que ya se pagó.
+        DateTime(now.year, now.month - 1, now.day < 8 ? 20 : 28, 8, 30),
       ),
       t(
         't13',
