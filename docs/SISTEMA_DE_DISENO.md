@@ -77,6 +77,8 @@ return DiscardGuard(
 - **No se pudo actualizar**: `FreshnessNotice` con las fuentes de la pantalla. Lo de ayer nunca se muestra como si fuera de hoy.
 - **Vacío**: `StateView` con lo que se gana y un botón para empezar. No es lo mismo "aún no hay nada", "nada con este filtro" y "nada en Negocio": cada uno ofrece su salida.
 - **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces. Con una hoja abierta, `showToast` dice la falla en la misma hoja: detrás no se vería. En una pantalla de monto sale sobre el teclado, sin taparlo.
+- **Decidir algo mientras se guarda otra cosa**: `runBusy(inTurn: true)` si la decisión vino de una hoja. Espera su turno en vez de perderse. Una fila que no conviene tocar mientras tanto lleva `onTap` en `null`.
+- **Decir cómo quedó**: con `lastingContext(context)`, tomado antes de guardar. Así sale aunque la persona ya esté en otra pantalla.
 - **Deshacer**: `showUndo`. Si no se pudo, se vuelve a ofrecer: "intenta de nuevo" sin un botón no sirve.
 - **Sin internet**: franja al pie (`onlineProvider`), también en los formularios y en las pantallas de monto; lo guardado sigue a la vista. Si la frase no cabe en un renglón, se dice más corta.
 - **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube.
@@ -88,7 +90,7 @@ return DiscardGuard(
 - Solo se anima lo que explica un cambio: la entrada del paisaje, una cifra que cambia, el sol que vuelve. Las barras no crecen desde cero.
 - `AppMotion.of(context, …)` da cero si se pidió reducir el movimiento.
 - Una vibración por acción (`Haptics.select`, `commit`, `reject`). Los avisos breves ya vibran solos.
-- Cuando algo se abre o se cierra encima de la pantalla, los toques esperan 400 ms (`withoutDoubleTap`): el segundo de un doble toque no puede elegir por la persona, cerrar la hoja ni tocar lo que quedó atrás. `showAppSheet` y `pickDate` ya lo hacen.
+- Cuando algo se abre o se cierra encima de la pantalla, los toques esperan 400 ms (`withoutDoubleTap`): el segundo de un doble toque no puede elegir por la persona, cerrar la hoja ni tocar lo que quedó atrás. `showAppSheet`, `pickDate` y `context.leave` ya lo hacen.
 
 ## iOS y Android
 
@@ -103,7 +105,7 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 - Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521"; una fila completa se arma con `Cop.spokenRow`.
 - Lo que cambia sin que nadie lo toque se dice solo: la cifra al cambiar de mes o de vista, el paso nuevo, un error. Se hace con regiones vivas, no con anuncios, que Android puede ignorar. El texto va en el mismo nodo marcado: un aviso usa `InlineNotice(live: true)`, y una fila o un botón, `MergeSemantics`.
 - Todo se usa con teclado físico, y se ve dónde está el foco: las filas propias van sobre `RowInk`, los controles sobre `Pressable` o `TapTarget`. Para guardar el teclado del teléfono, `hideKeyboard()`: con `unfocus()` a secas el tabulador deja de moverse.
-- Lo que pide el foco solo (`autofocus`) y puede quedar debajo de una hoja mira antes si su pantalla está al frente (`ModalRoute.isCurrentOf`): al subir el teclado, la pantalla de atrás se arma de nuevo y le quitaría el foco al campo de la hoja.
+- El teclado del teléfono solo acomoda la pantalla que está al frente (`FrontKeyboard`, ya puesto en las rutas): con una hoja encima, la de atrás no se vuelve a armar. Lo que pide el foco solo (`autofocus`) y puede quedar debajo de una hoja mira antes si su pantalla está al frente (`ModalRoute.isCurrentOf`), o se lo quitaría al campo de la hoja.
 - Un aviso breve con botón espera 30 segundos con lector o teclado físico, y "Deshacer" responde a Ctrl + Z (Cmd + Z en Apple).
 - Una lista armada por partes va en `OrderedSliverGroup`: con el grupo de Flutter, el lector y el tabulador se saltan filas.
 - `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector y contraste. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
@@ -153,7 +155,8 @@ De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` a
 1. Busca primero en la galería. Si falta una variante, se agrega al componente, no a la pantalla.
 2. Ningún color, tamaño de letra, radio o duración suelta fuera de `lib/core/theme`. Lo revisa `test/core/theme/estilos_sueltos_test.dart`.
 3. La pantalla nueva se agrega a `test/helpers/screens.dart`: entra sola a las capturas y a la revisión de accesibilidad.
-4. Mírala antes de darla por lista:
+4. Lo que cambia un movimiento pasa por `Ledger` (`change`, `remove`, `post`), nunca directo por el repositorio: ahí van en fila y mueven los saldos.
+5. Mírala antes de darla por lista:
 
 ```powershell
 $env:CAPTURAS='build/capturas'; $env:CAPTURAS_SOLO='^42'; flutter test tool/capturas_test.dart
