@@ -294,6 +294,7 @@ DataExport buildDataExport({
           'dia': t.dayOfMonth,
           'plazo_dias': t.termDays,
           'activa': t.active,
+          'activa_desde': _date(t.activeSince),
           'ultima': _date(t.lastIssued),
           'ultima_factura': t.lastInvoiceId,
         },

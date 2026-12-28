@@ -265,6 +265,19 @@ void main() {
       expect(await w.of('Cliente Mensual'), hasLength(1));
     });
 
+    test('la del mes pasado queda en su mes, y la de este sigue', () async {
+      final w = _World();
+      final id = await w.monthly();
+      final september = DateTime(2026, 9);
+      final late = await w.billing.registerMonth(id, month: september);
+      expect((await w.template(id)).lastIssued, DateTime(2026, 9, 30));
+      expect((await w.template(id)).pendingThisMonth(_now()), isTrue);
+      // Repetir la misma no registra la que sigue.
+      expect(await w.billing.registerMonth(id, month: september), isNull);
+      expect(await w.billing.registerMonth(id), isNot(anyOf(isNull, late)));
+      expect(await w.of('Cliente Mensual'), hasLength(2));
+    });
+
     test('si falla a la mitad, el reintento no crea otra', () async {
       final w = _World(templates: 1);
       final id = await w.monthly();

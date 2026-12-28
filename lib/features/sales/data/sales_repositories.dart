@@ -284,6 +284,7 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
       chargesIva: chargesIva,
       dayOfMonth: dayOfMonth,
       termDays: termDays,
+      activeSince: dateOnly(now()),
     );
     if (requestId != null) _byRequest[requestId] = t.id;
     _store.prepend(t);
@@ -293,7 +294,14 @@ class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
   @override
   Future<void> setActive(String id, {required bool active}) async {
     await _store.roundTrip();
-    _store.update((t) => t.id == id, (t) => t.copyWith(active: active));
+    final today = dateOnly(now());
+    _store.update(
+      (t) => t.id == id,
+      (t) => t.copyWith(
+        active: active,
+        activeSince: active && !t.active ? today : null,
+      ),
+    );
   }
 
   @override

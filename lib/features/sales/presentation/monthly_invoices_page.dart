@@ -72,13 +72,14 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
     if (!_working.add(t.id)) return;
     final billing = ref.read(billingProvider);
     final router = GoRouter.of(context);
-    final month = Dates.month(now);
+    final due = t.monthToRegister(now);
+    final month = Dates.month(due);
     // Cómo quedó se dice aunque ya no esté en esta pantalla.
     final lasting = lastingContext(context);
     String? id;
     setState(() {});
     final ok = await runBusy(
-      () async => id = await billing.registerMonth(t.id),
+      () async => id = await billing.registerMonth(t.id, month: due),
       failed:
           'No pudimos registrar la de $month. Intenta de nuevo: no se va a '
           'repetir.',
@@ -129,8 +130,15 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
     List<InvoiceTemplate> of(bool Function(InvoiceTemplate t) test) =>
         all.where(test).toList()
           ..sort((a, b) => a.dayOfMonth.compareTo(b.dayOfMonth));
+    final last = DateTime(now.year, now.month - 1);
+    bool missed(InvoiceTemplate t) =>
+        t.pendingThisMonth(now) && t.monthToRegister(now) == last;
     final groups = [
-      ('Por registrar en $month', of((t) => t.pendingThisMonth(now))),
+      ('Sin registrar de ${Dates.month(last)}', of(missed)),
+      (
+        'Por registrar en $month',
+        of((t) => t.pendingThisMonth(now) && !missed(t)),
+      ),
       ('Registradas en $month', of((t) => t.active && t.issuedThisMonth(now))),
       ('En pausa', of((t) => !t.active)),
     ].where((g) => g.$2.isNotEmpty).toList();
@@ -206,8 +214,9 @@ class _Monthly extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = all.where((t) => t.active).toList();
-    final pending = active.where((t) => t.pendingThisMonth(now)).length;
+    final pending = active.where((t) => t.pendingThisMonth(now)).toList();
     final month = Dates.month(now);
+    final missing = monthsToRegister(pending, now);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.lg),
       child: Figure(
@@ -215,13 +224,13 @@ class _Monthly extends StatelessWidget {
         value: active.fold(0, (s, t) => s + t.total),
         caption: active.isEmpty
             ? 'Todas están en pausa.'
-            : pending == 0
+            : pending.isEmpty
             ? active.length == 1
                   ? 'La de $month ya está registrada.'
                   : 'Las ${active.length} de $month ya están registradas.'
-            : pending == 1
-            ? 'Te falta registrar una de $month.'
-            : 'Te falta registrar $pending de $month.',
+            : pending.length == 1
+            ? 'Te falta registrar una de $missing.'
+            : 'Te falta registrar ${pending.length} de $missing.',
       ),
     );
   }
@@ -240,7 +249,7 @@ class _MonthlyRow extends StatelessWidget {
   final bool working;
   final VoidCallback onTap;
 
-  /// Cuándo toca la de este mes o, si ya se registró, la próxima. `null` en
+  /// Cuándo toca la que falta o, si ya se registró, la próxima. `null` en
   /// pausa: no toca ninguna.
   String? _when() {
     if (working) return 'Registrando…';
@@ -248,7 +257,7 @@ class _MonthlyRow extends StatelessWidget {
     if (!template.pendingThisMonth(now)) {
       return 'La próxima, el ${Dates.day(template.nextIssue(now), now)}';
     }
-    final day = template.dayThisMonth(now);
+    final day = template.dayToRegister(now);
     return switch (daysBetween(now, day)) {
       < 0 => 'Tocaba el ${Dates.dayMonth(day)}',
       0 => 'Toca hoy',
@@ -262,7 +271,7 @@ class _MonthlyRow extends StatelessWidget {
     final t = template;
     final when = _when();
     final late =
-        t.pendingThisMonth(now) && daysBetween(now, t.dayThisMonth(now)) < 0;
+        t.pendingThisMonth(now) && daysBetween(now, t.dayToRegister(now)) < 0;
     return RowTile(
       onTap: working ? null : onTap,
       actions: !working,
@@ -292,7 +301,7 @@ class _MonthlySheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = template;
-    final month = Dates.month(now);
+    final month = Dates.month(t.monthToRegister(now));
     void choose(_MonthlyAction a) => Navigator.of(context).pop(a);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

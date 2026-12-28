@@ -26,6 +26,7 @@ class _NoShare extends SharedOut {
 InvoiceTemplate template({
   int day = 5,
   bool active = true,
+  DateTime? activeSince,
   DateTime? lastIssued,
 }) => InvoiceTemplate(
   id: 't',
@@ -36,6 +37,7 @@ InvoiceTemplate template({
   dayOfMonth: day,
   termDays: 15,
   active: active,
+  activeSince: activeSince,
   lastIssued: lastIssued,
 );
 
@@ -157,6 +159,25 @@ void main() {
       expect(template(day: 28).isDueAt(DateTime(2026, 10, 28)), isTrue);
       expect(template(active: false).isDueAt(now), isFalse);
       expect(template(lastIssued: DateTime(2026, 10, 5)).isDueAt(now), isFalse);
+    });
+
+    test('la que quedó sin registrar no se pierde al cambiar de mes', () {
+      final t = template(day: 25, activeSince: DateTime(2026, 9, 20));
+      DateTime month(int m, int d) => t.monthToRegister(DateTime(2026, m, d));
+      expect(month(9, 30), DateTime(2026, 9));
+      expect(month(10, 1), DateTime(2026, 9));
+      expect(t.isDueAt(DateTime(2026, 10)), isTrue);
+      // Hasta que llega el día de la siguiente.
+      expect(month(10, 24), DateTime(2026, 9));
+      expect(month(10, 25), DateTime(2026, 10));
+      expect(monthsToRegister([t, template()], now), 'septiembre y octubre');
+      // La que se registró, o la de antes de crearla o reanudarla, no falta.
+      for (final other in [
+        template(day: 25, lastIssued: DateTime(2026, 9, 25)),
+        template(day: 25, activeSince: DateTime(2026, 9, 26)),
+      ]) {
+        expect(other.monthToRegister(now), DateTime(2026, 10));
+      }
     });
   });
 

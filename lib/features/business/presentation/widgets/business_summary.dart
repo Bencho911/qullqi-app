@@ -122,8 +122,9 @@ class BusinessFigures extends ConsumerWidget {
               'facturas mensuales por registrar',
             ),
             subtitle: unregistered.length == 1
-                ? 'La de ${Dates.month(now)} de ${unregistered.single.client}'
-                : 'Las de ${Dates.month(now)}',
+                ? 'La de ${monthsToRegister(unregistered, now)} de '
+                      '${unregistered.single.client}'
+                : 'Las de ${monthsToRegister(unregistered, now)}',
             onTap: () => open(Routes.invoiceTemplates),
           ),
         OwedRow(m, showAmount: showReceivable),

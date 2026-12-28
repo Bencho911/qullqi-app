@@ -214,13 +214,14 @@ class Billing {
         }
       });
 
-  /// Registra la factura de este mes y devuelve su id, o `null` si ya estaba
-  /// registrada.
-  Future<String?> registerMonth(String templateId) =>
-      _run('mensual:$templateId', 'registrar', () async {
+  /// Registra la factura de [month] (si no se dice, la que toca) y devuelve su
+  /// id, o `null` si ya estaba registrada.
+  Future<String?> registerMonth(String templateId, {DateTime? month}) =>
+      _run('mensual:$templateId', 'registrar $month', () async {
         final t = await _monthly(templateId);
         final today = dateOnly(now());
-        if (t.issuedThisMonth(today)) {
+        final due = month ?? t.monthToRegister(today);
+        if (t.issuedIn(due)) {
           final id = t.lastInvoiceId;
           if (id == null || await _exists(id)) return null;
           // Se eliminó desde otro lado: el mes sigue sin su factura.
@@ -232,9 +233,15 @@ class Billing {
           base: t.base,
           chargesIva: t.chargesIva,
           due: daysAfter(today, t.termDays),
-          requestId: 'mensual:$templateId:${today.year}-${today.month}',
+          requestId: 'mensual:$templateId:${due.year}-${due.month}',
         );
-        return await _noted(invoice, () => _markIssued(templateId, invoice.id));
+        // La del mes pasado queda en su mes: la de este sigue por registrar.
+        final late = due.isBefore(DateTime(today.year, today.month));
+        final on = late ? DateTime(due.year, due.month + 1, 0) : null;
+        return await _noted(
+          invoice,
+          () => _markIssued(templateId, invoice.id, on: on),
+        );
       });
 
   /// Pausa [monthly] o la reanuda.

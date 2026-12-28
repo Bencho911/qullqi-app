@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/features/business/domain/business.dart' show ivaOf;
 
 // ---------------------------------------------------------------------------
@@ -136,6 +137,7 @@ class InvoiceTemplate {
     required this.dayOfMonth,
     required this.termDays,
     this.active = true,
+    this.activeSince,
     this.lastIssued,
     this.lastInvoiceId,
     this.before,
@@ -154,6 +156,10 @@ class InvoiceTemplate {
   final int termDays;
   final bool active;
 
+  /// Desde cuándo: cuando se creó o se reanudó. De antes no falta ninguna.
+  /// `null` si no se sabe.
+  final DateTime? activeSince;
+
   /// Última vez que se registró, y la factura que quedó (si se sabe).
   final DateTime? lastIssued;
   final String? lastInvoiceId;
@@ -169,20 +175,39 @@ class InvoiceTemplate {
       lastIssued!.year == now.year &&
       lastIssued!.month == now.month;
 
-  /// Si la de este mes está activa y aún no se registra.
-  bool pendingThisMonth(DateTime now) => active && !issuedThisMonth(now);
+  /// Si la de [month], o una más nueva, ya se registró.
+  bool issuedIn(DateTime month) =>
+      lastIssued != null && !lastIssued!.isBefore(month);
 
-  /// Si ya llegó el día y la de este mes sigue sin registrar.
+  /// El mes que toca registrar. Si la del mes pasado se quedó sin registrar, es
+  /// ese hasta que llegue el día de la siguiente: la del 25 no se puede perder
+  /// el 1.
+  DateTime monthToRegister(DateTime now) {
+    final month = DateTime(now.year, now.month);
+    final last = DateTime(now.year, now.month - 1);
+    final since = activeSince ?? lastIssued;
+    final missed =
+        since != null &&
+        !_dayIn(last).isBefore(dateOnly(since)) &&
+        !issuedIn(last);
+    return missed && dateOnly(now).isBefore(_dayIn(month)) ? last : month;
+  }
+
+  /// Si está activa y aún no se registra la de [monthToRegister].
+  bool pendingThisMonth(DateTime now) =>
+      active && !issuedIn(monthToRegister(now));
+
+  /// Si además ya llegó su día.
   bool isDueAt(DateTime now) =>
-      pendingThisMonth(now) && daysBetween(now, dayThisMonth(now)) <= 0;
+      pendingThisMonth(now) && daysBetween(now, dayToRegister(now)) <= 0;
 
-  /// El día en que toca registrar la de este mes.
-  DateTime dayThisMonth(DateTime now) => _dayIn(DateTime(now.year, now.month));
+  /// El día en que toca registrar la de [monthToRegister].
+  DateTime dayToRegister(DateTime now) => _dayIn(monthToRegister(now));
 
   /// La próxima fecha: este mes si aún no pasa y no se registró, y si no, el
   /// mes siguiente.
   DateTime nextIssue(DateTime now) {
-    final thisMonth = dayThisMonth(now);
+    final thisMonth = _dayIn(DateTime(now.year, now.month));
     return !issuedThisMonth(now) && !thisMonth.isBefore(dateOnly(now))
         ? thisMonth
         : _dayIn(DateTime(now.year, now.month + 1));
@@ -194,8 +219,9 @@ class InvoiceTemplate {
     return DateTime(month.year, month.month, math.min(dayOfMonth, last));
   }
 
-  InvoiceTemplate copyWith({bool? active}) => _with(
+  InvoiceTemplate copyWith({bool? active, DateTime? activeSince}) => _with(
     active: active ?? this.active,
+    activeSince: activeSince,
     lastIssued: lastIssued,
     lastInvoiceId: lastInvoiceId,
     before: before,
@@ -222,6 +248,7 @@ class InvoiceTemplate {
 
   InvoiceTemplate _with({
     required bool active,
+    DateTime? activeSince,
     DateTime? lastIssued,
     String? lastInvoiceId,
     ({DateTime on, String? invoiceId})? before,
@@ -234,10 +261,19 @@ class InvoiceTemplate {
     dayOfMonth: dayOfMonth,
     termDays: termDays,
     active: active,
+    activeSince: activeSince ?? this.activeSince,
     lastIssued: lastIssued,
     lastInvoiceId: lastInvoiceId,
     before: before,
   );
+}
+
+/// Los meses que toca registrar de [templates], para usar dentro de una frase:
+/// "octubre" o, si quedó alguna del mes pasado, "septiembre y octubre".
+String monthsToRegister(Iterable<InvoiceTemplate> templates, DateTime now) {
+  final months = {for (final t in templates) t.monthToRegister(now)}.toList()
+    ..sort();
+  return months.map(Dates.month).join(' y ');
 }
 
 // ---------------------------------------------------------------------------
