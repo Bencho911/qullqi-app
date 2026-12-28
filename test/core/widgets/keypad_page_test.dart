@@ -6,6 +6,7 @@ import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
 import '../../helpers/screens/movimientos.dart' show cannotAdd, offline;
@@ -315,6 +316,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(r'$8.540'), findsOneWidget);
     expect(said, findsNothing);
+  });
+
+  testWidgets('al subir el teclado del teléfono, el campo de la hoja no pierde '
+      'el foco, y al cerrarla vuelve al monto', (tester) async {
+    await openAt(tester, Routes.addExpense);
+    await tapText(tester, 'Agregar, si quieres');
+    final shop = find.byType(EditableText).first;
+    await tester.tap(shop);
+    // En un iPhone deja tan poco lugar que la pantalla de atrás se acomoda.
+    void keyboard(double height) => tester.view.viewInsets = FakeViewPadding(
+      bottom: height * tester.view.devicePixelRatio,
+    );
+    keyboard(336);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(shop).focusNode.hasFocus, isTrue);
+    await tester.enterText(shop, 'Papelería');
+    keyboard(0);
+    await tapText(tester, 'Usar estos datos');
+    expect(find.text('Papelería'), findsOneWidget);
+    // El teclado de verdad vuelve a escribir la cifra.
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+    await tester.pumpAndSettle();
+    expect(find.text(r'$7'), findsOneWidget);
   });
 
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {

@@ -84,7 +84,10 @@ class NumberPad extends StatelessWidget {
     ];
     final height = keyHeight(context);
     return Focus(
-      autofocus: true,
+      // Con una hoja encima, no: al subir el teclado del teléfono la pantalla
+      // de atrás se acomoda, el teclado se arma de nuevo y le quitaría el foco
+      // al campo de la hoja. Lo toma al volver.
+      autofocus: ModalRoute.isCurrentOf(context) ?? true,
       skipTraversal: true,
       includeSemantics: false,
       onKeyEvent: _onHardwareKey,

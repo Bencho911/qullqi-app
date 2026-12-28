@@ -299,6 +299,10 @@ Future<List<String>> auditKeyboard(
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     final name = tester.getSemantics(field).label.replaceAll('\n', ' ');
+    // Sin el foco, el teclado del teléfono se cierra solo.
+    if (editable.focusNode.canRequestFocus && !editable.focusNode.hasFocus) {
+      problems.add('El campo "$name" pierde el foco al subir el teclado');
+    }
     final rect = tester.getRect(field);
     final visible = _visibleBox(tester, element, keyboard);
     // El cursor y al menos la línea donde se escribe.
