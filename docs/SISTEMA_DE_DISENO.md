@@ -40,7 +40,7 @@ Los pares de color cumplen WCAG 2.2 AA en los dos temas: 4,5:1 en texto y 3:1 en
 | Elegir de una lista | `pickFromSheet` |
 | Elegir una fecha | `pickDate`: calendario en Android, ruedas en iOS |
 | Explicar un cálculo | `showAppSheet` con `FactList` |
-| Escribir algo corto en una hoja | `showAppSheet(guarded: true)` con `DiscardGuard` adentro: cerrarla arrastrando no pregunta |
+| Escribir algo corto en una hoja | `showFormSheet` con su `SheetAction`: el botón queda fijo encima del teclado. Con `guarded` (por defecto) lleva `DiscardGuard` adentro: cerrarla arrastrando no pregunta |
 | Una tarea por pasos | `StepSwitcher`: funde un paso con el otro y el lector dice el título del nuevo |
 | Confirmar algo que no se deshace | `confirmDestructive`; si se puede deshacer, `showToast` con "Deshacer" |
 | Celebrar algo grande (una meta completa) | `Celebration`: el sol sube una vez y se puede saltar |
@@ -73,10 +73,12 @@ return DiscardGuard(
 
 - **Carga, error y contenido** se resuelven en un solo lugar con `AsyncView` (con `section: true` si es solo una parte de la pantalla). Si la pantalla depende de varias fuentes, `combineAsync`: no se muestra una cifra calculada con lo que alcanzó a llegar. En un `switch` a mano se usa `value.settled`: sin eso, una falla se ve como carga mientras se reintenta sola.
 - **La carga tiene la forma de lo que llega**: `SkySkeleton` arriba y `LoadingRows` debajo. Nada salta cuando aparecen los datos.
+- **Carga lenta**: a los 8 segundos `SkeletonRows` y `LoadingRows` lo dicen y dejan reintentar; sin `onRetry` vuelven a pedir lo que no ha llegado. Fuera de las filas, `SlowLoad`; para un "Cargando…" dentro de una fila, `WhenSlow`.
 - **No se pudo actualizar**: `FreshnessNotice` con las fuentes de la pantalla. Lo de ayer nunca se muestra como si fuera de hoy.
 - **Vacío**: `StateView` con lo que se gana y un botón para empezar. No es lo mismo "aún no hay nada", "nada con este filtro" y "nada en Negocio": cada uno ofrece su salida.
-- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces. Con una hoja abierta, `showToast` dice la falla en la misma hoja: detrás no se vería.
-- **Sin internet**: franja al pie (`onlineProvider`), también en los formularios; lo guardado sigue a la vista.
+- **Falla al guardar**: `BusyAction.runBusy`. Bloquea el doble toque, muestra el avance en el botón, dice qué no se hizo y suelta a la persona a los 45 segundos. Al terminar, la pantalla se cierra con `context.finish()` o se cambia con `finishTo`, nunca con `pop` a secas. Con `RequestKey`, reintentar no guarda dos veces. Con una hoja abierta, `showToast` dice la falla en la misma hoja: detrás no se vería. En una pantalla de monto sale sobre el teclado, sin taparlo.
+- **Deshacer**: `showUndo`. Si no se pudo, se vuelve a ofrecer: "intenta de nuevo" sin un botón no sirve.
+- **Sin internet**: franja al pie (`onlineProvider`), también en los formularios y en las pantallas de monto; lo guardado sigue a la vista. Si la frase no cabe en un renglón, se dice más corta.
 - **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube.
 - **Botón que aún no se puede usar**: se deja activo y, al tocarlo, `revealErrors` lleva al primer dato que falta.
 
@@ -96,11 +98,13 @@ La marca es una; cambian las costumbres. En iOS: barra flotante translúcida, ho
 
 - Área táctil de 48 × 48 como mínimo (`TapTarget` si el control se ve más pequeño).
 - El texto crece hasta 200 % sin cortarse: con `isLargeText` las filas bajan el monto a su propia línea. Un monto nunca se parte.
-- Un título nunca parte una palabra (`TitleText`) y "•• 4521" va siempre en el mismo renglón.
+- Un título nunca parte una palabra ni un monto (`TitleText`) y "•• 4521" va siempre en el mismo renglón.
 - En un teléfono acostado (`isShortLandscape`) lo que iba arriba y abajo va lado a lado.
 - Cada control dice su nombre, su papel y su acción en un solo nodo. Los montos se leen con `Cop.spoken`; dentro de una frase, `Cop.spokenIn` también dice "terminada en 4521"; una fila completa se arma con `Cop.spokenRow`.
 - Lo que cambia sin que nadie lo toque se dice solo: la cifra al cambiar de mes o de vista, el paso nuevo, un error. Se hace con regiones vivas, no con anuncios, que Android puede ignorar. El texto va en el mismo nodo marcado: un aviso usa `InlineNotice(live: true)`, y una fila o un botón, `MergeSemantics`.
 - Todo se usa con teclado físico, y se ve dónde está el foco: las filas propias van sobre `RowInk`, los controles sobre `Pressable` o `TapTarget`. Para guardar el teclado del teléfono, `hideKeyboard()`: con `unfocus()` a secas el tabulador deja de moverse.
+- Lo que pide el foco solo (`autofocus`) y puede quedar debajo de una hoja mira antes si su pantalla está al frente (`ModalRoute.isCurrentOf`): al subir el teclado, la pantalla de atrás se arma de nuevo y le quitaría el foco al campo de la hoja.
+- Un aviso breve con botón espera 30 segundos con lector o teclado físico, y "Deshacer" responde a Ctrl + Z (Cmd + Z en Apple).
 - Una lista armada por partes va en `OrderedSliverGroup`: con el grupo de Flutter, el lector y el tabulador se saltan filas.
 - `test/pantallas/` abre todas las pantallas en doce teléfonos (320 px, letra al 200 %, negrita, acostado, dividido, tableta, con el teclado abierto…), baja hasta el final y revisa controles, textos, lo que oye el lector y contraste. Una pantalla, hoja o paso nuevo va en `test/helpers/screens/`.
 
@@ -110,7 +114,7 @@ De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` a
 
 1. Promete solo lo que la app hace.
 2. Una cosa, una palabra (tabla de abajo).
-3. El verbo del botón llega hasta el final: "Pagar tarjeta", "Pagar $1.320.000", "Tarjeta pagada".
+3. El verbo del botón llega hasta el final: "Pagar tarjeta", "Pagar $1.320.000", "Tarjeta pagada". El de un aviso promete lo que se encuentra al llegar: "Ver factura".
 4. Toda cifra de gasto lleva su plazo: "hasta el 31 de octubre".
 5. El error dice qué falló, en qué quedó y qué hacer.
 6. Cada dato se dice una sola vez por pantalla.

@@ -45,8 +45,9 @@ Si cambia lo que la app escribe, sube `WidgetSnapshot.version` y
 `QSnapshot.format`. Mientras no coincidan (la app se actualizó y nadie la ha
 abierto), el widget dice "Abre Inti" en vez de leer mal.
 
-Privacidad: si ocultas los montos en la app (Perfil → "Mostrar montos en los
-widgets"), los widgets muestran "Abre Inti". Los montos usan
+Privacidad: si ocultas los montos en la app (en iPhone: Perfil → "Mostrar montos
+en los widgets"; en Android el ajuste no sale porque todavía no hay widgets), los
+widgets muestran "Abre Inti". Los montos usan
 `.privacySensitive()`, así que iOS los oculta también en la pantalla de bloqueo
 cuando corresponde.
 
