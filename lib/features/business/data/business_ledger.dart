@@ -92,10 +92,19 @@ class BusinessLedger {
   /// movimientos: no se crea otro ingreso.
   Future<void> confirm(ReconcileSuggestion s) =>
       _run('factura:${s.invoice.id}', 'confirmar', (step) async {
-        final i = await _invoice(step, s.invoice.id);
+        final all = await _invoices(step);
+        final i = all.firstWhere((i) => i.id == s.invoice.id);
         final deposit = await step.find(s.deposit.id);
         if (deposit == null || !deposit.isIncome) {
           throw StateError('Ese depósito ya no cuenta como ingreso');
+        }
+        // Mientras se guardaba la primera de dos facturas iguales, el depósito
+        // todavía parecía libre y se ofrecía para la otra.
+        if (invoicesPaidBy(
+          deposit,
+          all,
+        ).any((o) => o.id != i.id && o.paidOn != null)) {
+          throw StateError('Ese depósito ya pagó otra factura');
         }
         if (i.paidOn != null && invoicesPaidBy(deposit, [i]).isEmpty) {
           throw StateError('Esa factura ya se pagó de otra forma');
@@ -111,20 +120,24 @@ class BusinessLedger {
         );
       });
 
-  /// Deshace [confirm]: el depósito queda como estaba.
+  /// Deshace [confirm]: el depósito queda como estaba. Si mientras tanto se le
+  /// escribió una nota, solo pierde la frase de la factura.
   Future<void> undoConfirm(ReconcileSuggestion s) =>
       _run('factura:${s.invoice.id}', 'deshacer confirmación', (step) async {
         final deposit = await step.find(s.deposit.id);
         if (deposit == null || invoicesPaidBy(deposit, [s.invoice]).isEmpty) {
           throw StateError('Ese depósito ya no la paga');
         }
-        final noted = s.deposit.copyWith(
-          note: withPaymentNote(s.deposit.note, s.invoice),
+        final before = s.deposit.note ?? '';
+        final free = deposit.copyWith(
+          note: deposit.note == withPaymentNote(before, s.invoice)
+              ? before
+              : withoutPaymentNote(deposit.note ?? '', s.invoice),
         );
-        await step.change(noted, s.deposit);
+        await step.change(deposit, free);
         await _orUndo(
           () => _reopenInvoice(s.invoice.id),
-          undo: () => step.change(s.deposit, noted),
+          undo: () => step.change(free, deposit),
         );
       });
 

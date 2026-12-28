@@ -227,6 +227,37 @@ void main() {
       await w.expectCoherent();
     });
 
+    test('un depósito no paga dos facturas iguales', () async {
+      final w = _World();
+      await w.open();
+      final twin = await w.invoices.create(
+        client: (await w.invoice).client,
+        base: (await w.invoice).base,
+        chargesIva: (await w.invoice).chargesIva,
+        due: DateTime(2026, 11, 20),
+      );
+      final s = await w.suggestion();
+      // Mientras se guarda la primera, el depósito se ve libre y la app lo
+      // ofrece también para la otra.
+      final first = w.business.confirm(s);
+      await expectLater(
+        w.business.confirm(
+          ReconcileSuggestion(
+            invoice: twin,
+            deposit: s.deposit,
+            confidence: MatchConfidence.exact,
+          ),
+        ),
+        throwsStateError,
+      );
+      await first;
+      final other = (await currentOf(w.invoices.watch()))
+          .firstWhere((i) => i.id == twin.id);
+      expect(other.paidOn, isNull);
+      expect((await w.movement(_World.deposit))!.note, 'Factura F-0041');
+      await w.expectCoherent();
+    });
+
     test('la nota no suelta la factura que se acaba de confirmar', () async {
       final w = _World();
       await w.open();
@@ -239,6 +270,21 @@ void main() {
         (await w.movement(_World.deposit))!.note,
         'Llegó tarde. Factura F-0041',
       );
+      await w.expectCoherent();
+    });
+
+    test('deshacer la confirmación no borra la nota que se escribió', () async {
+      final w = _World();
+      await w.open();
+      final s = await w.suggestion();
+      await w.business.confirm(s);
+      // Escribe la nota y, antes de que se guarde, toca "Deshacer".
+      await Future.wait([
+        w.business.writeNote(s.deposit, 'Pagó con retraso'),
+        w.business.undoConfirm(s),
+      ]);
+      expect((await w.movement(_World.deposit))!.note, 'Pagó con retraso');
+      expect((await w.invoice).paidOn, isNull);
       await w.expectCoherent();
     });
 

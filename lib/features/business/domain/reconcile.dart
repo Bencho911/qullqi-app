@@ -45,15 +45,22 @@ String withPaymentNote(String? note, Invoice i) {
 }
 
 /// [note] sin lo que dice que pagó [i]: ese depósito era de otra cosa.
-String withoutPaymentNote(String note, Invoice i) => note
-    .replaceAll(
-      RegExp(
-        '${RegExp.escape(paymentNote(i))}(?!$_sameNumber)[.]?\\s*',
-        unicode: true,
-      ),
-      '',
-    )
-    .trim();
+String withoutPaymentNote(String note, Invoice i) {
+  final left = note
+      .replaceAll(
+        RegExp(
+          '${RegExp.escape(paymentNote(i))}(?!$_sameNumber)[.]?\\s*',
+          unicode: true,
+        ),
+        '',
+      )
+      .trim();
+  // El punto que las separaba. De varias frases, el último sí es de la persona.
+  final alone = left.indexOf('.') == left.length - 1;
+  return left != note.trim() && left.isNotEmpty && alone
+      ? left.substring(0, left.length - 1)
+      : left;
+}
 
 /// Lo que se guarda al escribir [written] en un depósito que decía [note] y
 /// pagó [paid]: conserva la frase que lo une con cada factura. Sin ella, la

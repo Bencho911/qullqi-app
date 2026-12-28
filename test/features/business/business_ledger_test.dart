@@ -286,7 +286,7 @@ void main() {
       expect((await w.invoice('f-41')).paidOn, isNull);
       final transfer = (await w.movementsOf(1071000)).single;
       expect(transfer.kind, TransactionKind.transfer);
-      expect(transfer.note, 'Llegó tarde.');
+      expect(transfer.note, 'Llegó tarde');
 
       await reopened.undo();
       expect((await w.invoice('f-41')).paidOn, paidOn);
@@ -591,7 +591,15 @@ void main() {
 
     test('al quitar la nota, lo demás que decía se queda', () {
       expect(withoutPaymentNote('Factura FE-12', i('FE-12')), '');
-      expect(withoutPaymentNote('Abono. Factura FE-12', i('FE-12')), 'Abono.');
+      expect(withoutPaymentNote('Abono. Factura FE-12', i('FE-12')), 'Abono');
+      // El punto de lo que escribió la persona se queda.
+      for (final note in ['Abono.', 'Abono. Faltan 20 mil.']) {
+        expect(withoutPaymentNote(note, i('FE-12')), note);
+      }
+      expect(
+        withoutPaymentNote('Abono. Faltan 20. Factura FE-12', i('FE-12')),
+        'Abono. Faltan 20.',
+      );
       expect(
         withoutPaymentNote('Factura FE-12. Factura FE-123', i('FE-12')),
         'Factura FE-123',
