@@ -41,6 +41,103 @@ class _FlakyTemplates extends MockInvoiceTemplatesRepository {
   }
 }
 
+/// Un servidor que guarda todo, pero pierde la respuesta del envío [lost].
+class _Lossy {
+  _Lossy(this.lost);
+
+  final int lost;
+  int sent = 0;
+
+  Future<T> reply<T>(Future<T> Function() save) async {
+    final saved = await save();
+    if (sent++ == lost) throw Exception('se perdió la respuesta');
+    return saved;
+  }
+}
+
+class _LossyInvoices extends MockInvoicesRepository {
+  _LossyInvoices(this.net) : super(now: _now, latency: Duration.zero);
+
+  final _Lossy net;
+
+  @override
+  Future<Invoice> create({
+    required String client,
+    required int base,
+    required bool chargesIva,
+    required DateTime due,
+    String? concept,
+    String? number,
+    DateTime? issued,
+    String? requestId,
+  }) => net.reply(
+    () => super.create(
+      client: client,
+      base: base,
+      chargesIva: chargesIva,
+      due: due,
+      concept: concept,
+      number: number,
+      issued: issued,
+      requestId: requestId,
+    ),
+  );
+
+  @override
+  Future<void> delete(String id) => net.reply(() => super.delete(id));
+
+  @override
+  Future<void> restore(Invoice invoice) =>
+      net.reply(() => super.restore(invoice));
+}
+
+class _LossyQuotes extends MockQuotesRepository {
+  _LossyQuotes(this.net) : super(now: _now, latency: Duration.zero);
+
+  final _Lossy net;
+
+  @override
+  Future<void> linkInvoice(String id, String invoiceId) =>
+      net.reply(() => super.linkInvoice(id, invoiceId));
+
+  @override
+  Future<void> reopen(String id) => net.reply(() => super.reopen(id));
+
+  @override
+  Future<void> setStatus(String id, QuoteStatus status) =>
+      net.reply(() => super.setStatus(id, status));
+
+  @override
+  Future<void> delete(String id) => net.reply(() => super.delete(id));
+
+  @override
+  Future<void> restore(Quote quote) => net.reply(() => super.restore(quote));
+}
+
+class _LossyTemplates extends MockInvoiceTemplatesRepository {
+  _LossyTemplates(this.net) : super(now: _now, latency: Duration.zero);
+
+  final _Lossy net;
+
+  @override
+  Future<void> markIssued(String id, {String? invoiceId, DateTime? on}) =>
+      net.reply(() => super.markIssued(id, invoiceId: invoiceId, on: on));
+
+  @override
+  Future<void> release(String id) => net.reply(() => super.release(id));
+
+  @override
+  Future<void> setActive(String id, {required bool active}) =>
+      net.reply(() => super.setActive(id, active: active));
+
+  @override
+  Future<void> delete(String id) => net.reply(() => super.delete(id));
+
+  @override
+  Future<void> restore(InvoiceTemplate template) =>
+      net.reply(() => super.restore(template));
+}
+
 class _World {
   _World({int quotes = 0, int templates = 0})
     : quotes = _FlakyQuotes(quotes),
@@ -254,6 +351,29 @@ void main() {
       expect((await w.template(id)).pendingThisMonth(_now()), isFalse);
     });
 
+    test('eliminar la mensual y, mientras no está, su factura', () async {
+      final w = _World();
+      final id = await w.monthly();
+      final invoice = await w.invoice((await w.billing.registerMonth(id))!);
+      final gone = await w.billing.removeMonthly(await w.template(id));
+      await w.billing.remove(invoice);
+      await w.billing.restoreMonthly(gone);
+      // Si dijera que octubre ya se registró, no habría cómo rehacerla.
+      expect((await w.template(id)).pendingThisMonth(_now()), isTrue);
+      expect(await w.billing.registerMonth(id), isNotNull);
+      expect(await w.of('Cliente Mensual'), hasLength(1));
+    });
+
+    test('lo mismo con una cotización', () async {
+      final w = _World();
+      final invoice = await w.invoice(await w.billing.accept('q-3'));
+      final gone = await w.billing.removeQuote(await w.quote('q-3'));
+      await w.billing.remove(invoice);
+      await w.billing.restoreQuote(gone);
+      expect((await w.quote('q-3')).status, QuoteStatus.sent);
+      expect((await w.quote('q-3')).invoiceId, isNull);
+    });
+
     test('si se eliminó desde otro lado, también se puede rehacer', () async {
       final w = _World();
       final quoted = await w.billing.accept('q-3');
@@ -268,5 +388,132 @@ void main() {
       expect(await w.billing.registerMonth(id), isNotNull);
       expect(await w.of('Cliente Mensual'), hasLength(1));
     });
+  });
+
+  // Si se da por fallido un paso que sí se guardó, lo que sigue es deshacerlo a
+  // medias: la factura se borraba y el mes seguía diciendo que la tenía.
+  group('Si se pierde la respuesta de cualquier paso, queda hecho', () {
+    /// Repite [act] perdiendo una respuesta distinta cada vez, hasta que ya no
+    /// haya más que perder.
+    void losing(
+      String name,
+      Future<void> Function(
+        Billing billing,
+        Future<List<Invoice>> Function() invoices,
+        Future<Quote?> Function() quote,
+        Future<InvoiceTemplate?> Function() monthly,
+      )
+      act,
+    ) => test(name, () async {
+      for (var lost = 0; ; lost++) {
+        final net = _Lossy(lost);
+        final invoices = _LossyInvoices(net);
+        final quotes = _LossyQuotes(net);
+        final templates = _LossyTemplates(net);
+        final made = await templates.create(
+          client: 'Cliente Mensual',
+          concept: 'Hosting',
+          base: 500000,
+          chargesIva: false,
+          dayOfMonth: 10,
+          termDays: 30,
+        );
+        await act(
+          Billing(
+            invoices: invoices,
+            quotes: quotes,
+            templates: templates,
+            now: _now,
+          ),
+          () => currentOf(invoices.watch()),
+          () async =>
+              (await currentOf(quotes.watch()))
+                  .where((q) => q.id == 'q-3')
+                  .firstOrNull,
+          () async =>
+              (await currentOf(templates.watch()))
+                  .where((t) => t.id == made.id)
+                  .firstOrNull,
+        );
+        if (net.sent <= lost) return expect(lost, greaterThan(0));
+      }
+    });
+
+    losing('la factura del mes', (billing, invoices, quote, monthly) async {
+      final id = await billing.registerMonth((await monthly())!.id);
+      expect((await monthly())!.lastInvoiceId, id);
+      expect((await invoices()).where((i) => i.id == id), hasLength(1));
+      expect(
+        (await invoices()).where((i) => i.client == 'Cliente Mensual'),
+        hasLength(1),
+      );
+      // Eliminarla y deshacerlo.
+      final invoice = (await invoices()).firstWhere((i) => i.id == id);
+      final gone = await billing.remove(invoice);
+      expect((await monthly())!.pendingThisMonth(_now()), isTrue);
+      await billing.restore(gone);
+      expect((await monthly())!.lastInvoiceId, id);
+      expect((await invoices()).where((i) => i.id == id), hasLength(1));
+    });
+
+    losing('la de una cotización', (billing, invoices, quote, monthly) async {
+      final id = await billing.accept('q-3');
+      expect((await quote())!.invoiceId, id);
+      expect((await invoices()).where((i) => i.id == id), hasLength(1));
+      await billing.undoAccept('q-3');
+      expect((await quote())!.status, QuoteStatus.sent);
+      expect((await invoices()).where((i) => i.id == id), isEmpty);
+      final again = await billing.accept('q-3');
+      final gone = await billing.remove(
+        (await invoices()).firstWhere((i) => i.id == again),
+      );
+      await billing.restore(gone);
+      expect((await quote())!.invoiceId, again);
+    });
+
+    losing('lo que se decide de una cotización', (
+      billing,
+      invoices,
+      quote,
+      monthly,
+    ) async {
+      final q = (await quote())!;
+      expect(
+        await billing.setStatus(q, QuoteStatus.rejected),
+        QuoteStatus.rejected,
+      );
+      expect((await quote())!.status, QuoteStatus.rejected);
+      final gone = await billing.removeQuote(q);
+      expect(await quote(), isNull);
+      await billing.restoreQuote(gone);
+      expect((await quote())!.status, QuoteStatus.rejected);
+    });
+
+    losing('lo que se decide de una mensual', (
+      billing,
+      invoices,
+      quote,
+      monthly,
+    ) async {
+      final t = (await monthly())!;
+      await billing.setMonthlyActive(t, active: false);
+      expect((await monthly())!.active, isFalse);
+      final gone = await billing.removeMonthly(t);
+      expect(await monthly(), isNull);
+      await billing.restoreMonthly(gone);
+      // Vuelve como estaba y no como se veía.
+      expect((await monthly())!.active, isFalse);
+    });
+  });
+
+  test('rechazar la que se está aceptando no la cambia', () async {
+    final w = _World();
+    final seen = await w.quote('q-3');
+    final accepted = w.billing.accept('q-3');
+    expect(
+      await w.billing.setStatus(seen, QuoteStatus.rejected),
+      QuoteStatus.accepted,
+    );
+    expect((await w.quote('q-3')).invoiceId, await accepted);
   });
 }

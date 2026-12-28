@@ -137,11 +137,20 @@ class _QuoteViewState extends ConsumerState<_QuoteView> with BusyAction {
     final q = _quote;
     final billing = ref.read(billingProvider);
     final lasting = lastingContext(context);
+    var left = status;
     final ok = await runBusy(
-      () => billing.setStatus(q, status),
+      () async => left = await billing.setStatus(q, status),
       failed: failed,
     );
     if (!ok || !lasting.mounted) return;
+    if (left != status) {
+      // La aceptó, salió y volvió antes de que se guardara.
+      return showToast(
+        lasting,
+        'Ya la habías marcado como aceptada. Su factura está en tu lista.',
+        kind: ToastKind.info,
+      );
+    }
     showUndo(
       lasting,
       done,

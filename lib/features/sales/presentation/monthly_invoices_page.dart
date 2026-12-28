@@ -57,12 +57,13 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
       case _MonthlyAction.toggle:
         await _toggle(t);
       case _MonthlyAction.delete:
-        final repo = ref.read(invoiceTemplatesRepositoryProvider);
+        final billing = ref.read(billingProvider);
+        late final InvoiceTemplate gone;
         await removeWithUndo(
           context,
           what: 'la factura mensual de ${t.client}',
-          remove: () => repo.delete(t.id),
-          restore: () => repo.restore(t),
+          remove: () async => gone = await billing.removeMonthly(t),
+          restore: () => billing.restoreMonthly(gone),
         );
     }
   }
@@ -99,11 +100,11 @@ class _RecurringInvoicesPageState extends ConsumerState<RecurringInvoicesPage>
   }
 
   Future<void> _toggle(InvoiceTemplate t) async {
-    final repo = ref.read(invoiceTemplatesRepositoryProvider);
+    final billing = ref.read(billingProvider);
     final lasting = lastingContext(context);
     final ok = await runOrExplain(
       lasting,
-      () => repo.setActive(t.id, active: !t.active),
+      () => billing.setMonthlyActive(t, active: !t.active),
       failed: t.active
           ? 'No pudimos pausarla. Sigue activa.'
           : 'No pudimos reanudarla. Sigue en pausa.',
