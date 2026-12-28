@@ -1194,6 +1194,46 @@ void main() {
       expect(tester.getBottomLeft(result).dy, lessThan(640 - 300));
     });
 
+    testWidgets('el lector la llama por su nombre y no por la cifra', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.simulator, size: phone);
+      String name() {
+        final names = <String>[];
+        void visit(SemanticsNode n) {
+          final d = n.getSemanticsData();
+          if (d.flagsCollection.namesRoute) names.add(d.label);
+          n.visitChildren((c) {
+            visit(c);
+            return true;
+          });
+        }
+
+        visit(
+          tester
+              .binding
+              .renderViews
+              .first
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!,
+        );
+        return names.last;
+      }
+
+      expect(name(), 'Simular una inversión');
+      // Al bajar, la barra sí repite el resultado que quedó arriba.
+      await tester.dragFrom(const Offset(195, 700), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(name(), startsWith('En 5 años, '));
+      expect(name(), endsWith(' pesos'));
+      await tester.dragFrom(const Offset(195, 300), const Offset(0, 900));
+      await tester.pumpAndSettle();
+      expect(name(), 'Simular una inversión');
+      handle.dispose();
+    });
+
     testWidgets('con el dedo se lee otro año', (tester) async {
       await openRoute(tester, Routes.simulator);
       final chart = tester.getRect(find.byType(StepChart));

@@ -59,6 +59,19 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
   bool _seeded = false;
   final _monthlyFocus = FocusNode();
 
+  static const _name = 'Simular una inversión';
+
+  /// Se bajó a los campos: la cifra de arriba ya no se ve.
+  bool _down = false;
+
+  bool _onScroll(ScrollUpdateNotification n) {
+    // Los campos y las opciones también se desplazan, pero por dentro.
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final down = n.metrics.pixels > AppSpace.xs;
+    if (down != _down) setState(() => _down = down);
+    return false;
+  }
+
   @override
   void dispose() {
     _monthlyFocus.dispose();
@@ -91,7 +104,7 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
     final goals = widget.goalId == null ? null : ref.watch(goalsProvider);
     if (goals != null && !goals.hasValue && !goals.failed) {
       return AppPage.sky(
-        title: 'Simular una inversión',
+        title: _name,
         header: const SkySkeleton(chart: AppSpace.xxl, ground: 160),
         children: [
           LoadingRows(
@@ -115,11 +128,10 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
     // Con el teclado abierto, la cifra de arriba queda fuera de la vista.
     final typing =
         MediaQuery.viewInsetsOf(context).bottom > 0 && !growth.isEmpty;
-    return AppPage.sky(
-      // Al bajar a los campos, la barra sigue diciendo el resultado.
-      title: growth.isEmpty
-          ? 'Simular una inversión'
-          : '$when, ${Cop.format(result)}',
+    final page = AppPage.sky(
+      // Al bajar a los campos, la barra sigue diciendo el resultado. Antes no:
+      // con este título el lector dice cómo se llama la pantalla.
+      title: _down && !growth.isEmpty ? '$when, ${Cop.format(result)}' : _name,
       header: GrowthHeader(growth: growth, live: !typing),
       footer: typing ? _LiveResult(when: when, value: result) : null,
       children: [
@@ -206,6 +218,10 @@ class _SimulatorPageState extends ConsumerState<SimulatorPage> {
           ),
         const _Assumptions(),
       ],
+    );
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onScroll,
+      child: page,
     );
   }
 }
