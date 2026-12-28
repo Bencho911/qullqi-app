@@ -66,6 +66,69 @@ List<Notice> _notices({
 );
 
 void main() {
+  group('Una cuenta en rojo', () {
+    Transaction move(
+      String id,
+      int day,
+      int amount, {
+      TransactionKind kind = TransactionKind.expense,
+      TransactionSource source = TransactionSource.manual,
+    }) => Transaction(
+      id: id,
+      title: id,
+      amount: amount,
+      kind: kind,
+      accountId: 'efectivo',
+      categoryId: Categories.other.id,
+      ownership: Ownership.personal,
+      date: DateTime(2026, 10, day),
+      source: source,
+    );
+
+    String idAt(int balance, List<Transaction> transactions) => _notices(
+      accounts: [
+        Account(
+          id: 'efectivo',
+          institution: 'Efectivo',
+          kind: AccountKind.cash,
+          last4: '',
+          ownership: Ownership.personal,
+          balance: balance,
+          status: ConnectionStatus.manual,
+          lastSync: _now,
+        ),
+      ],
+      transactions: transactions,
+    ).single.id;
+
+    test('"Ya lo sé" vale por esa vez', () {
+      const comesIn = TransactionKind.income;
+      final fell = [
+        move('sueldo', 1, 100000, kind: comesIn),
+        move('mercado', 2, 115000),
+      ];
+      final id = idAt(-15000, fell);
+      // Gastar más, o traer un extracto, no es otra caída.
+      expect(idAt(-35000, [...fell, move('taxi', 3, 20000)]), id);
+      expect(
+        idAt(-15000, [
+          ...fell,
+          move('viejo', 3, 90000, source: TransactionSource.imported),
+        ]),
+        id,
+      );
+      // Se recuperó y volvió a caer.
+      expect(
+        idAt(-65000, [
+          ...fell,
+          move('pago', 3, 50000, kind: comesIn),
+          move('arriendo', 4, 100000),
+        ]),
+        isNot(id),
+      );
+    });
+  });
+
   group('La tarjeta con el mínimo cubierto', () {
     test('deja de estar por resolver y dice qué falta para no tener '
         'intereses', () {

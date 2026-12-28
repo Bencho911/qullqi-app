@@ -190,6 +190,23 @@ String maturityNoticeId(Investment i) =>
     'maturity:${i.id}:${_ymd(i.maturity!)}';
 String taxNoticeId(Obligation o) => 'tax:${o.id}';
 
+/// El de una cuenta que se lleva a mano y quedó bajo cero. Vale por esa vez: si
+/// se recupera y vuelve a caer es otro, aunque a este se le haya dicho "Ya lo
+/// sé". Lo distingue el movimiento con que cayó.
+String shortNoticeId(Account a, Iterable<Transaction> transactions) {
+  final own = [
+    for (final t in transactions)
+      // Lo que se trajo de un extracto no movió el saldo.
+      if (t.source != TransactionSource.imported && t.touches(a.id)) t,
+  ]..sort((x, y) => y.date.compareTo(x.date));
+  var balance = a.balance;
+  for (final t in own) {
+    balance -= t.effectOn(a.id);
+    if (balance >= 0) return 'short:${a.id}:${t.id}';
+  }
+  return 'short:${a.id}';
+}
+
 /// Frases sueltas en una sola, con su punto final. Un nombre que termina en
 /// punto ("Estudio Alameda S.A.S.") no agrega otro.
 String fullSentences(List<String> parts) {
@@ -251,7 +268,7 @@ List<Notice> buildNotices({
     for (final a in accounts)
       if (a.isManual && !a.isCard && a.balance < 0 && visible(a.ownership))
         Notice(
-          id: 'short:${a.id}',
+          id: shortNoticeId(a, transactions),
           kind: null,
           title: '${a.shortName} está en rojo por ${Cop.format(-a.balance)}',
           body:
