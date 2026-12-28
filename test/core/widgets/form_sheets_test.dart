@@ -108,7 +108,7 @@ void main() {
       expect(field.top, greaterThan(0));
       expect(field.bottom, lessThan(390 - 209));
       // Lo escrito sigue ahí, y el botón también, más abajo.
-      expect(find.text('Mariana'), findsOneWidget);
+      expect(tester.widget<EditableText>(name).controller.text, 'Mariana');
       await tester.ensureVisible(button);
       await tester.pumpAndSettle();
       expect(button.hitTestable(), findsOneWidget);
