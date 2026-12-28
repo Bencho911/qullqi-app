@@ -140,6 +140,23 @@ void main() {
       expect(_keys('300,509', cents: true), '300,50');
     });
 
+    test('lo que se pega después de la coma no pasa a los pesos', () {
+      TextEditingValue paste(String cents) =>
+          const CopInputFormatter(withCents: true).formatEditUpdate(
+            const TextEditingValue(
+              text: '16,',
+              selection: TextSelection.collapsed(offset: 3),
+            ),
+            TextEditingValue(
+              text: '16,$cents',
+              selection: TextSelection.collapsed(offset: 3 + cents.length),
+            ),
+          );
+      expect(paste('75').text, '16,75');
+      // Más de dos no son centavos: no se pega nada, en vez de 167.533.
+      expect(paste('7533').text, '16,');
+    });
+
     test('el punto también sirve: hay teclados que no traen la coma', () {
       expect(_keys('300.50', cents: true), '300,50');
       expect(_keys('1250.5', cents: true), '1.250,5');

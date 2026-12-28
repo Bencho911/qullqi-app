@@ -313,7 +313,11 @@ class CopInputFormatter extends TextInputFormatter {
     final replaced = oldValue.selection.isValid
         ? oldValue.selection.end - oldValue.selection.start
         : 0;
-    if (raw.length - (oldValue.text.length - replaced) > 1) {
+    // Después de la coma van centavos, también si se pegan.
+    final inCents =
+        oldValue.selection.isValid &&
+        oldValue.selection.textBefore(oldValue.text).contains(',');
+    if (!inCents && raw.length - (oldValue.text.length - replaced) > 1) {
       final typed = _withoutOwnDots(
         oldValue,
         raw,
