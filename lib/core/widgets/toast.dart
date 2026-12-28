@@ -76,7 +76,6 @@ void showToast(
       return;
     }
   }
-  final c = context.colors;
   final hasAction = actionLabel != null;
   final keyboard =
       FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
@@ -92,11 +91,6 @@ void showToast(
     onAction?.call();
   }
 
-  final text = Text(
-    message,
-    semanticsLabel: Cop.spokenIn(message),
-    style: AppTypography.strong.copyWith(color: c.page),
-  );
   final undoes = actionLabel == _undoLabel;
   // Donde suele haber teclado, el aviso dice con qué se deshace. En un teléfono
   // le quitaría lugar al mensaje.
@@ -104,29 +98,6 @@ void showToast(
       undoes &&
       keyboard &&
       MediaQuery.sizeOf(context).width > AppSize.contentMax;
-  final button = !hasAction
-      ? null
-      : TextButton(
-          style: TextButton.styleFrom(foregroundColor: c.page),
-          onPressed: act,
-          child: !hint
-              ? Text(actionLabel)
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: AppSpace.xs,
-                  children: [
-                    Text(actionLabel),
-                    Text(
-                      context.isApple ? 'Cmd+Z' : 'Ctrl+Z',
-                      style: AppTypography.small.copyWith(color: c.page),
-                    ),
-                  ],
-                ),
-        );
-  final action = undoes ? _UndoKeys(onUndo: act, child: button!) : button;
-  // Con texto grande la acción baja a su propia línea en vez de apretar el
-  // mensaje.
-  final stacked = action != null && isLargeText(context);
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -148,44 +119,111 @@ void showToast(
           largeText: isLargeText(context),
         ),
         showCloseIcon: assisted,
-        closeIconColor: c.page,
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSize.touch),
-          child: Row(
-            children: [
-              ExcludeSemantics(
-                child: Icon(
-                  switch (kind) {
-                    ToastKind.done => AppIcons.success,
-                    ToastKind.failed => AppIcons.error,
-                    ToastKind.info => AppIcons.info,
-                  },
-                  size: AppSize.icon,
-                  color: c.page,
-                ),
-              ),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: stacked
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: AppSpace.xs),
-                          text,
-                          Transform.translate(
-                            offset: const Offset(-AppSpace.sm, 0),
-                            child: action,
-                          ),
-                        ],
-                      )
-                    : text,
-              ),
-              if (action != null && !stacked) action,
-            ],
-          ),
+        content: _ToastBody(
+          message,
+          kind: kind,
+          actionLabel: actionLabel,
+          onAction: act,
+          undoes: undoes,
+          hint: hint,
         ),
       ),
     );
+}
+
+/// Lo que dice el aviso y su botón. Toma los colores al dibujarse: si se cambia
+/// de día a noche con el aviso a la vista, se sigue leyendo.
+class _ToastBody extends StatelessWidget {
+  const _ToastBody(
+    this.message, {
+    required this.kind,
+    required this.actionLabel,
+    required this.onAction,
+    required this.undoes,
+    required this.hint,
+  });
+
+  final String message;
+  final ToastKind kind;
+  final String? actionLabel;
+  final VoidCallback onAction;
+
+  /// "Deshacer" también responde al teclado.
+  final bool undoes;
+
+  /// Dice con qué tecla se deshace.
+  final bool hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = actionLabel;
+    final text = Text(
+      message,
+      semanticsLabel: Cop.spokenIn(message),
+      style: AppTypography.strong.copyWith(color: c.page),
+    );
+    final button = label == null
+        ? null
+        : TextButton(
+            style: TextButton.styleFrom(foregroundColor: c.page),
+            onPressed: onAction,
+            child: !hint
+                ? Text(label)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: AppSpace.xs,
+                    children: [
+                      Text(label),
+                      Text(
+                        context.isApple ? 'Cmd+Z' : 'Ctrl+Z',
+                        style: AppTypography.small.copyWith(color: c.page),
+                      ),
+                    ],
+                  ),
+          );
+    final action = undoes
+        ? _UndoKeys(onUndo: onAction, child: button!)
+        : button;
+    // Con texto grande la acción baja a su propia línea en vez de apretar el
+    // mensaje.
+    final stacked = action != null && isLargeText(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppSize.touch),
+      child: Row(
+        children: [
+          ExcludeSemantics(
+            child: Icon(
+              switch (kind) {
+                ToastKind.done => AppIcons.success,
+                ToastKind.failed => AppIcons.error,
+                ToastKind.info => AppIcons.info,
+              },
+              size: AppSize.icon,
+              color: c.page,
+            ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: stacked
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: AppSpace.xs),
+                      text,
+                      Transform.translate(
+                        offset: const Offset(-AppSpace.sm, 0),
+                        child: action,
+                      ),
+                    ],
+                  )
+                : text,
+          ),
+          if (action != null && !stacked) action,
+        ],
+      ),
+    );
+  }
 }
 
 /// Ctrl + Z (Cmd + Z en Apple) deshace mientras el aviso está a la vista: con

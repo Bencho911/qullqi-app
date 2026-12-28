@@ -42,6 +42,8 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   /// Firma de lo último programado, para no reprogramar lo mismo.
   String? _lastPlan;
 
+  final _toasts = GlobalKey<ScaffoldMessengerState>();
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +80,10 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
       ..listenManual(sessionProvider, (_, next) {
         if (next.status != SessionStatus.unlocked) {
           unawaited(ref.read(widgetBridgeProvider).clear());
+        }
+        // Ni queda a la vista el último aviso, con su "Deshacer".
+        if (next.status == SessionStatus.signedOut) {
+          _toasts.currentState?.clearSnackBars();
         }
       })
       ..listenManual(reminderPlanProvider, (_, plan) {
@@ -203,6 +209,7 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Inti',
+      scaffoldMessengerKey: _toasts,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

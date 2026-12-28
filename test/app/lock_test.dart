@@ -10,10 +10,13 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/account_request.dart';
 import 'package:inti/features/auth/presentation/lock_page.dart';
 import 'package:inti/features/reminders/data/local_notifier.dart';
 
+import '../helpers/money_flows.dart';
 import '../helpers/pump.dart';
+import '../helpers/screens/movimientos.dart' show cannotAdd;
 
 void _lock(ProviderContainer c) => c.read(sessionProvider.notifier).lock();
 void _unlock(ProviderContainer c) => c.read(sessionProvider.notifier).unlock();
@@ -145,6 +148,46 @@ void main() {
     expect(undone, 1);
   });
 
+  testWidgets('lo que falló mientras estaba bloqueada se lee al volver', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester, overrides: [cannotAdd]);
+    await push(tester, container, Routes.addExpense);
+    await typeAmount(tester, '85400');
+    await tester.tap(find.text('Registrar gasto').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(InlineNotice), findsOneWidget);
+    _lock(container);
+    await tester.pumpAndSettle();
+    // Escribir el PIN no es haberla leído.
+    await tester.tap(find.text('7').hitTestable());
+    await tester.pumpAndSettle();
+    _unlock(container);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('No pudimos guardar el gasto').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('al cerrar la sesión no queda a la vista el último aviso', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    showToast(
+      tester.element(find.byType(AppPage).first),
+      'Ocultamos tu negocio',
+      actionLabel: 'Deshacer',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsOneWidget);
+    unawaited(container.read(sessionProvider.notifier).signOut());
+    await tester.pumpAndSettle();
+    expect(find.text('Crear cuenta'), findsOneWidget);
+    expect(find.text('Deshacer'), findsNothing);
+  });
+
   testWidgets('lo que se abre estando bloqueada espera debajo', (tester) async {
     final container = await pumpApp(tester, lockOnStart: true);
     expect(find.byType(LockPage), findsOneWidget);
@@ -155,6 +198,62 @@ void main() {
     _unlock(container);
     await tester.pumpAndSettle();
     expect(find.text('Avisos'), findsWidgets);
+  });
+
+  testWidgets(
+    'lo que quedó guardado con la app en el fondo no se abre otra vez '
+    'al desbloquear',
+    (tester) async {
+      final container = await pumpApp(
+        tester,
+        latency: const Duration(seconds: 1),
+      );
+      await push(tester, container, Routes.addExpense);
+      // Que carguen las cuentas.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await typeAmount(tester, '4200');
+      await tester.tap(find.text('Registrar gasto').last);
+      await tester.pump(const Duration(milliseconds: 50));
+      final go = tester.binding.handleAppLifecycleStateChanged;
+      go(AppLifecycleState.inactive);
+      go(AppLifecycleState.hidden);
+      go(AppLifecycleState.paused);
+      // En el fondo no se dibuja: la respuesta llega sin un solo cuadro.
+      await tester.binding.delayed(const Duration(seconds: 30));
+      expect(manualOf(container).where((t) => t.amount == 4200), hasLength(1));
+      go(AppLifecycleState.hidden);
+      go(AppLifecycleState.inactive);
+      _lock(container);
+      go(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(LockPage), findsOneWidget);
+      _unlock(container);
+      await tester.pumpAndSettle();
+      expect(container.read(routerProvider).state.uri.toString(), Routes.home);
+      expect(find.text('Deshacer'), findsOneWidget);
+    },
+  );
+
+  testWidgets('bloquearse no deja sin respuesta a quien pidió una cuenta', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    final router = container.read(routerProvider);
+    String? answer;
+    unawaited(
+      router
+          .push<String>(Routes.manualAccount, extra: const AccountRequest())
+          .then((id) => answer = id),
+    );
+    await tester.pumpAndSettle();
+    _lock(container);
+    await tester.pumpAndSettle();
+    _unlock(container);
+    await tester.pumpAndSettle();
+    router.pop('cuenta-nueva');
+    await tester.pumpAndSettle();
+    expect(answer, 'cuenta-nueva');
   });
 
   testWidgets('bloquear no borra los recordatorios programados', (

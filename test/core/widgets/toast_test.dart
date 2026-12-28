@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/core/theme/theme_mode.dart';
 import 'package:inti/core/widgets/widgets.dart';
 
 import '../../helpers/actions.dart';
@@ -95,6 +100,50 @@ void main() {
       expect(done, ['Deshacer']);
     });
   }
+
+  testWidgets('si se cambia de día a noche, el aviso se sigue leyendo', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    showToast(
+      tester.element(find.byType(AppPage).first),
+      'Eliminamos la factura F-0042',
+      actionLabel: 'Deshacer',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    double contrast(String text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byType(SnackBar), matching: find.text(text)),
+      );
+      final back = tester
+          .widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(SnackBar),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color!;
+      final (a, b) = (
+        paragraph.text.style!.color!.computeLuminance(),
+        back.computeLuminance(),
+      );
+      return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
+    }
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      unawaited(container.read(themeModeProvider.notifier).select(mode));
+      await tester.pumpAndSettle();
+      expect(
+        contrast('Eliminamos la factura F-0042'),
+        greaterThan(4.5),
+        reason: mode.name,
+      );
+      expect(contrast('Deshacer'), greaterThan(4.5), reason: mode.name);
+    }
+  });
 
   testWidgets('en un campo, Ctrl + Z deshace lo escrito', (tester) async {
     final done = await _pump(tester);

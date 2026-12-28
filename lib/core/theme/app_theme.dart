@@ -243,6 +243,7 @@ abstract final class AppTheme {
         backgroundColor: c.ink,
         contentTextStyle: AppTypography.strong.copyWith(color: c.page),
         actionTextColor: c.page,
+        closeIconColor: c.page,
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.objectAll),
         insetPadding: const EdgeInsets.all(AppSpace.md),
         elevation: 0,
