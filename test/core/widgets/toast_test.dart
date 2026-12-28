@@ -110,6 +110,40 @@ void main() {
       expect(undone, 1);
     });
 
+    testWidgets('si esa hoja abre otra, también la espera', (tester) async {
+      late BuildContext page;
+      await pumpScreen(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) {
+              page = context;
+              return TextButton(
+                onPressed: () async {
+                  for (final title in ['¿De quién es?', '¿Con todo?']) {
+                    await showAppSheet<void>(
+                      context,
+                      title: title,
+                      builder: (_) => const Text('Nequi'),
+                    );
+                  }
+                },
+                child: const Text('Abrir'),
+              );
+            },
+          ),
+        ),
+      );
+      await tapText(tester, 'Abrir');
+      showToast(page, 'Eliminamos el gasto', actionLabel: 'Deshacer');
+      await closeSheet(tester);
+      expect(find.text('¿Con todo?'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      await closeSheet(tester);
+      expect(find.text('Eliminamos el gasto'), findsOneWidget);
+    });
+
     testWidgets('no sale si después se empezó otra cosa', (tester) async {
       await openSheet(tester);
       showToast(page, 'Eliminamos el gasto', actionLabel: 'Deshacer');

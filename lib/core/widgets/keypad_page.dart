@@ -28,7 +28,7 @@ import 'package:inti/core/widgets/step_switcher.dart';
 /// Sin internet lo dice en la franja del pie. Lo que no se pudo hacer sale
 /// debajo de los datos y no en el aviso breve, que se va solo. El aviso de lo
 /// que se hizo antes puede llegar con ella abierta: sale encima del teclado y
-/// no sobre sus teclas.
+/// no sobre sus teclas. Si ahí no cabe, espera a que se cierre.
 class KeypadPage extends ConsumerStatefulWidget {
   const KeypadPage({
     required this.title,
@@ -104,39 +104,42 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
   ///
   /// Se quita al volver a tocar, así que nadie puede deslizarlo para leer el
   /// resto: con la letra muy grande, se ajusta entero al lugar que hay.
-  Widget _withFailure(Widget child, {EdgeInsets padding = EdgeInsets.zero}) =>
-      LayoutBuilder(
-        builder: (context, box) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, room) => Offstage(
-                  // La mitad de un control parece dañada: si no cabe uno, es
-                  // mejor nada por un momento. El lector sí llega a todos.
-                  offstage:
-                      room.maxHeight < AppSize.touch &&
-                      !MediaQuery.accessibleNavigationOf(context),
-                  child: child,
-                ),
-              ),
+  Widget _withFailure(
+    Widget child, {
+    required bool crowded,
+    EdgeInsets padding = EdgeInsets.zero,
+  }) => LayoutBuilder(
+    builder: (context, box) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, room) => Offstage(
+              // La mitad de un control parece dañada: si no cabe uno, es
+              // mejor nada por un momento. El lector sí llega a todos.
+              offstage:
+                  room.maxHeight < AppSize.touch &&
+                  !MediaQuery.accessibleNavigationOf(context),
+              child: child,
             ),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: box.maxHeight),
-              child: Padding(
-                padding: padding,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: SizedBox(
-                    width: math.max(0, box.maxWidth - padding.horizontal),
-                    child: FailureInSheet(key: _failure),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-      );
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: box.maxHeight),
+          child: Padding(
+            padding: padding,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: math.max(0, box.maxWidth - padding.horizontal),
+                child: FailureInSheet(key: _failure, crowded: crowded),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -239,6 +242,7 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
                     children: [
                       Expanded(
                         child: _withFailure(
+                          crowded: true,
                           padding: EdgeInsets.only(left: safe.left),
                           _FieldList(
                             padding: EdgeInsets.only(left: safe.left),
@@ -274,6 +278,7 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
         ),
       );
     }
+    final toast = _maxToast * scaler.scale(1);
     return Scaffold(
       appBar: bar,
       bottomNavigationBar: withOfflineNote(ref, child: cta),
@@ -283,7 +288,7 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
         width: 1,
         height: NumberPad.heightOf(context),
       ),
-      floatingActionButtonLocation: _OnKeypad(_maxToast * scaler.scale(1)),
+      floatingActionButtonLocation: _OnKeypad(toast),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -296,6 +301,11 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
 
             // Lo que deja el teclado para el cielo y los datos.
             final rest = box.maxHeight - NumberPad.heightOf(context);
+            final crowded = !_OnKeypad.fits(
+              rest,
+              above: MediaQuery.paddingOf(context).top + kToolbarHeight,
+              toast: toast,
+            );
             final below = w.belowAmount == null
                 ? 0.0
                 : AppSize.touch + AppSpace.md;
@@ -324,6 +334,7 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
                       children: [
                         Expanded(
                           child: _withFailure(
+                            crowded: crowded,
                             padding: gutter,
                             LayoutBuilder(
                               builder: (context, top) => _skyAndFields(
@@ -342,6 +353,7 @@ class _KeypadPageState extends ConsumerState<KeypadPage> {
                       ],
                     )
                   : _withFailure(
+                      crowded: crowded,
                       padding: gutter,
                       _FieldList(
                         padding: gutter,
@@ -409,12 +421,19 @@ class _OnKeypad extends FloatingActionButtonLocation {
 
   final double toast;
 
+  /// Si caben los datos y un aviso de [toast] de alto en lo que deja el
+  /// teclado: [rest], con [above] de barra encima.
+  static bool fits(
+    double rest, {
+    required double above,
+    required double toast,
+  }) => rest >= _KeypadPageState._minFields && above + rest >= toast;
+
   @override
   Offset getOffset(ScaffoldPrelayoutGeometry g) {
     final top = g.contentBottom - g.floatingActionButtonSize.height;
-    final fits =
-        top >= toast && top - g.contentTop >= _KeypadPageState._minFields;
-    return Offset(0, fits ? top : g.contentBottom);
+    final roomy = fits(top - g.contentTop, above: g.contentTop, toast: toast);
+    return Offset(0, roomy ? top : g.contentBottom);
   }
 
   @override

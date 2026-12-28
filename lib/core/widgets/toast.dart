@@ -65,7 +65,8 @@ int _actions = 0;
 /// dos veces.
 ///
 /// Si hay una hoja al frente sale cuando se cierre: detrás de ella pasaría su
-/// tiempo sin que nadie lo viera, con su "Deshacer".
+/// tiempo sin que nadie lo viera, con su "Deshacer". Lo mismo en una pantalla
+/// donde solo cabría encima de las teclas.
 void showToast(
   BuildContext context,
   String message, {
@@ -92,16 +93,26 @@ void showToast(
       return;
     }
   }
-  if (FailureInSheet.covering case final sheet?) {
-    final action = _actions;
-    return unawaited(
-      sheet.popped.then((_) {
-        if (!context.mounted || action != _actions) return;
-        _show(context, message, kind, actionLabel, onAction);
-      }),
-    );
+  if (FailureInSheet.covering == null) {
+    return _show(context, message, kind, actionLabel, onAction);
   }
-  _show(context, message, kind, actionLabel, onAction);
+  final action = _actions;
+  unawaited(
+    _untilClear().then((_) {
+      if (!context.mounted || action != _actions) return;
+      _show(context, message, kind, actionLabel, onAction);
+    }),
+  );
+}
+
+/// Hasta que no quede nada al frente que lo tape. La hoja que se cierra puede
+/// abrir otra enseguida: se sabe en el cuadro siguiente.
+Future<void> _untilClear() async {
+  final front = FailureInSheet.covering;
+  if (front == null) return;
+  await front.popped;
+  await WidgetsBinding.instance.endOfFrame;
+  await _untilClear();
 }
 
 void _show(

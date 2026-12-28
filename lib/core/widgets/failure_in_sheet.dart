@@ -8,7 +8,11 @@ import 'package:inti/core/widgets/notice.dart';
 /// con ella al frente. El aviso breve sale en la pantalla de atrás: con la hoja
 /// encima, ni se ve ni se oye; y sobre un teclado de números lo taparía.
 class FailureInSheet extends StatefulWidget {
-  const FailureInSheet({super.key});
+  const FailureInSheet({super.key, this.crowded = false});
+
+  /// En esta pantalla no hay dónde poner el aviso breve sin tapar algo que se
+  /// está tocando (un teclado de números hasta el borde).
+  final bool crowded;
 
   static final List<_FailureInSheetState> _open = [];
 
@@ -26,12 +30,14 @@ class FailureInSheet extends StatefulWidget {
     return sheet != null;
   }
 
-  /// La hoja que está al frente y tapa la pantalla de atrás, si hay. Una
-  /// pantalla de monto no tapa nada: es ella misma la que muestra los avisos.
+  /// Lo que está al frente y no deja mostrar el aviso breve, si hay: una hoja,
+  /// que lo tapa, o una pantalla [crowded]. Las demás pantallas de monto lo
+  /// muestran ellas mismas.
   static ModalRoute<void>? get covering => _open
-      .map((s) => ModalRoute.of(s.context))
-      .where((r) => r is PopupRoute && r.isCurrent)
-      .lastOrNull;
+      .map((s) => (ModalRoute.of(s.context), s.widget.crowded))
+      .where((s) => (s.$1?.isCurrent ?? false) && (s.$1 is PopupRoute || s.$2))
+      .lastOrNull
+      ?.$1;
 
   @override
   State<FailureInSheet> createState() => _FailureInSheetState();

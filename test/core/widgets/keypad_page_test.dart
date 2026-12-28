@@ -437,6 +437,44 @@ void main() {
     });
   }
 
+  // Acostado, a media pantalla o con la letra al doble puede no haber dónde
+  // ponerlo: ahí espera a que se cierre.
+  for (final (size, scale, waits) in [
+    (const Size(844, 390), 1.0, true),
+    (const Size(390, 440), 1.0, false),
+    (const Size(390, 400), 1.0, true),
+    (const Size(360, 640), 2.0, false),
+    (const Size(320, 568), 2.0, true),
+  ]) {
+    testWidgets('un aviso que llega tarde nunca queda sobre las teclas '
+        '(${size.width}×${size.height}, x$scale)', (tester) async {
+      final container = await openAt(
+        tester,
+        Routes.addExpense,
+        size: size,
+        textScale: scale,
+      );
+      showToast(
+        lastingContext(tester.element(find.byType(NumberPad))),
+        'Eliminamos Mercado del barrio',
+        actionLabel: 'Deshacer',
+        onAction: () {},
+      );
+      await tester.pumpAndSettle();
+      if (waits) {
+        expect(find.byType(SnackBar), findsNothing);
+      } else {
+        expect(
+          tester.getRect(find.byType(SnackBar)).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(NumberPad)).top + 1),
+        );
+      }
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Deshacer').hitTestable(), findsOneWidget);
+    });
+  }
+
   testWidgets('el aviso breve nunca tapa el botón', (tester) async {
     await pumpScreen(tester, const _Expense());
     await tester.tap(find.text('Guardar gasto'));
