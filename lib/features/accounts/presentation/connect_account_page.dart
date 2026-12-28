@@ -181,7 +181,8 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
   /// contesta se puede elegir otro.
   Future<String> Function() _ask(AccountsRepository repo) {
     final (bank, id) = (_bank!, _requestId);
-    final (ownership, payments) = (_ownership, _payments);
+    final (ownership, payments, key) = (_ownership, _payments, _key);
+    final mine = ++key.asked;
     return () async {
       final account = await repo.connect(
         bank,
@@ -189,9 +190,9 @@ class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
         ownership: ownership,
         requestId: id,
       );
-      // Si ya la había pedido con otras respuestas, valen las de ahora: la de
-      // una pantalla que se cerró no cambia nada.
-      if (!mounted) return account.id;
+      // Si ya la había pedido con otras respuestas, valen las últimas, aunque
+      // ya no esté mirando.
+      if (mine != key.asked) return account.id;
       if (account.ownership != ownership) {
         await repo.setOwnership(account.id, ownership);
       }

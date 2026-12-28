@@ -375,6 +375,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Conectar BBVA').last);
       await tester.pump();
+      // También si se vuelve a ir antes de que conteste.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Ver tus cuentas');
       bank.answer.complete();
       await tester.pumpAndSettle();
       expect(find.text('Conectamos BBVA'), findsWidgets);

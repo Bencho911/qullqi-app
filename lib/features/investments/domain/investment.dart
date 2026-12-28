@@ -148,6 +148,7 @@ class Investment {
   }
 
   Investment copyWith({
+    Ownership? ownership,
     int? invested,
     int? value,
     DateTime? openedOn,
@@ -159,7 +160,7 @@ class Investment {
     id: id,
     name: name,
     kind: kind,
-    ownership: ownership,
+    ownership: ownership ?? this.ownership,
     invested: invested ?? this.invested,
     value: value ?? this.value,
     openedOn: openedOn ?? this.openedOn,

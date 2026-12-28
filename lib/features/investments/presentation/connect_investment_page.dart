@@ -126,15 +126,44 @@ class _ConnectInvestmentPageState extends ConsumerState<ConnectInvestmentPage> {
     });
     unawaited(
       _call.run<List<Investment>>(
-        () => ref
-            .read(investmentsRepositoryProvider)
-            .connect(source, ownership: _ownership, requestId: _requestId),
+        _ask(source),
         onDone: _succeed,
         onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
         onLimit: _giveUp,
         onAway: tellFromAway(context, source.name, key: _key),
       ),
     );
+  }
+
+  /// Si ya se habían pedido y ahora dice que son de la otra parte, vale lo
+  /// último.
+  Future<List<Investment>> Function() _ask(InvestmentSource source) {
+    final repo = ref.read(investmentsRepositoryProvider);
+    final (ownership, id, key) = (_ownership, _requestId, _key);
+    final mine = ++key.asked;
+    return () async {
+      final made = await repo.connect(
+        source,
+        ownership: ownership,
+        requestId: id,
+      );
+      if (mine != key.asked) return made;
+      return [
+        for (final i in made)
+          if (i.ownership == ownership)
+            i
+          else
+            await _pass(repo, i.copyWith(ownership: ownership)),
+      ];
+    };
+  }
+
+  static Future<Investment> _pass(
+    InvestmentsRepository repo,
+    Investment i,
+  ) async {
+    await repo.update(i);
+    return i;
   }
 
   void _succeed(List<Investment> created) {

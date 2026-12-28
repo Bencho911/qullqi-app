@@ -1106,8 +1106,9 @@ void main() {
         overrides: [_fund(fund)],
       );
       final before = container.read(investmentsProvider).requireValue.length;
-      Future<void> connect() async {
+      Future<void> connect({bool business = false}) async {
         await tapText(tester, 'Davivienda');
+        if (business) await tapText(tester, 'Negocio');
         await accept(tester);
         await tester.tap(find.text('Conectar Davivienda').last);
         await tester.pump();
@@ -1121,14 +1122,17 @@ void main() {
         container.read(routerProvider).push<void>(Routes.connectInvestment),
       );
       await tester.pumpAndSettle();
-      await connect();
+      await connect(business: true);
       fund.hold!.complete();
       await tester.pumpAndSettle();
       expect(find.text('Conectamos Davivienda'), findsWidgets);
       expect(fund.calls.where((c) => c.startsWith('connect')), hasLength(2));
+      final now = container.read(investmentsProvider).requireValue;
+      expect(now, hasLength(before + 1));
+      // Vale lo último que respondió.
       expect(
-        container.read(investmentsProvider).requireValue,
-        hasLength(before + 1),
+        now.singleWhere((i) => i.institution == 'Davivienda').ownership,
+        Ownership.business,
       );
     });
 
