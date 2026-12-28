@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -54,9 +55,20 @@ class CategoryRulesNotifier extends Notifier<List<CategoryRule>> {
     await _save();
   }
 
-  /// Deja las reglas como estaban antes de un cambio (para "Deshacer").
-  Future<void> restore(List<CategoryRule> rules) async {
-    state = rules;
+  /// Deshace el cambio que llevó las reglas de [before] a [after]: lo que quitó
+  /// vuelve a su lugar y lo que puso se va. Las demás quedan como estén ahora:
+  /// mientras tanto se pudo eliminar otra.
+  Future<void> undo({
+    required List<CategoryRule> before,
+    required List<CategoryRule> after,
+  }) async {
+    final added = after.where((r) => !before.contains(r)).toSet();
+    final next = state.where((r) => !added.contains(r)).toList();
+    for (final (i, r) in before.indexed) {
+      if (after.contains(r) || next.any((n) => n.id == r.id)) continue;
+      next.insert(math.min(i, next.length), r);
+    }
+    state = next;
     await _save();
   }
 }

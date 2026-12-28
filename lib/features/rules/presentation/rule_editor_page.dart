@@ -93,6 +93,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
       );
     }, failed: 'No pudimos guardar la regla. Intenta de nuevo.');
     if (!ok || !mounted) return;
+    final after = ref.read(categoryRulesProvider);
     context.finish();
     if (!lasting.mounted) return;
     final what = _editing == null ? 'Creamos' : 'Cambiamos';
@@ -111,7 +112,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
               ? t.copyWith(categoryId: was[t.id])
               : t,
         );
-        await notifier.restore(before);
+        await notifier.undo(before: before, after: after);
       },
       undone: affected.isEmpty
           ? 'Tus reglas quedaron como estaban'
@@ -125,13 +126,14 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     final notifier = ref.read(categoryRulesProvider.notifier);
     final before = ref.read(categoryRulesProvider);
     unawaited(notifier.remove(rule.id));
+    final after = ref.read(categoryRulesProvider);
     // Sin pasar por "¿Descartar?": ya se decidió.
     context.finish();
     if (!lasting.mounted) return;
     showUndo(
       lasting,
       'Eliminamos la regla de ${rule.keyword}',
-      undo: () => notifier.restore(before),
+      undo: () => notifier.undo(before: before, after: after),
       undone: 'La regla de ${rule.keyword} sigue activa',
     );
   }

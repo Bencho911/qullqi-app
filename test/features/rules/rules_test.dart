@@ -317,6 +317,25 @@ void main() {
       expect(container.read(categoryRulesProvider), isEmpty);
     });
 
+    testWidgets('deshacer una no devuelve otra que se eliminó después', (
+      tester,
+    ) async {
+      final container = await openRoute(tester, Routes.rules);
+      final rules = container.read(categoryRulesProvider.notifier);
+      List<String> words() => [
+        for (final r in container.read(categoryRulesProvider)) r.keyword,
+      ];
+      for (final word in ['Rappi', 'Uber', 'Netflix']) {
+        await rules.add(keyword: word, categoryId: 'salidas');
+      }
+      final before = container.read(categoryRulesProvider);
+      await rules.remove('uber');
+      final after = container.read(categoryRulesProvider);
+      await rules.remove('netflix');
+      await rules.undo(before: before, after: after);
+      expect(words(), ['Rappi', 'Uber']);
+    });
+
     testWidgets('no aplicar a lo anterior deja los movimientos como están', (
       tester,
     ) async {
