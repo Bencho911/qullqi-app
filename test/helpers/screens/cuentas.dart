@@ -23,6 +23,11 @@ import 'app_screen.dart';
 final List<AppScreen> accountScreens = [
   const AppScreen('18-cuentas', Routes.accounts),
   AppScreen(
+    '18b-cuentas-tarjeta-a-favor',
+    Routes.accounts,
+    overrides: [_accounts(withCredit)],
+  ),
+  AppScreen(
     '19-cuentas-vacio',
     Routes.accounts,
     overrides: [accountsAre(() => Stream.value(const []))],
@@ -138,6 +143,11 @@ final List<AppScreen> accountScreens = [
     '32b-tarjeta-cubierta',
     Routes.account('visa'),
     overrides: [_accounts(withMinimumPaid)],
+  ),
+  AppScreen(
+    '32c-tarjeta-a-favor',
+    Routes.account('visa'),
+    overrides: [_accounts(withCredit)],
   ),
   const AppScreen('33-conectar', Routes.connectAccount),
   AppScreen(
@@ -266,6 +276,13 @@ AccountsRepository withCash() {
 AccountsRepository withMinimumPaid() {
   final repo = _bank();
   unawaited(repo.applyDelta('visa', 180000));
+  return repo;
+}
+
+/// La Visa pagada de más: el banco le quedó debiendo a la persona.
+AccountsRepository withCredit() {
+  final repo = _bank();
+  unawaited(repo.applyDelta('visa', 1500000));
   return repo;
 }
 

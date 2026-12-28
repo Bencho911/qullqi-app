@@ -115,6 +115,10 @@ class Account {
   /// Deuda de la tarjeta (0 en cuentas).
   int get debt => isCard && balance > 0 ? balance : 0;
 
+  /// Lo que la tarjeta te quedó debiendo: pagaste de más, o te devolvieron una
+  /// compra que ya habías pagado. 0 si no hay nada a favor, y en cuentas.
+  int get credit => isCard && balance < 0 ? -balance : 0;
+
   /// Cupo libre de la tarjeta.
   int get availableCredit => isCard ? (creditLimit ?? 0) - debt : 0;
 

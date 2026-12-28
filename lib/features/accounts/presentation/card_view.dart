@@ -57,9 +57,11 @@ class CardView extends ConsumerWidget {
             semanticLabel: '${a.spokenName}. ${a.institution}',
           ),
           Figure(
-            label: 'Debes',
-            value: a.debt,
-            caption: a.debt == 0
+            label: a.credit > 0 ? 'A tu favor' : 'Debes',
+            value: a.credit > 0 ? a.credit : a.debt,
+            caption: a.credit > 0
+                ? 'No debes nada. Lo próximo que compres sale primero de ahí.'
+                : a.debt == 0
                 ? 'No debes nada en esta tarjeta.'
                 : limit == 0
                 ? null
