@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/check_first.dart';
+import 'package:inti/features/business/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 
@@ -16,11 +17,12 @@ Future<void> askTaxDocument(BuildContext context) async {
   // Antes de abrir la hoja: quien la pide puede dejar de estar.
   final page = Scrollable.maybeOf(context);
   final duration = AppMotion.of(context, AppMotion.standard);
-  final saved = await showAppSheet<bool>(
+  final action = SheetAction('Ver mis fechas', busyLabel: 'Guardando…');
+  final saved = await showFormSheet<bool>(
     context,
     title: 'Tu documento',
-    guarded: true,
-    builder: (context) => const _DocumentForm(),
+    action: action,
+    builder: (_) => _DocumentForm(action),
   );
   if (!(saved ?? false) || page == null || !page.mounted) return;
   if (duration == Duration.zero) return page.position.jumpTo(0);
@@ -28,7 +30,9 @@ Future<void> askTaxDocument(BuildContext context) async {
 }
 
 class _DocumentForm extends ConsumerStatefulWidget {
-  const _DocumentForm();
+  const _DocumentForm(this.action);
+
+  final SheetAction action;
 
   @override
   ConsumerState<_DocumentForm> createState() => _DocumentFormState();
@@ -39,7 +43,14 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
   late final TaxDocument? _saved = ref.read(taxDocumentProvider);
   late final _number = TextEditingController(text: _saved?.number ?? '');
   late TaxDocumentType _type = _saved?.type ?? TaxDocumentType.cedula;
+  final GlobalKey _field = GlobalKey();
   bool _tried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _save;
+  }
 
   @override
   void dispose() {
@@ -80,6 +91,7 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
       _write(_typed.number.substring(0, _typed.number.length - 1));
 
   Future<void> _save() async {
+    if (busy) return;
     setState(() => _tried = true);
     if (_error != null) return revealErrors(context);
     if (_loose case final digit?) {
@@ -96,9 +108,11 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
       if (!keep) _dropLast();
     }
     final document = TaxDocument(type: _type, number: _typed.number);
-    final ok = await runBusy(
-      () => ref.read(taxDocumentProvider.notifier).save(document),
-      failed: 'No pudimos guardar tu documento. Intenta de nuevo.',
+    final ok = await widget.action.during(
+      runBusy(
+        () => ref.read(taxDocumentProvider.notifier).save(document),
+        failed: 'No pudimos guardar tu documento. Intenta de nuevo.',
+      ),
     );
     if (!ok || !mounted) return;
     showToast(context, 'Armamos tu calendario');
@@ -179,6 +193,7 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
         ),
         const SizedBox(height: AppSpace.lg),
         AppField(
+          key: _field,
           label: _isNit ? 'Número de NIT' : 'Número de cédula',
           controller: _number,
           autofocus: true,
@@ -198,8 +213,8 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
           error: _tried ? _error : null,
         ),
         if (_loose case final digit?)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.sm),
+          _BelowField(
+            field: _field,
             child: InlineNotice(
               live: true,
               tone: MessageTone.warning,
@@ -211,19 +226,9 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
               onAction: _dropLast,
             ),
           ),
-        const SizedBox(height: AppSpace.lg),
-        Padding(
-          padding: AppSpace.side,
-          child: AppButton(
-            label: 'Ver mis fechas',
-            loading: busy,
-            loadingLabel: 'Guardando…',
-            onPressed: _save,
-          ),
-        ),
         if (saved != null)
           Padding(
-            padding: AppSpace.side.copyWith(top: AppSpace.xs),
+            padding: AppSpace.side.copyWith(top: AppSpace.sm),
             child: AppButton.text(
               label: 'Quitar mi documento',
               expand: true,
@@ -233,4 +238,39 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
       ],
     );
   }
+}
+
+/// Un aviso que sale debajo de [field] mientras se escribe. Al salir sube el
+/// campo, para que se vean los dos: con el teclado abierto quedaría escondido
+/// detrás del botón.
+class _BelowField extends StatefulWidget {
+  const _BelowField({required this.field, required this.child});
+
+  final GlobalKey field;
+  final Widget child;
+
+  @override
+  State<_BelowField> createState() => _BelowFieldState();
+}
+
+class _BelowFieldState extends State<_BelowField> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = widget.field.currentContext;
+      if (!mounted || field == null) return;
+      Scrollable.ensureVisible(
+        field,
+        duration: AppMotion.of(context, AppMotion.standard),
+        curve: AppMotion.enter,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.sm),
+    child: widget.child,
+  );
 }

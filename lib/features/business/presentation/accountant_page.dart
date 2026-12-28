@@ -17,6 +17,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/accountant.dart';
+import 'package:inti/features/business/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
@@ -225,11 +226,15 @@ class _People extends ConsumerWidget {
   }
 
   Future<void> _invite(BuildContext context) async {
-    final email = await showAppSheet<String>(
+    final action = SheetAction(
+      'Invitar a ver el negocio',
+      busyLabel: 'Invitando…',
+    );
+    final email = await showFormSheet<String>(
       context,
       title: 'Invitar a tu contador',
-      guarded: true,
-      builder: (_) => const _InviteForm(),
+      action: action,
+      builder: (_) => _InviteForm(action),
     );
     if (email != null && context.mounted) {
       showToast(context, 'Invitaste a $email');
@@ -310,7 +315,9 @@ class _Person extends StatelessWidget {
 
 /// El correo de la persona a invitar. Devuelve el correo si quedó invitada.
 class _InviteForm extends ConsumerStatefulWidget {
-  const _InviteForm();
+  const _InviteForm(this.action);
+
+  final SheetAction action;
 
   @override
   ConsumerState<_InviteForm> createState() => _InviteFormState();
@@ -322,6 +329,12 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
 
   /// La hoja tapa los avisos breves: la falla se dice aquí mismo.
   bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _send;
+  }
 
   @override
   void dispose() {
@@ -350,15 +363,17 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
     if (busy) return;
     if (_error != null) return revealErrors(context);
     AccountantInvite? sent;
-    await runBusy(() async {
-      try {
-        sent = await ref
-            .read(accountantRepositoryProvider)
-            .invite(_address.text);
-      } on Object {
-        if (mounted) setState(() => _failed = true);
-      }
-    }, failed: '');
+    await widget.action.during(
+      runBusy(() async {
+        try {
+          sent = await ref
+              .read(accountantRepositoryProvider)
+              .invite(_address.text);
+        } on Object {
+          if (mounted) setState(() => _failed = true);
+        }
+      }, failed: ''),
+    );
     if (sent != null && mounted) context.finish(sent!.email);
   }
 
@@ -368,35 +383,21 @@ class _InviteFormState extends ConsumerState<_InviteForm> with BusyAction {
     busy: busy,
     title: '¿Descartar esta invitación?',
     confirmLabel: 'Descartar invitación',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppField(
-          label: 'Correo de tu contador',
-          hint: _wrapEmail('contadora@ejemplo.co'),
-          help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
-          controller: _address,
-          autofocus: true,
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.done,
-          error: _failed
-              ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
-              : _tried
-              ? _error
-              : null,
-          onChanged: (_) => setState(() => _failed = false),
-          onSubmitted: (_) => unawaited(_send()),
-        ),
-        Padding(
-          padding: AppSpace.side.copyWith(top: AppSpace.lg),
-          child: AppButton(
-            label: 'Invitar a ver el negocio',
-            loading: busy,
-            loadingLabel: 'Invitando…',
-            onPressed: _send,
-          ),
-        ),
-      ],
+    child: AppField(
+      label: 'Correo de tu contador',
+      hint: _wrapEmail('contadora@ejemplo.co'),
+      help: 'Va a poder mirar lo del negocio, sin cambiar nada.',
+      controller: _address,
+      autofocus: true,
+      keyboardType: TextInputType.emailAddress,
+      textInputAction: TextInputAction.done,
+      error: _failed
+          ? 'No pudimos invitar a esta persona. Intenta de nuevo.'
+          : _tried
+          ? _error
+          : null,
+      onChanged: (_) => setState(() => _failed = false),
+      onSubmitted: (_) => unawaited(_send()),
     ),
   );
 }
