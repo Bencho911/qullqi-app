@@ -32,8 +32,13 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
   final _request = RequestKey();
   bool _tried = false;
 
-  /// La meta antes y después, si esto la completó.
-  (SharedGoal, SharedGoal)? _completed;
+  /// El primer intento de separar esto y la meta como estaba antes. Si se anotó
+  /// y se perdió la respuesta, la meta ya lo trae: al reintentar no se cuenta
+  /// dos veces.
+  ({String id, SharedGoal before})? _attempt;
+
+  /// La meta antes y después, si esto la completó, y cómo decir lo que quedó.
+  ({SharedGoal before, SharedGoal after, VoidCallback tell})? _completed;
 
   /// La meta como estaba al guardar: mientras la pantalla se va, lo que falta
   /// no cambia bajo lo que se acaba de escribir.
@@ -46,28 +51,40 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
     final amount = _amount;
     if (amount <= 0) return revealErrors(context);
     final now = dateOnly(ref.read(clockProvider)());
-    _sent = g;
+    final repo = ref.read(sharedGoalsRepositoryProvider);
+    final id = _request.of((g.id, who.id, amount));
+    if (_attempt?.id != id) _attempt = (id: id, before: g);
+    final before = _attempt!.before;
+    _sent = before;
     final ok = await runBusy(
-      () => ref
-          .read(sharedGoalsRepositoryProvider)
-          .contribute(
-            g.id,
-            who.id,
-            amount,
-            requestId: _request.of((g.id, who.id, amount)),
-          ),
+      () => repo.contribute(g.id, who.id, amount, requestId: id),
       failed: 'No pudimos anotarlo. Lo que escribiste sigue aquí.',
     );
     if (!ok) _sent = null;
     if (!ok || !mounted) return;
-    final after = g.withContribution(
+    // Un cero de más se nota al ver la meta: ahí mismo se deshace.
+    void tell() {
+      final money = Cop.format(amount);
+      final still = who.isMe
+          ? 'Siguen separados $money'
+          : 'Siguen anotados $money de ${who.name}';
+      showUndo(
+        context,
+        '${putLine(who, amount)} para ${g.name}',
+        undo: () => repo.undoContribution(g.id, requestId: id),
+        undone: '${g.name} quedó como estaba',
+        failed: 'No pudimos deshacerlo. $still para ${g.name}.',
+      );
+    }
+
+    final after = before.withContribution(
       SharedContribution(personId: who.id, amount: amount, date: now),
     );
-    if (after.done && !g.done) {
-      setState(() => _completed = (g, after));
+    if (after.done && !before.done) {
+      setState(() => _completed = (before: before, after: after, tell: tell));
       return;
     }
-    showToast(context, '${putLine(who, amount)} para ${g.name}');
+    tell();
     context.finish();
   }
 
@@ -78,8 +95,14 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
 
   @override
   Widget build(BuildContext context) {
-    if (_completed case (final before, final after)) {
-      return SharedGoalCelebration(before: before, after: after);
+    if (_completed case (:final before, :final after, :final tell)) {
+      return PopScope(
+        // Se dice al volver a la meta: aquí taparía los botones.
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) tell();
+        },
+        child: SharedGoalCelebration(before: before, after: after),
+      );
     }
     final goals = ref.watch(sharedGoalsProvider);
     final g =
@@ -94,7 +117,10 @@ class _PutAsidePageState extends ConsumerState<PutAsidePage>
       dirty: _amount > 0 || _who != meId,
       busy: busy,
       title: '¿Salir sin separar?',
-      message: 'No anotamos nada para ${g.name}.',
+      // Después de un intento sin respuesta no se sabe.
+      message: _attempt == null
+          ? 'No anotamos nada para ${g.name}.'
+          : 'Si alcanzó a quedar anotado, lo ves en ${g.name}.',
       confirmLabel: 'Salir sin separar',
       child: KeypadPage(
         title: 'Separar plata',

@@ -18,6 +18,7 @@ import 'package:inti/features/sharing/domain/wording.dart';
 import 'package:inti/features/sharing/presentation/widgets/net_figure.dart';
 import 'package:inti/features/sharing/presentation/widgets/people_terrain.dart';
 import 'package:inti/features/sharing/presentation/widgets/person_avatar.dart';
+import 'package:inti/features/sharing/presentation/widgets/sharing_states.dart';
 
 /// Con otras personas: cuánto te deben, cuánto debes y con quién falta quedar
 /// a mano.
@@ -275,14 +276,19 @@ class _Places extends ConsumerWidget {
                         },
                   onTap: () => go(Routes.personDebts),
                 ),
-                RowTile(
-                  leading: const LeadingIcon(AppIcons.sharedGoal),
-                  title: 'Metas compartidas',
-                  subtitle: _savedTogether(goals),
-                  onTap: () {
-                    if (goals.failed) ref.invalidate(sharedGoalsProvider);
-                    go(Routes.sharedGoals);
-                  },
+                SlowRow(
+                  loading: !goals.hasValue && !goals.failed,
+                  builder: ({required slow}) => RowTile(
+                    leading: const LeadingIcon(AppIcons.sharedGoal),
+                    title: 'Metas compartidas',
+                    subtitle: slow ? SlowRow.message : _savedTogether(goals),
+                    onTap: () {
+                      if (goals.failed || slow) {
+                        ref.invalidate(sharedGoalsProvider);
+                      }
+                      go(Routes.sharedGoals);
+                    },
+                  ),
                 ),
                 RowTile(
                   leading: const LeadingIcon(AppIcons.split),

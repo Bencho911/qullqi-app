@@ -67,6 +67,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('empieza con los centavos que ya tenía', (tester) async {
+    String shown() =>
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+    Future<void> open(num initial, {required bool cents}) => pumpScreen(
+      tester,
+      Scaffold(
+        body: MoneyField(
+          key: UniqueKey(),
+          label: '¿Cuánto hay hoy?',
+          initial: initial,
+          onChanged: (_) {},
+          onExact: cents ? (_) {} : null,
+        ),
+      ),
+    );
+
+    await open(1300.5, cents: true);
+    expect(shown(), '1.300,50');
+    await open(1300, cents: true);
+    expect(shown(), '1.300');
+    await open(100, cents: false);
+    expect(shown(), '100');
+    // En pesos no hay dónde escribirlos.
+    await open(1300.5, cents: false);
+    expect(shown(), '1.300');
+    await open(0, cents: true);
+    expect(shown(), isEmpty);
+  });
+
   testWidgets('un título nunca parte una palabra', (tester) async {
     const title = 'Conectar Bancolombia';
     await pumpScreen(

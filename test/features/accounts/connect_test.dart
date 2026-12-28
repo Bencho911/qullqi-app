@@ -180,7 +180,7 @@ void main() {
       expect(_bbva(container), hasLength(1));
     });
 
-    testWidgets('volver a intentar no la deja dos veces', (tester) async {
+    testWidgets('reintentar no la deja dos veces', (tester) async {
       final bank = _SlowBank();
       final container = await openAt(
         tester,
@@ -190,7 +190,7 @@ void main() {
       await _connectBbva(tester);
       await tester.pump(connectTimeout);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Volver a intentar'));
+      await tester.tap(find.text('Reintentar'));
       await tester.pump();
       expect(find.text('Conectando con BBVA'), findsOneWidget);
       // Contesta las dos solicitudes a la vez.

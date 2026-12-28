@@ -7,6 +7,7 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/investments/presentation/widgets/maturity_field.dart';
@@ -14,18 +15,21 @@ import 'package:inti/features/investments/presentation/widgets/rate_field.dart';
 
 /// "Lo renové": hasta cuándo va el CDT [investment] y con cuánto empezó el
 /// nuevo plazo. Al guardarlo se puede deshacer.
-Future<void> renewInvestment(BuildContext context, Investment investment) =>
-    showAppSheet<void>(
-      context,
-      title: '¿Cómo quedó ${investment.name}?',
-      guarded: true,
-      builder: (_) => _RenewForm(investment),
-    );
+Future<void> renewInvestment(BuildContext context, Investment investment) {
+  final action = SheetAction('Guardar renovación', busyLabel: 'Guardando…');
+  return showFormSheet<void>(
+    context,
+    title: '¿Cómo quedó ${investment.name}?',
+    action: action,
+    builder: (_) => _RenewForm(investment, action),
+  );
+}
 
 class _RenewForm extends ConsumerStatefulWidget {
-  const _RenewForm(this.investment);
+  const _RenewForm(this.investment, this.action);
 
   final Investment investment;
+  final SheetAction action;
 
   @override
   ConsumerState<_RenewForm> createState() => _RenewFormState();
@@ -45,6 +49,12 @@ class _RenewFormState extends ConsumerState<_RenewForm> with BusyAction {
   bool _addsMoney = false;
   int? _added;
   bool _tried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _save;
+  }
 
   @override
   void dispose() {
@@ -97,14 +107,19 @@ class _RenewFormState extends ConsumerState<_RenewForm> with BusyAction {
     final repo = ref.read(investmentsRepositoryProvider);
     final now = ref.read(clockProvider)();
     final after = _renewed(_until!);
-    final ok = await runBusy(
-      () => repo.update(after),
-      failed: 'No pudimos guardar la renovación. Lo que escribiste sigue aquí.',
+    final ok = await widget.action.during(
+      runBusy(
+        () => repo.update(after),
+        failed:
+            'No pudimos guardar la renovación. Lo que escribiste sigue aquí.',
+      ),
     );
     if (!ok || !mounted) return;
     showUndo(
       context,
-      'Renovamos ${i.name} hasta el ${Dates.day(after.maturity!, now)}',
+      // La renovación la hizo la persona en su banco: aquí solo se guarda.
+      'Guardamos la renovación de ${i.name} hasta el '
+      '${Dates.day(after.maturity!, now)}',
       undo: () => repo.update(i),
       undone: '${i.name} quedó como estaba',
     );
@@ -181,16 +196,6 @@ class _RenewFormState extends ConsumerState<_RenewForm> with BusyAction {
             controller: _rate,
             error: _tried ? rateError(_rate.text) : null,
             onChanged: () => setState(() {}),
-          ),
-          const SizedBox(height: AppSpace.lg),
-          Padding(
-            padding: AppSpace.side,
-            child: AppButton(
-              label: 'Guardar renovación',
-              loading: busy,
-              loadingLabel: 'Guardando…',
-              onPressed: _save,
-            ),
           ),
         ],
       ),

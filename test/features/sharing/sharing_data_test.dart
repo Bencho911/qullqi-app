@@ -247,6 +247,35 @@ void main() {
     },
   );
 
+  test('deshacer lo que se separó quita eso, y una sola vez', () async {
+    final repo = MockSharedGoalsRepository(
+      now: () => now,
+      latency: Duration.zero,
+    );
+    addTearDown(repo.dispose);
+    Future<SharedGoal> goal() async => (await repo.watch().first).single;
+    final before = await goal();
+    // Dos iguales, del mismo día: se quita la que se anotó por error.
+    await repo.contribute('sg-sai', meId, 50000, requestId: 'a');
+    final first = (await goal()).contributions.first;
+    await repo.contribute('sg-sai', meId, 50000, requestId: 'b');
+    expect((await goal()).saved, before.saved + 100000);
+    await repo.undoContribution('sg-sai', requestId: 'b');
+    // La respuesta se perdió y se pide otra vez.
+    await repo.undoContribution('sg-sai', requestId: 'b');
+    expect((await goal()).contributions, [first, ...before.contributions]);
+    // Ni un intento que llegue tarde: con ese número ya no se separa.
+    await repo.contribute('sg-sai', meId, 50000, requestId: 'b');
+    expect((await goal()).saved, before.saved + 50000);
+    await repo.undoContribution('sg-sai', requestId: 'a');
+    expect((await goal()).contributions, before.contributions);
+    expect((await goal()).deadline, before.deadline);
+    // Y al revés: se deshizo antes de que llegara.
+    await repo.undoContribution('sg-sai', requestId: 'c');
+    await repo.contribute('sg-sai', meId, 50000, requestId: 'c');
+    expect((await goal()).saved, before.saved);
+  });
+
   group('Con quiénes has compartido algo', () {
     test('cada persona sale una vez, y de último quien salió', () async {
       final container = ProviderContainer(

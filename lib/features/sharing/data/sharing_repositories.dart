@@ -606,6 +606,11 @@ abstract interface class SharedGoalsRepository {
     int amount, {
     String? requestId,
   });
+
+  /// Deshace [contribute]: quita de la meta lo que se separó con ese
+  /// [requestId]. Repetirlo no quita nada más, y ese número ya no vuelve a
+  /// servir para separar: un intento que llegue tarde tampoco cuenta.
+  Future<void> undoContribution(String goalId, {required String requestId});
   Future<void> delete(String id);
 }
 
@@ -674,6 +679,20 @@ class MockSharedGoalsRepository implements SharedGoalsRepository {
       _store.update((g) => g.id == goalId, (g) => g.withContribution(c));
       return c;
     });
+  }
+
+  @override
+  Future<void> undoContribution(
+    String goalId, {
+    required String requestId,
+  }) async {
+    await _store.roundTrip();
+    // Si nunca llegó, el número queda usado con algo que no está en la meta.
+    final undone = _requests.once(
+      requestId,
+      () => SharedContribution(personId: '', amount: 0, date: now()),
+    );
+    _store.update((g) => g.id == goalId, (g) => g.withoutContribution(undone));
   }
 
   @override

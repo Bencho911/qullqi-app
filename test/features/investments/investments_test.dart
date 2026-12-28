@@ -753,7 +753,10 @@ void main() {
       );
       await tapText(tester, 'Guardar renovación');
       expect(
-        find.text('Renovamos CDT Coopcentral hasta el 21 de abril de 2027'),
+        find.text(
+          'Guardamos la renovación de CDT Coopcentral hasta el 21 de abril de '
+          '2027',
+        ),
         findsOneWidget,
       );
       expect(find.text('Vence en 179 días'), findsOneWidget);
@@ -789,6 +792,30 @@ void main() {
       await tapText(tester, 'Guardar renovación');
       expect(_cdtOf(container).invested, 8000000);
       expect(_cdtOf(container).gain, 120000);
+    });
+
+    testWidgets('mientras guarda la renovación, el botón espera', (
+      tester,
+    ) async {
+      final fund = _withCdt(DateTime(2026, 10, 21));
+      await openRoute(
+        tester,
+        Routes.investment('manual-0'),
+        overrides: [_fund(fund)],
+      );
+      await tapText(tester, 'Lo renové');
+      await tapText(tester, '6 meses más');
+      fund.hold = Completer<void>();
+      // Dos toques antes de que alcance a mostrarse ocupado.
+      await tester.tap(find.text('Guardar renovación'));
+      await tester.tap(find.text('Guardar renovación'));
+      await tester.pump();
+      expect(find.text('Guardando…'), findsOneWidget);
+      expect(find.text('Guardar renovación'), findsNothing);
+      fund.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(fund.calls, ['update manual-0']);
+      expect(find.text('¿Cómo quedó CDT Coopcentral?'), findsNothing);
     });
 
     testWidgets('cerrar la renovación a medias pregunta', (tester) async {
@@ -881,12 +908,13 @@ void main() {
       await openRoute(tester, Routes.investment('cripto-bitcoin'), size: phone);
       await tapText(tester, 'Actualizar valor');
       expect(find.text(r'El 21 de octubre valía $640.000.'), findsOneWidget);
-      // En cero no se guarda, y se dice qué falta.
-      await tapText(tester, 'Guardar valor');
+      // En cero no se guarda, y se dice qué falta. El botón se llama igual que
+      // la pantalla: es lo último que lo dice.
+      await tapText(tester, 'Actualizar valor', index: 1);
       expect(find.text('Escribe cuánto vale hoy.'), findsOneWidget);
       await typeAmount(tester, '700000');
       expect(find.text('Con este valor ganas'), findsOneWidget);
-      await tapText(tester, 'Guardar valor');
+      await tapText(tester, 'Actualizar valor', index: 1);
       expect(find.text('Actualizamos Bitcoin'), findsOneWidget);
       expect(find.text('Ganaste el 40,0 %'), findsOneWidget);
       handle.dispose();
@@ -1054,9 +1082,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No sabemos si quedó conectada'), findsWidgets);
       expect(find.textContaining('No se guardó nada'), findsNothing);
-      // Volver a intentar no la trae dos veces.
+      // Reintentar no la trae dos veces.
       final before = container.read(investmentsProvider).requireValue.length;
-      await tester.tap(find.text('Volver a intentar'));
+      await tester.tap(find.text('Reintentar'));
       await tester.pump();
       expect(find.text('Conectando con Davivienda'), findsOneWidget);
       fund.hold!.complete();
@@ -1192,6 +1220,46 @@ void main() {
       final result = find.text(Cop.format(p.finalValue)).hitTestable();
       expect(result, findsOneWidget);
       expect(tester.getBottomLeft(result).dy, lessThan(640 - 300));
+    });
+
+    testWidgets('el lector la llama por su nombre y no por la cifra', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openRoute(tester, Routes.simulator, size: phone);
+      String name() {
+        final names = <String>[];
+        void visit(SemanticsNode n) {
+          final d = n.getSemanticsData();
+          if (d.flagsCollection.namesRoute) names.add(d.label);
+          n.visitChildren((c) {
+            visit(c);
+            return true;
+          });
+        }
+
+        visit(
+          tester
+              .binding
+              .renderViews
+              .first
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!,
+        );
+        return names.last;
+      }
+
+      expect(name(), 'Simular una inversión');
+      // Al bajar, la barra sí repite el resultado que quedó arriba.
+      await tester.dragFrom(const Offset(195, 700), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(name(), startsWith('En 5 años, '));
+      expect(name(), endsWith(' pesos'));
+      await tester.dragFrom(const Offset(195, 300), const Offset(0, 900));
+      await tester.pumpAndSettle();
+      expect(name(), 'Simular una inversión');
+      handle.dispose();
     });
 
     testWidgets('con el dedo se lee otro año', (tester) async {

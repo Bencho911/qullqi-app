@@ -199,6 +199,79 @@ void main() {
       expect(semanticsLabel('Laura: 1.400.000 pesos'), findsOneWidget);
     });
 
+    testWidgets('lo que se separó por error se deshace', (tester) async {
+      await openRoute(tester, Routes.sharedGoal('sg-sai'));
+      expect(headline('2.100.000 pesos'), findsOneWidget);
+      await tapText(tester, 'Separar plata');
+      // Un cero de más.
+      await typeAmount(tester, 1000000);
+      await tapText(tester, r'Separar $1.000.000');
+      expect(
+        find.text(r'Separaste $1.000.000 para Viaje a San Andrés'),
+        findsOneWidget,
+      );
+      expect(headline('3.100.000 pesos'), findsOneWidget);
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Viaje a San Andrés quedó como estaba'), findsOneWidget);
+      expect(headline('2.100.000 pesos'), findsOneWidget);
+      // Se va eso y nada más: lo que ya había sigue.
+      expect(semanticsLabel('Tú: 1.200.000 pesos'), findsOneWidget);
+      expect(find.text(r'$1.000.000'), findsNothing);
+    });
+
+    testWidgets('si no se pudo deshacer, dice en qué quedó', (tester) async {
+      final goals = LostGoals()..losing = false;
+      await openRoute(
+        tester,
+        Routes.sharedGoal('sg-sai'),
+        overrides: [goals.asOverride],
+      );
+      await tapText(tester, 'Separar plata');
+      await typeAmount(tester, 100000);
+      await tapText(tester, r'Separar $100.000');
+      goals.losing = true;
+      await tapText(tester, 'Deshacer');
+      expect(
+        find.text(
+          r'No pudimos deshacerlo. Siguen separados $100.000 para Viaje a San '
+          'Andrés.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('si con eso se completó, también se puede deshacer', (
+      tester,
+    ) async {
+      // Con el botón y con el atrás del teléfono.
+      for (final byButton in [true, false]) {
+        await openRoute(tester, Routes.sharedGoal('sg-sai'));
+        await tapText(tester, 'Separar plata');
+        await typeAmount(tester, 5000000);
+        await tapText(tester, r'Separar $5.000.000');
+        expect(find.text('Completaron Viaje a San Andrés'), findsOneWidget);
+        // Sobre la celebración no hay avisos que la tapen.
+        expect(find.text('Deshacer'), findsNothing);
+        if (byButton) {
+          await tapText(tester, 'Ver la meta');
+        } else {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        expect(headline('7.100.000 pesos'), findsOneWidget);
+        expect(
+          find.text(r'Separaste $5.000.000 para Viaje a San Andrés'),
+          findsOneWidget,
+        );
+        await tapText(tester, 'Deshacer');
+        // Vuelve a faltar lo que faltaba, y se puede seguir separando.
+        expect(headline('2.100.000 pesos'), findsOneWidget);
+        expect(semanticsLabel('Falta: 3.900.000 pesos'), findsOneWidget);
+        expect(find.text('Separar plata'), findsOneWidget);
+        expect(find.text('Crear otra meta'), findsNothing);
+      }
+    });
+
     testWidgets('salir con un monto escrito pregunta antes', (tester) async {
       await openRoute(tester, Routes.sharedGoal('sg-sai'));
       await tapText(tester, 'Separar plata');

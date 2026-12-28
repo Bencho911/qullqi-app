@@ -6,6 +6,7 @@ import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
@@ -170,72 +171,59 @@ class SplitMessage extends StatelessWidget {
   }
 }
 
-/// Cambiar lo que le toca a una persona. Vale apenas se escribe: cerrar la hoja
-/// de cualquier forma lo conserva.
+/// Cambiar lo que le toca a una persona.
 Future<void> askShare(
   BuildContext context, {
   required Person person,
   required int current,
   required int? fixed,
   required ValueChanged<int?> onChanged,
-}) => showAppSheet<void>(
-  context,
-  title: person.isMe
-      ? '¿Cuánto te toca a ti?'
-      : '¿Cuánto le toca a ${person.name}?',
-  builder: (context) => _ShareForm(
-    label: person.isMe ? 'Te corresponde' : 'Le corresponde',
-    fixed: fixed,
-    current: current,
-    onChanged: onChanged,
-  ),
-);
-
-class _ShareForm extends StatelessWidget {
-  const _ShareForm({
-    required this.label,
-    required this.fixed,
-    required this.current,
-    required this.onChanged,
-  });
-
-  final String label;
-  final int? fixed;
-  final int current;
-  final ValueChanged<int?> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      MoneyField(
-        label: label,
-        initial: fixed,
-        hint: Cop.format(current).substring(1),
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        help: 'Lo que quede se reparte por igual entre los demás.',
-        onChanged: onChanged,
-        onSubmitted: (_) => closeWith<void>(context),
-      ),
-      const SizedBox(height: AppSpace.sm),
-      SheetButtons(
+}) {
+  final action = SheetAction('Usar este valor');
+  return showFormSheet<void>(
+    context,
+    title: person.isMe
+        ? '¿Cuánto te toca a ti?'
+        : '¿Cuánto le toca a ${person.name}?',
+    action: action,
+    // Vale apenas se escribe: cerrarla de cualquier forma lo conserva.
+    guarded: false,
+    builder: (context) {
+      void close() => closeWith<void>(context);
+      action.onPressed = close;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppButton(
-            label: 'Usar este valor',
-            onPressed: () => closeWith<void>(context),
+          MoneyField(
+            label: person.isMe ? 'Te corresponde' : 'Le corresponde',
+            initial: fixed,
+            hint: Cop.format(current).substring(1),
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            help: 'Lo que quede se reparte por igual entre los demás.',
+            onChanged: onChanged,
+            onSubmitted: (_) => close(),
           ),
           if (fixed != null)
-            AppButton.text(
-              label: 'Volver a partes iguales',
-              expand: true,
-              onPressed: () {
-                onChanged(null);
-                closeWith<void>(context);
-              },
+            Padding(
+              // El botón trae su aire: su texto queda en el margen.
+              padding: const EdgeInsets.only(
+                left: AppSpace.gutter - AppSpace.sm,
+                top: AppSpace.xs,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppButton.text(
+                  label: 'Volver a partes iguales',
+                  onPressed: () {
+                    onChanged(null);
+                    close();
+                  },
+                ),
+              ),
             ),
         ],
-      ),
-    ],
+      );
+    },
   );
 }

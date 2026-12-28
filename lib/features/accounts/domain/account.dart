@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/accounts/domain/initials.dart';
+import 'package:inti/features/transactions/domain/foreign_money.dart';
 
 enum AccountKind {
   savings('Ahorros'),
@@ -104,8 +105,8 @@ class Account {
 
   bool get isForeign => !currency.isHome;
 
-  /// El saldo en la moneda de la cuenta (`null` si es en pesos).
-  int? get foreignBalance => isForeign ? (balance / rate).round() : null;
+  /// El saldo en la moneda de la cuenta, con centavos (`null` si es en pesos).
+  double? get foreignBalance => isForeign ? balance / rate : null;
 
   bool get isManual => status == ConnectionStatus.manual;
 
@@ -113,6 +114,10 @@ class Account {
 
   /// Deuda de la tarjeta (0 en cuentas).
   int get debt => isCard && balance > 0 ? balance : 0;
+
+  /// Lo que la tarjeta te quedó debiendo: pagaste de más, o te devolvieron una
+  /// compra que ya habías pagado. 0 si no hay nada a favor, y en cuentas.
+  int get credit => isCard && balance < 0 ? -balance : 0;
 
   /// Cupo libre de la tarjeta.
   int get availableCredit => isCard ? (creditLimit ?? 0) - debt : 0;
@@ -158,7 +163,7 @@ class Account {
         ? kind.label
         : detail;
     return isForeign
-        ? '$base, ${formatForeign(foreignBalance!, currency)}'
+        ? '$base, ${foreignText(foreignBalance!, currency)}'
         : base;
   }
 

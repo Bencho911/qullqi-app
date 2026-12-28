@@ -262,7 +262,7 @@ class _More extends StatelessWidget {
               ),
               title: i.isManual ? 'Eliminar ${i.name}' : 'Quitar ${i.name}',
               subtitle: removing
-                  ? 'Un momento…'
+                  ? (i.isManual ? 'Eliminando…' : 'Quitando…')
                   : 'Deja de contar en tu patrimonio',
               showChevron: false,
               onTap: onRemove,

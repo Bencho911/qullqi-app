@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/form_sheet.dart';
 import 'package:inti/features/sharing/domain/sharing.dart';
 import 'package:inti/features/sharing/presentation/widgets/sheet_parts.dart';
 
@@ -27,15 +28,17 @@ Future<bool> askInSheet(
   String? Function(String value)? help,
   ({String title, String message, String confirm})? discard,
 }) async {
-  final confirmed = await showAppSheet<bool>(
+  final action = SheetAction(done);
+  final confirmed = await showFormSheet<bool>(
     context,
     title: title,
+    action: action,
     guarded: discard != null,
     builder: (_) => _AskForm(
+      action: action,
       label: label,
       value: value,
       onChanged: onChanged,
-      done: done,
       hint: hint,
       suggestions: suggestions,
       capitalization: capitalization,
@@ -49,10 +52,10 @@ Future<bool> askInSheet(
 
 class _AskForm extends StatefulWidget {
   const _AskForm({
+    required this.action,
     required this.label,
     required this.value,
     required this.onChanged,
-    required this.done,
     required this.hint,
     required this.suggestions,
     required this.capitalization,
@@ -61,10 +64,10 @@ class _AskForm extends StatefulWidget {
     required this.discard,
   });
 
+  final SheetAction action;
   final String label;
   final String value;
   final ValueChanged<String> onChanged;
-  final String done;
   final String? hint;
   final List<String> suggestions;
   final TextCapitalization capitalization;
@@ -85,6 +88,12 @@ class _AskFormState extends State<_AskForm> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    widget.action.onPressed = _finish;
+  }
+
+  @override
   void dispose() {
     _text.dispose();
     super.dispose();
@@ -95,8 +104,8 @@ class _AskFormState extends State<_AskForm> {
     widget.onChanged(value.trim());
   }
 
-  void _finish(String value) {
-    final error = widget.validate?.call(value.trim());
+  void _finish() {
+    final error = widget.validate?.call(_text.text.trim());
     if (error == null) {
       closeWith(context, true);
     } else {
@@ -128,7 +137,7 @@ class _AskFormState extends State<_AskForm> {
           help: widget.help?.call(typed),
           error: _error,
           onChanged: _changed,
-          onSubmitted: _finish,
+          onSubmitted: (_) => _finish(),
         ),
         if (suggestions.isNotEmpty)
           Padding(
@@ -150,14 +159,6 @@ class _AskFormState extends State<_AskForm> {
               ],
             ),
           ),
-        const SizedBox(height: AppSpace.md),
-        Padding(
-          padding: AppSpace.side,
-          child: AppButton(
-            label: widget.done,
-            onPressed: () => _finish(_text.text),
-          ),
-        ),
       ],
     );
     final discard = widget.discard;

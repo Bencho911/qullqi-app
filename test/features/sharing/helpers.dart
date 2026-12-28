@@ -229,6 +229,10 @@ class LostGoals extends MockSharedGoalsRepository with _LosesReplies {
     int amount, {
     String? requestId,
   }) => lose(super.contribute(goalId, personId, amount, requestId: requestId));
+
+  @override
+  Future<void> undoContribution(String goalId, {required String requestId}) =>
+      lose(super.undoContribution(goalId, requestId: requestId));
 }
 
 /// Grupos que se pueden dañar o demorar a mitad de una prueba.

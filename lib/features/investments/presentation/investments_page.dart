@@ -266,7 +266,7 @@ class _NoneInScope extends ConsumerWidget {
           : 'Las $elsewhere que tienes están en ${other.label}.',
       actionLabel: 'Ver ${other.label}',
       onAction: () => unawaited(ref.read(scopeProvider.notifier).select(other)),
-      secondaryLabel: 'Agregar una inversión',
+      secondaryLabel: 'Agregar una a mano',
       onSecondary: () => context.push(Routes.addInvestment),
     );
   }

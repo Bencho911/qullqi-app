@@ -19,11 +19,6 @@ import 'package:inti/features/accounts/presentation/account_request.dart';
 import 'package:inti/features/accounts/presentation/data_age.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 
-/// Cuánto hay (o cuánto se debe) en una cuenta, en una frase corta.
-String accountHolds(Account a) => a.isCard
-    ? 'Debes ${Cop.format(a.debt)}'
-    : 'Tienes ${Cop.format(a.balance)}';
-
 /// Abre "Conectar un banco" y espera la cuenta: devuelve su id, o `null` si se
 /// cerró sin agregar ninguna. Al terminar se vuelve a donde estaba.
 Future<String?> requestAccount(BuildContext context) =>
@@ -187,6 +182,8 @@ class _AccountOption extends StatelessWidget {
     final of = a.isCard ? 'Dato' : 'Saldo';
     final subtitle = expired
         ? 'Venció el permiso. $of ${dataAge(a.lastSync, now)}'
+        : a.credit > 0
+        ? accountHolds(a)
         : a.isCard
         ? 'Lo que debes'
         // "Efectivo, efectivo" no dice nada.
@@ -211,7 +208,7 @@ class _AccountOption extends StatelessWidget {
       semanticLabel: Cop.spokenRow([
         a.spokenName,
         if (expired) subtitle else if (!a.isCard) a.spokenLine,
-        '${a.isCard ? 'Debes' : 'Tienes'} ${Cop.spoken(amount)}',
+        accountHolds(a, pesos: Cop.spoken),
         if (business) 'Negocio',
       ]),
       onTap: onTap,
@@ -264,8 +261,7 @@ class AccountField extends StatelessWidget {
       detail: a == null ? null : accountHolds(a),
       semanticValue: a == null
           ? 'Sin elegir'
-          : '${a.spokenName}. ${a.isCard ? 'Debes' : 'Tienes'} '
-                '${Cop.spoken(a.isCard ? a.debt : a.balance)}',
+          : '${a.spokenName}. ${accountHolds(a, pesos: Cop.spoken)}',
       leading: a == null ? const LeadingIcon(AppIcons.wallet) : AccountBadge(a),
       error: error,
       warning: warning,

@@ -12,6 +12,17 @@ import 'package:inti/core/theme/institution_colors.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 
+/// Lo que hay en una cuenta, lo que se debe en una tarjeta o lo que quedó a
+/// favor en ella: "Tienes $850.000", "Debes $1.320.000", "A tu favor $180.000".
+///
+/// [pesos] es cómo se escribe el monto: [Cop.spoken] para el lector.
+String accountHolds(Account a, {String Function(int) pesos = Cop.format}) =>
+    a.credit > 0
+    ? 'A tu favor ${pesos(a.credit)}'
+    : a.isCard
+    ? 'Debes ${pesos(a.debt)}'
+    : 'Tienes ${pesos(a.balance)}';
+
 /// Círculo de una cuenta: las iniciales en el color de su banco. Las tarjetas
 /// de crédito llevan además una franja, para no confundirlas con la cuenta
 /// del mismo banco.
@@ -125,10 +136,7 @@ class AccountCard extends StatelessWidget {
         semanticLabel: Cop.spokenRow([
           a.spokenName,
           if (!a.isCard) a.spokenDetail,
-          if (a.isCard)
-            'Debes ${Cop.spoken(a.debt)}'
-          else
-            'Tienes ${Cop.spoken(a.balance)}',
+          accountHolds(a, pesos: Cop.spoken),
           if (business) 'Negocio',
           if (reconnect) 'Permiso vencido',
         ]),
@@ -146,6 +154,8 @@ class AccountCard extends StatelessWidget {
               Text(
                 reconnect
                     ? 'Permiso vencido'
+                    : a.credit > 0
+                    ? 'A tu favor'
                     : a.isCard
                     ? 'Debes'
                     : business
@@ -161,7 +171,11 @@ class AccountCard extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: MoneyText(
-                  a.isCard ? a.debt : a.balance,
+                  a.credit > 0
+                      ? a.credit
+                      : a.isCard
+                      ? a.debt
+                      : a.balance,
                   // Cada cuenta cuenta su propio cambio, no el de la vecina.
                   key: ValueKey(a.id),
                   color: reconnect ? c.inkMuted : null,

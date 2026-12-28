@@ -184,6 +184,16 @@ final List<AppScreen> peopleScreens = [
     },
   ),
   AppScreen('71e-meta-compartida-no-existe', Routes.sharedGoal('otra')),
+  AppScreen(
+    '71f-meta-compartida-deshacer',
+    Routes.sharedGoal('sg-sai'),
+    act: (t) async {
+      await _putAside(t);
+      await _type(t, 1000000);
+      await tapOn(t, find.text(r'Separar $1.000.000'));
+      expect(find.text('Deshacer'), findsOneWidget);
+    },
+  ),
   const AppScreen('72-meta-compartida-nueva', Routes.newSharedGoal),
 ];
 
