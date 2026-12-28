@@ -60,9 +60,12 @@ class TransactionFilter {
         final to = monthStart(from, 1);
         return (d) => !d.isBefore(from) && d.isBefore(to);
       case DateRange.last30:
-        // Con hoy son 30, como en el día típico del Inicio.
-        final from = DateTime(now.year, now.month, now.day - 29);
-        return (d) => !d.isBefore(from) && !d.isAfter(now);
+        // Con hoy son 30, como en el día típico del Inicio. Hoy va entero: con
+        // la hora de [now], que es de cuando se abrió la app, lo que se anota
+        // después no saldría.
+        final from = dayAfter(now, -29);
+        final to = dayAfter(now);
+        return (d) => !d.isBefore(from) && d.isBefore(to);
       case DateRange.all:
         return (_) => true;
     }

@@ -85,7 +85,9 @@ void main() {
       expect(last30.covers(DateTime(2026, 9, 25), now), isTrue);
       expect(last30.covers(DateTime(2026, 9, 24, 23, 59), now), isFalse);
       expect(last30.covers(now, now), isTrue);
-      expect(last30.covers(DateTime(2026, 10, 24, 15), now), isFalse);
+      // [now] es de cuando se abrió la app: lo que se anota después es de hoy.
+      expect(last30.covers(DateTime(2026, 10, 24, 15), now), isTrue);
+      expect(last30.covers(DateTime(2026, 10, 25), now), isFalse);
     });
   });
 
