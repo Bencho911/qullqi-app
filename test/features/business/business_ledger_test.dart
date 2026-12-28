@@ -14,6 +14,7 @@ import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transfer_guess.dart';
 
 DateTime _now() => DateTime(2026, 10, 24, 14, 45);
 const _latency = Duration(milliseconds: 4);
@@ -279,6 +280,61 @@ void main() {
       expect((await w.movementsOf(1071000)).single.note, isNull);
       expect((await suggestion(w)).id, s.id);
     });
+  });
+
+  group('El depósito era un traslado', () {
+    Future<Transaction> paidDeposit(_World w) async {
+      await w.ledger.confirm(
+        suggestMatches(
+          invoices: await currentOf(w.invoices.watch()),
+          transactions: await currentOf(w.transactions.watch()),
+          now: _now(),
+        ).single,
+      );
+      return (await w.movementsOf(1071000)).single;
+    }
+
+    test('la factura vuelve a deberse, y deshacer deja todo igual', () async {
+      final w = _World();
+      final deposit = await paidDeposit(w);
+      final noted = deposit.copyWith(note: 'Llegó tarde. Factura F-0041');
+      await w.transactions.update(noted);
+      final paidOn = (await w.invoice('f-41')).paidOn;
+      final balance = await w.balance(_account);
+
+      final reopened = await w.ledger.becameTransfer(
+        noted,
+        resolveTransfer(noted, isTransfer: true),
+      );
+      expect(reopened.invoices.single.id, 'f-41');
+      expect((await w.invoice('f-41')).paidOn, isNull);
+      final transfer = (await w.movementsOf(1071000)).single;
+      expect(transfer.kind, TransactionKind.transfer);
+      expect(transfer.note, 'Llegó tarde.');
+
+      await reopened.undo();
+      expect((await w.invoice('f-41')).paidOn, paidOn);
+      expect((await w.movementsOf(1071000)).single.note, noted.note);
+      expect(await w.balance(_account), balance);
+    });
+
+    test(
+      'si la factura no se puede reabrir, sigue siendo un ingreso',
+      () async {
+        final w = _World();
+        final deposit = await paidDeposit(w);
+        w.invoices.reopens = false;
+        await expectLater(
+          w.ledger.becameTransfer(
+            deposit,
+            resolveTransfer(deposit, isTransfer: true),
+          ),
+          throwsException,
+        );
+        expect((await w.movementsOf(1071000)).single.isIncome, isTrue);
+        expect((await w.invoice('f-41')).paidOn, isNotNull);
+      },
+    );
   });
 
   group('Pagarle a un proveedor', () {

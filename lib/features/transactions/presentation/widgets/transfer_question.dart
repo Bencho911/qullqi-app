@@ -18,6 +18,7 @@ class TransferQuestion extends StatelessWidget {
     required this.transaction,
     required this.accounts,
     super.key,
+    this.known = true,
     this.other,
     this.onPick,
   });
@@ -26,6 +27,7 @@ class TransferQuestion extends StatelessWidget {
   final List<Account> accounts;
 
   /// Ver [TransferRoute].
+  final bool known;
   final Account? other;
   final VoidCallback? onPick;
 
@@ -51,6 +53,7 @@ class TransferQuestion extends StatelessWidget {
         TransferRoute(
           transaction: transaction,
           accounts: accounts,
+          known: known,
           other: other,
           onPick: onPick,
         ),
@@ -71,12 +74,16 @@ class TransferRoute extends StatelessWidget {
     required this.transaction,
     required this.accounts,
     super.key,
+    this.known = true,
     this.other,
     this.onPick,
   });
 
   final Transaction transaction;
   final List<Account> accounts;
+
+  /// Ya llegaron las cuentas: si una no está, es que ya no está en Inti.
+  final bool known;
 
   /// La otra cuenta, si la persona la acaba de elegir. Si no, la que se
   /// reconoce.
@@ -85,6 +92,8 @@ class TransferRoute extends StatelessWidget {
   /// Abre la lista para decir cuál es la otra cuenta. `null` si no se puede
   /// cambiar (lo hizo la persona desde Inti).
   final VoidCallback? onPick;
+
+  static const String _notYet = 'Todavía no sabemos cuál';
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +105,7 @@ class TransferRoute extends StatelessWidget {
     final otherEnd = RouteEnd(
       label: t.comesIn ? 'Salió de' : 'Llegó a',
       account: other,
-      unknown: 'No reconocemos la cuenta',
+      unknown: known ? 'No reconocemos la cuenta' : _notYet,
       note: other == null
           // Lo que escribió la persona no lo dijo ningún banco.
           ? t.source == TransactionSource.manual
@@ -112,7 +121,7 @@ class TransferRoute extends StatelessWidget {
     final ownEnd = RouteEnd(
       label: t.comesIn ? 'Llegó a' : 'Salió de',
       account: own,
-      unknown: 'Una cuenta que ya no está en Inti',
+      unknown: known ? 'Una cuenta que ya no está en Inti' : _notYet,
     );
     return FromTo(
       from: t.comesIn ? otherEnd : ownEnd,

@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/one_step.dart';
-
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
@@ -180,6 +179,31 @@ class BusinessLedger {
       return collected;
     });
   }
+
+  /// [before] no era el pago de un cliente sino un traslado: queda como
+  /// [after], sin nombrar las facturas que pagó, y ellas vuelven a deberse. Si
+  /// no, seguirían pagadas con una plata que ya no cuenta como ingreso.
+  Future<Reopened> becameTransfer(Transaction before, Transaction after) =>
+      _once.run('movimiento:${before.id}', 'traslado', () async {
+        final collected = invoicesPaidBy(
+          before,
+          (await currentOf(invoices.watch())).where(_isPaidInvoice),
+        );
+        final own = collected.isEmpty
+            ? after
+            : after.copyWith(
+                note: collected.fold<String>(
+                  after.note ?? '',
+                  withoutPaymentNote,
+                ),
+              );
+        return await _reopen(
+          collected,
+          null,
+          release: () => ledger.change(before, own),
+          hold: () => ledger.change(own, before),
+        );
+      });
 
   /// La factura [i] se dio por pagada y no lo estaba. Sale el ingreso que se
   /// anotó; a un depósito del banco, que no se borra, solo se le quita la nota

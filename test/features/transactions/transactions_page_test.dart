@@ -17,6 +17,7 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/business/domain/business.dart' show Invoice;
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/business/presentation/invoice_detail_page.dart';
 import 'package:inti/features/home/domain/home_data.dart';
@@ -29,6 +30,7 @@ import 'package:inti/features/transactions/presentation/widgets/transactions_sea
 
 import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
+import '../../helpers/screens/app_screen.dart' show accountsAre;
 
 Finder tab(String label) => find.bySemanticsLabel(RegExp('^$label, pestaña'));
 
@@ -1274,6 +1276,93 @@ void main() {
       await tapText(tester, 'Pagó la factura F-0041');
       expect(find.byType(InvoiceDetailPage), findsOneWidget);
     });
+
+    testWidgets('si el pago de una factura era un traslado, se dice que se '
+        'vuelve a deber', (tester) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      Invoice invoice() => container
+          .read(invoicesProvider)
+          .requireValue
+          .firstWhere((i) => i.id == 'f-41');
+      Transaction deposit() =>
+          container.read(transactionByIdProvider('t25')).requireValue!;
+      unawaited(
+        container
+            .read(businessLedgerProvider)
+            .confirm(
+              ReconcileSuggestion(
+                invoice: invoice(),
+                deposit: deposit(),
+                confidence: MatchConfidence.exact,
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+      expect(invoice().paidOn, isNotNull);
+
+      await open(tester, container, Routes.transaction('t25'));
+      await tapText(tester, 'Fue un traslado entre tus cuentas');
+      if (find.text('¿De dónde salió?').evaluate().isNotEmpty) {
+        await tapText(tester, 'Nequi');
+      }
+      expect(deposit().isTransfer, isTrue);
+      expect(invoice().paidOn, isNull);
+      expect(
+        find.text(
+          'Ya no cuenta como ingreso. La factura F-0041 vuelve a quedar '
+          'pendiente',
+        ),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Deshacer');
+      expect(deposit().isIncome, isTrue);
+      expect(invoice().paidOn, isNotNull);
+      expect(find.text('Pagó la factura F-0041'), findsOneWidget);
+    });
+
+    testWidgets('lo que se anotó al cobrar se corrige en su factura', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      unawaited(
+        container
+            .read(businessLedgerProvider)
+            .collect('f-42', accountId: 'davivienda'),
+      );
+      await tester.pumpAndSettle();
+      await open(
+        tester,
+        container,
+        Routes.transaction(invoicePaymentId('f-42')),
+      );
+      expect(find.text('Pagó la factura F-0042'), findsOneWidget);
+      expect(find.text('Fue un traslado entre tus cuentas'), findsNothing);
+    });
+
+    testWidgets(
+      'sin las cuentas todavía, un traslado no dice que ya no están',
+      (tester) async {
+        final container = await openTransactions(
+          tester,
+          size: const Size(390, 1600),
+          overrides: [accountsAre(() => const Stream<List<Account>>.empty())],
+        );
+        unawaited(
+          container.read(routerProvider).push<void>(Routes.transaction('t2')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.textContaining('ya no está en Inti'), findsNothing);
+        expect(find.text('No reconocemos la cuenta'), findsNothing);
+        expect(find.text('Todavía no sabemos cuál'), findsWidgets);
+      },
+    );
 
     testWidgets('no pierde una nota sin guardar', (tester) async {
       final container = await openTransactions(

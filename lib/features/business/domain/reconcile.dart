@@ -14,6 +14,9 @@ const _collected = 'pago-factura-';
 /// repetirlo no lo duplica, y con él se llega de una al otro.
 String invoicePaymentId(String invoiceId) => '$_collected$invoiceId';
 
+/// Si ese ingreso se anotó con "ya me pagaron": se corrige desde su factura.
+bool isInvoicePayment(String id) => id.startsWith(_collected);
+
 const _noted = 'Factura ';
 
 /// La nota con la que un depósito dice qué factura pagó. Con ella se llega de
@@ -61,7 +64,7 @@ List<Invoice> invoicesPaidBy(Transaction t, Iterable<Invoice> invoices) {
   final note = t.note ?? '';
   // Lo barato primero: casi ningún movimiento nombra una factura.
   final noted = note.contains(_noted);
-  if (!noted && !t.id.startsWith(_collected)) return const [];
+  if (!noted && !isInvoicePayment(t.id)) return const [];
   return [
     for (final i in invoices)
       if (t.id == invoicePaymentId(i.id) ||

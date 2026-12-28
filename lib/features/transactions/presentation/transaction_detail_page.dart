@@ -278,16 +278,48 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
   Future<void> _resolve({required bool isTransfer, Account? other}) async {
     setState(() => _answer = isTransfer);
     final counts = _t.comesIn ? 'ingreso' : 'gasto';
-    await _change(
-      resolveTransfer(_t, isTransfer: isTransfer, other: other),
-      done: isTransfer ? 'Ya no cuenta como $counts' : 'Cuenta como $counts',
-    );
+    final after = resolveTransfer(_t, isTransfer: isTransfer, other: other);
+    if (isTransfer && _t.isIncome) {
+      await _stopBeingIncome(after);
+    } else {
+      await _change(
+        after,
+        done: isTransfer ? 'Ya no cuenta como $counts' : 'Cuenta como $counts',
+      );
+    }
     if (mounted) {
       setState(() {
         _answer = null;
         _other = null;
       });
     }
+  }
+
+  /// No era un ingreso: si con él se había pagado una factura, vuelve a
+  /// deberse, y se dice.
+  Future<void> _stopBeingIncome(Transaction after) async {
+    final before = _t;
+    final ledger = ref.read(businessLedgerProvider);
+    final lasting = lastingContext(context);
+    setState(() => _sent = after);
+    late final Reopened reopened;
+    final ok = await runOrExplain(
+      lasting,
+      () async => reopened = await ledger.becameTransfer(before, after),
+      failed: 'No pudimos guardar el cambio. Intenta de nuevo.',
+    );
+    if (mounted && identical(_sent, after)) setState(() => _sent = null);
+    if (!ok || !lasting.mounted) return;
+    showUndo(
+      lasting,
+      sentences([
+        'Ya no cuenta como ingreso',
+        for (final i in reopened.invoices)
+          'La factura ${i.number} vuelve a quedar pendiente',
+      ]),
+      undo: reopened.undo,
+      undone: '${before.title} quedó como estaba',
+    );
   }
 
   /// "Fue un traslado": sin saber a dónde llegó, el patrimonio quedaría corto.
@@ -421,6 +453,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
             TransferQuestion(
               transaction: t,
               accounts: accounts,
+              known: ref.watch(accountsProvider).hasValue,
               other: _other,
               onPick: _answer != null ? null : () => unawaited(_pickOther()),
             )
@@ -430,6 +463,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
               child: TransferRoute(
                 transaction: t,
                 accounts: accounts,
+                known: ref.watch(accountsProvider).hasValue,
                 onPick: sure ? null : () => unawaited(_pickOther()),
               ),
             )
@@ -491,16 +525,19 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
                     onTap: () => _resolve(isTransfer: false),
                   )
                 else ...[
-                  RowTile(
-                    leading: const LeadingIcon(AppIcons.transfer),
-                    title: 'Fue un traslado entre tus cuentas',
-                    subtitle: t.comesIn
-                        ? 'Deja de contar como ingreso'
-                        : 'Un retiro del cajero, por ejemplo. Deja de contar '
-                              'como gasto',
-                    showChevron: false,
-                    onTap: () => unawaited(_markTransfer()),
-                  ),
+                  // Lo que se anotó al cobrar se corrige en su factura, que
+                  // está arriba.
+                  if (!isInvoicePayment(t.id))
+                    RowTile(
+                      leading: const LeadingIcon(AppIcons.transfer),
+                      title: 'Fue un traslado entre tus cuentas',
+                      subtitle: t.comesIn
+                          ? 'Deja de contar como ingreso'
+                          : 'Un retiro del cajero, por ejemplo. Deja de contar '
+                                'como gasto',
+                      showChevron: false,
+                      onTap: () => unawaited(_markTransfer()),
+                    ),
                   if (t.hasMerchant)
                     RowTile(
                       leading: const LeadingIcon(AppIcons.rules),
