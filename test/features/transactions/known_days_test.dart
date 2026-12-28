@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/home/domain/forecast.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/planning/domain/plans.dart';
@@ -41,6 +42,35 @@ List<Transaction> _daily(
 
 KnownDays _known(List<Transaction> all, [DateTime? now]) =>
     KnownDays.of(all, now ?? _now);
+
+/// Lo mismo, traído por el banco de [account].
+List<Transaction> _bank(
+  int month,
+  int from,
+  int to, {
+  String account = 'nequi',
+}) => [
+  for (var d = from; d <= to; d++)
+    _spent(
+      DateTime(2026, month, d, 10),
+      account: account,
+      source: TransactionSource.synced,
+    ),
+];
+
+/// Una cuenta de banco; con [stopped], el permiso venció ese día.
+Account _account(String id, {DateTime? stopped}) => Account(
+  id: id,
+  institution: id,
+  kind: AccountKind.savings,
+  last4: '',
+  ownership: Ownership.personal,
+  balance: 500000,
+  status: stopped == null
+      ? ConnectionStatus.connected
+      : ConnectionStatus.needsReconnect,
+  lastSync: stopped ?? _now,
+);
 
 void main() {
   final (sep1, sep30) = (DateTime(2026, 9), DateTime(2026, 9, 30));
@@ -115,6 +145,59 @@ void main() {
       // Lo que anotó antes de irse se sigue sabiendo.
       expect(known.covers(DateTime(2026, 8), DateTime(2026, 8, 31)), isTrue);
       expect(known.covers(sep1, sep30), isFalse);
+    });
+
+    test('de un banco con el permiso vencido, hasta que se actualizó', () {
+      final all = [..._bank(9, 1, 30), ..._bank(10, 1, 8)];
+      final expired = KnownDays.of(
+        all,
+        _now,
+        accounts: [_account('nequi', stopped: DateTime(2026, 10, 10, 6))],
+      );
+      expect(expired.has(DateTime(2026, 10, 10)), isTrue);
+      expect(expired.has(DateTime(2026, 10, 11)), isFalse);
+      expect(expired.covers(sep1, sep30), isTrue);
+      expect(expired.covers(oct1, _now), isFalse);
+      // Conectado, dos semanas sin nada es que no gastó.
+      final live = KnownDays.of(all, _now, accounts: [_account('nequi')]);
+      expect(live.covers(oct1, _now), isTrue);
+      // Si se quitó, hasta su último movimiento.
+      final gone = KnownDays.of(all, _now, accounts: const []);
+      expect(gone.has(DateTime(2026, 10, 8)), isTrue);
+      expect(gone.has(DateTime(2026, 10, 9)), isFalse);
+      // Quien siguió a mano no pierde lo que anotó.
+      final byHand = KnownDays.of(
+        [...all, ..._daily(10, 15, 24)],
+        _now,
+        accounts: const [],
+      );
+      expect(byHand.countIn(oct1, _now), 8 + 10);
+    });
+
+    test('un banco que dejó de actualizarse no lo tapa otro que sí', () {
+      final accounts = [
+        _account('nequi', stopped: DateTime(2026, 10, 10, 6)),
+        _account('bbva'),
+      ];
+      final all = [
+        ..._bank(9, 1, 30),
+        ..._bank(10, 1, 8),
+        _spent(sep1, account: 'bbva', source: TransactionSource.synced),
+      ];
+      final known = KnownDays.of(all, _now, accounts: accounts);
+      expect(known.covers(oct1, _now), isTrue);
+      expect(known.lost('nequi', oct1, _now), isTrue);
+      expect(known.lost('nequi', sep1, sep30), isFalse);
+      // Un día de cada siete se deja pasar.
+      expect(known.lost('nequi', oct1, DateTime(2026, 10, 11)), isFalse);
+      expect(known.lost('bbva', oct1, _now), isFalse);
+      // Lo que se siguió anotando a mano en ella también cuenta.
+      final noted = KnownDays.of(
+        [...all, ..._daily(10, 11, 23)],
+        _now,
+        accounts: accounts,
+      );
+      expect(noted.lost('nequi', oct1, _now), isFalse);
     });
 
     test('quien anota poco no se ha ido', () {
@@ -246,6 +329,83 @@ void main() {
       );
       expect(later.comparable, isTrue);
       expect(comparisonText(later), startsWith('Llevas'));
+    });
+
+    test('ni se compara si es el mes que se mira el que se vio a medias', () {
+      PeriodSummary november(List<Transaction> all, DateTime now) =>
+          monthSummary(all, DateTime(2026, 11), now, Scope.all);
+      void tells(PeriodSummary s, {required bool compares}) {
+        expect((s.seen, s.comparable), (compares, compares));
+        expect(comparisonText(s), compares ? isNotNull : isNull);
+        expect(s.changes, compares ? isNotEmpty : isEmpty);
+        expect(
+          summaryText(s),
+          compares ? contains('menos que') : isNot(contains('menos que')),
+        );
+      }
+
+      final (nov30, dec2) = (DateTime(2026, 11, 30, 19), DateTime(2026, 12, 2));
+      // Llegó el 10 de noviembre con el extracto de octubre: gasta lo mismo, y
+      // parecía que había gastado $450.000 menos.
+      final late = [
+        ..._daily(10, 1, 31, statement: true),
+        ..._daily(11, 10, 30),
+      ];
+      tells(november(late, nov30), compares: false);
+      tells(november(late, dec2), compares: false);
+      // Dejó de anotar del 6 al 21, o no ha vuelto.
+      final paused = [
+        ..._daily(9, 1, 30),
+        ..._daily(10, 1, 31),
+        ..._daily(11, 1, 5),
+      ];
+      tells(
+        november([...paused, ..._daily(11, 22, 30)], dec2),
+        compares: false,
+      );
+      tells(november(paused, DateTime(2026, 11, 24)), compares: false);
+      // Con el mes completo sí: gastó un día menos.
+      tells(
+        november([..._daily(10, 1, 31), ..._daily(11, 1, 30)], dec2),
+        compares: true,
+      );
+    });
+
+    test('ni con un banco que dejó de actualizarse', () {
+      final dec2 = DateTime(2026, 12, 2);
+      final all = [
+        ..._bank(10, 1, 31),
+        ..._bank(11, 1, 10),
+        for (final m in [10, 11, 12])
+          _spent(
+            DateTime(2026, m, 1, 8),
+            account: 'bbva',
+            amount: 20000,
+            source: TransactionSource.synced,
+          ),
+      ];
+      PeriodSummary november(DateTime? stopped) => monthSummary(
+        all,
+        DateTime(2026, 11),
+        dec2,
+        Scope.all,
+        known: KnownDays.of(
+          all,
+          dec2,
+          accounts: [
+            _account('nequi', stopped: stopped),
+            _account('bbva'),
+          ],
+        ),
+      );
+      // A Nequi se le venció el permiso el 10: el resto de lo que gastó en
+      // noviembre no está, aunque BBVA siga al día.
+      final expired = november(DateTime(2026, 11, 10, 20));
+      expect((expired.seen, expired.comparable), (false, false));
+      expect(comparisonText(expired), isNull);
+      expect(summaryText(expired), isNot(contains('menos que')));
+      expect(expired.changes, isEmpty);
+      expect(comparisonText(november(null)), startsWith('Gastaste'));
     });
 
     test('la primera semana tampoco', () {

@@ -224,6 +224,11 @@ void main() {
         (before.income, before.expense, before.count),
       );
       expect((before.toReview, s.toReview), (0, 2));
+      // También en lo que se manda.
+      expect(
+        summaryText(s),
+        contains('\nSin contar 2 movimientos por revisar.\n'),
+      );
       // Los de otro mes u otra parte de la plata no cuentan aquí.
       expect(monthSummary(list, DateTime(2026, 9), now, Scope.all).toReview, 0);
       expect(monthSummary(list, now, now, Scope.business).toReview, 0);
@@ -274,6 +279,7 @@ void main() {
       final week = summaryText(lastSevenDays(txs, now, Scope.all));
       expect(week, contains('Últimos 7 días (18 al 24 de octubre)'));
       expect(week, isNot(contains('anteriores')));
+      expect(text, isNot(contains('por revisar')));
     });
   });
 
@@ -573,6 +579,47 @@ void main() {
       // En septiembre sí sobró.
       await tapText(tester, 'Septiembre');
       expect(tester.widget<Figure>(find.byType(Figure)).short, isFalse);
+    });
+
+    testWidgets('si de este mes solo se vio una parte, lo dice y no compara', (
+      tester,
+    ) async {
+      Transaction spent(DateTime date, TransactionSource source) => Transaction(
+        id: 'g${date.month}-${date.day}',
+        title: 'Mercado',
+        amount: 45000,
+        kind: TransactionKind.expense,
+        accountId: 'nequi',
+        categoryId: Categories.groceries.id,
+        ownership: Ownership.personal,
+        date: date,
+        source: source,
+      );
+      // Llegó el 15 de octubre y trajo el extracto de septiembre.
+      final list = [
+        for (var d = 24; d >= 15; d--)
+          spent(DateTime(2026, 10, d, 9), TransactionSource.manual),
+        for (var d = 30; d >= 1; d--)
+          spent(DateTime(2026, 9, d, 9), TransactionSource.imported),
+      ];
+      await open(
+        tester,
+        overrides: [
+          transactionsProvider.overrideWith((ref) => Stream.value(list)),
+        ],
+      );
+      expect(
+        find.text(
+          'Aún no hay con qué comparar: de octubre solo vemos una parte.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('menos que'), findsNothing);
+      await tapText(tester, 'Últimos 7 días');
+      expect(
+        find.textContaining('de los 7 días anteriores solo vemos una parte'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('otro mes y otra vista se oyen', (tester) async {

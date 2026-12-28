@@ -24,6 +24,7 @@ import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/planning_controller.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
+import 'package:inti/features/transactions/data/known_days_provider.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -104,6 +105,7 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
           _ownership,
           txs,
           now,
+          known: ref.read(knownDaysProvider),
         ).suggestedLimit;
       }
     }
@@ -192,7 +194,13 @@ class _BudgetEditorPageState extends ConsumerState<BudgetEditorPage>
     final category = _categoryId == null ? null : Categories.byId(_categoryId!);
     final habit = _categoryId == null || !txs.hasValue
         ? null
-        : SpendingHabit.of(_categoryId!, _ownership, txs.value!, now);
+        : SpendingHabit.of(
+            _categoryId!,
+            _ownership,
+            txs.value!,
+            now,
+            known: ref.watch(knownDaysProvider),
+          );
     // La elegida se queda: si se guardó sin que llegara la respuesta, ya tiene
     // tope.
     final choices = [

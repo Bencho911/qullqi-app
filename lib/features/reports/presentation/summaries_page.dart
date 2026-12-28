@@ -17,6 +17,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/reports/domain/summaries.dart';
 import 'package:inti/features/reports/presentation/widgets/summary_header.dart';
 import 'package:inti/features/reports/presentation/widgets/summary_sections.dart';
+import 'package:inti/features/transactions/data/known_days_provider.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -81,9 +82,10 @@ class _SummariesPageState extends ConsumerState<SummariesPage> {
 
     final months = monthsWithHistory(all, now);
     final period = _chosen ?? _asked(months);
+    final known = ref.watch(knownDaysProvider);
     final summary = period == _week
-        ? lastSevenDays(all, now, scope)
-        : monthSummary(all, months[period], now, scope);
+        ? lastSevenDays(all, now, scope, known: known)
+        : monthSummary(all, months[period], now, scope, known: known);
     final periods = ChoiceChips<int>(
       label: 'Periodo',
       scroll: true,

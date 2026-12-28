@@ -214,14 +214,15 @@ List<BudgetIdea> budgetIdeas({
   required List<Budget> budgets,
   required Scope scope,
   required DateTime now,
+  KnownDays? known,
 }) {
-  final known = KnownDays.of(txs, now);
+  final days = known ?? KnownDays.of(txs, now);
   final ideas = <BudgetIdea>[
     for (final o in Ownership.values)
       if (o.visibleIn(scope))
         for (final c in Categories.pickable)
           if (!budgets.any((b) => b.categoryId == c.id && b.ownership == o))
-            if (SpendingHabit.of(c.id, o, txs, now, known: known)
+            if (SpendingHabit.of(c.id, o, txs, now, known: days)
                 case final habit when habit.reference != null)
               (category: c, ownership: o, habit: habit),
   ];

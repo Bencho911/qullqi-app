@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// De qué días sabe Inti lo que pasó.
@@ -12,29 +13,36 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 /// conocen, o comparar con un mes visto a medias, da cifras que nadie gastó.
 @immutable
 class KnownDays {
-  const KnownDays._(this._since, this._statements);
+  const KnownDays._(this._since, this._spans, [this._stopped = const {}]);
 
   /// Desde [day] se sabe todo.
   KnownDays.since(DateTime day) : this._(dateOnly(day), const []);
 
   /// Según [all]: los movimientos de cualquier parte de la plata. Un negocio
   /// que apenas se mueve no es alguien que apenas empieza.
-  factory KnownDays.of(Iterable<Transaction> all, DateTime now) {
+  ///
+  /// [accounts] dice qué bancos siguen conectados. Sin ellas, todos.
+  factory KnownDays.of(
+    Iterable<Transaction> all,
+    DateTime now, {
+    Iterable<Account>? accounts,
+  }) {
     // Con miles de movimientos, armar una fecha por cada uno se siente: se
     // arma una por cada día distinto.
     final days = <int, DateTime>{};
     final statements = <(String, int, int), _Span>{};
-    // Un banco conectado lo trae todo desde su primer movimiento, aunque se
-    // mueva poco: ahí no hay huecos.
-    DateTime? bank;
+    final banks = <String, _Span>{};
+    // Lo último de cada cuenta, venga de donde venga.
+    final latest = <String, DateTime>{};
     final tomorrow = dayAfter(now);
     for (final t in all) {
       final d = t.date;
       // Una fecha futura está mal puesta. Se mira el día y no la hora: [now] es
       // de cuando se abrió la app.
       if (!d.isBefore(tomorrow)) continue;
+      if (latest[t.accountId]?.isBefore(d) ?? true) latest[t.accountId] = d;
       if (t.source == TransactionSource.synced) {
-        if (bank == null || d.isBefore(bank)) bank = d;
+        banks[t.accountId] = _with(banks[t.accountId], d);
         continue;
       }
       if (t.source != TransactionSource.imported) {
@@ -42,28 +50,70 @@ class KnownDays {
         continue;
       }
       final key = (t.accountId, d.year, d.month);
-      final s = statements[key];
-      statements[key] = (
-        from: s == null || d.isBefore(s.from) ? d : s.from,
-        to: s == null || d.isAfter(s.to) ? d : s.to,
-      );
+      statements[key] = _with(statements[key], d);
+    }
+    // Un banco conectado lo trae todo desde su primer movimiento, aunque se
+    // mueva poco: ahí no hay huecos. El que dejó de actualizarse, solo hasta
+    // ese día.
+    DateTime? synced;
+    final stopped = <String, DateTime>{};
+    final over = <_Span>[];
+    for (final MapEntry(key: id, value: seen) in banks.entries) {
+      final from = dateOnly(seen.from);
+      final until = _stoppedOn(id, seen.to, accounts);
+      if (until == null) {
+        if (synced == null || from.isBefore(synced)) synced = from;
+        continue;
+      }
+      over.add((from: from, to: dateOnly(until)));
+      // Lo que se siguió anotando a mano en ella también se sabe.
+      stopped[id] = latest[id]!.isAfter(until) ? latest[id]! : until;
     }
     final (:since, :before) = _seasons(days.values.toList()..sort(), now);
-    final synced = bank == null ? null : dateOnly(bank);
     return KnownDays._(
       synced == null || (since?.isBefore(synced) ?? false) ? since : synced,
-      [...before, for (final s in statements.values) _stretched(s, now)],
+      [
+        ...before,
+        ...over,
+        for (final s in statements.values) _stretched(s, now),
+      ],
+      stopped,
     );
   }
 
   /// Desde cuándo se sabe todo. `null` si solo hay extractos, o nada.
   final DateTime? _since;
 
-  /// Lo que cubre el extracto de cada cuenta en cada mes, y las temporadas en
-  /// que se anotó a mano antes de [_since].
-  final List<_Span> _statements;
+  /// Lo que cubre el extracto de cada cuenta en cada mes, las temporadas en que
+  /// se anotó a mano antes de [_since] y lo que alcanzó a traer un banco que
+  /// dejó de actualizarse.
+  final List<_Span> _spans;
+
+  /// Las cuentas de esos bancos, y hasta cuándo se sabe qué pasó en cada una.
+  final Map<String, DateTime> _stopped;
 
   static const int _week = 7;
+
+  /// [span] con el día [d] adentro.
+  static _Span _with(_Span? span, DateTime d) => (
+    from: span == null || d.isBefore(span.from) ? d : span.from,
+    to: span == null || d.isAfter(span.to) ? d : span.to,
+  );
+
+  /// Hasta cuándo trajo movimientos la cuenta [id], o `null` si sigue
+  /// conectada. Con el permiso vencido, hasta la última vez que se actualizó;
+  /// si se quitó de Inti, hasta su [last] movimiento.
+  static DateTime? _stoppedOn(
+    String id,
+    DateTime last,
+    Iterable<Account>? accounts,
+  ) {
+    if (accounts == null) return null;
+    final account = accounts.where((a) => a.id == id).firstOrNull;
+    if (account == null) return last;
+    if (account.status != ConnectionStatus.needsReconnect) return null;
+    return account.lastSync.isAfter(last) ? account.lastSync : last;
+  }
 
   /// Desde el primer movimiento, sin contar los gastos viejos que se anotaron
   /// sueltos: el arriendo del 1 no dice qué pasó desde entonces. Si son tres o
@@ -134,7 +184,7 @@ class KnownDays {
   bool has(DateTime date) {
     final day = dateOnly(date);
     return (_since != null && !day.isBefore(_since)) ||
-        _statements.any((s) => !day.isBefore(s.from) && !day.isAfter(s.to));
+        _spans.any((s) => !day.isBefore(s.from) && !day.isAfter(s.to));
   }
 
   /// Cuántos días se conocen de [from] a [to], ambos incluidos.
@@ -148,6 +198,16 @@ class KnownDays {
   bool covers(DateTime from, DateTime to) {
     final days = math.max(0, daysBetween(from, to) + 1);
     return countIn(from, to) * _week >= days * (_week - 1);
+  }
+
+  /// Si la cuenta [accountId] dejó de actualizarse y de [from] a [to] le faltan
+  /// más días de los que se dejan pasar en [covers]: lo que se gastó ahí con
+  /// ella no está, aunque otro banco siga al día.
+  bool lost(String accountId, DateTime from, DateTime to) {
+    final until = _stopped[accountId];
+    if (until == null || until.isAfter(to)) return false;
+    final days = daysBetween(from, to) + 1;
+    return math.min(days, daysBetween(until, to)) * _week > days;
   }
 }
 

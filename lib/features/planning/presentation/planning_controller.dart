@@ -12,6 +12,7 @@ import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/data/savings.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/transactions/data/known_days_provider.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 
 /// Las tres partes de Planes. Cada una tiene su dirección: así un enlace desde
@@ -83,6 +84,7 @@ final budgetsViewProvider = Provider<AsyncValue<BudgetsView>>((ref) {
         budgets: budgets.requireValue,
         scope: scope,
         now: now,
+        known: ref.watch(knownDaysProvider),
       ),
     );
   });

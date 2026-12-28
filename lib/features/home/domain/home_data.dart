@@ -19,8 +19,8 @@ import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
 import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/transactions/data/known_days_provider.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
-import 'package:inti/features/transactions/domain/known_days.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Lo que muestra el Inicio para la vista activa.
@@ -145,7 +145,7 @@ final homeDataProvider = Provider<AsyncValue<HomeData>>((ref) {
         summary: summary,
         transactions: visibleTxs,
         fixedKeys: fixedKeys,
-        known: KnownDays.of(transactions.requireValue, now),
+        known: ref.watch(knownDaysProvider),
         now: now,
       ),
       byOwnership: {

@@ -24,6 +24,7 @@ import 'package:inti/features/planning/presentation/planning_controller.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_header.dart';
 import 'package:inti/features/planning/presentation/widgets/plan_state_page.dart';
+import 'package:inti/features/transactions/data/known_days_provider.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';
@@ -100,7 +101,13 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
     return _Detail(
       progress: progressOf(budget, list, now),
       movements: countedIn(budget, list, now),
-      habit: SpendingHabit.of(budget.categoryId, budget.ownership, list, now),
+      habit: SpendingHabit.of(
+        budget.categoryId,
+        budget.ownership,
+        list,
+        now,
+        known: ref.watch(knownDaysProvider),
+      ),
       now: now,
       onDelete: () => _delete(budget),
     );

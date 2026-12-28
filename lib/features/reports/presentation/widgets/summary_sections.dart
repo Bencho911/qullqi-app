@@ -83,8 +83,9 @@ class WhatChanged extends StatelessWidget {
             s.previousExpense == 0
                 ? 'Aún no hay con qué comparar: no vemos gastos en '
                       '${s.previousTitle}.'
-                : 'Aún no hay con qué comparar: de ${s.previousTitle} solo '
-                      'vemos una parte.',
+                : 'Aún no hay con qué comparar: de '
+                      '${s.seen ? s.previousTitle : s.inPhrase} solo vemos una '
+                      'parte.',
           )
         else ...[
           Padding(

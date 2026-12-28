@@ -46,6 +46,7 @@ class PeriodSummary {
     required this.income,
     required this.expense,
     required this.previousExpense,
+    required this.seen,
     required this.comparable,
     required this.byCategory,
     required this.changes,
@@ -58,7 +59,7 @@ class PeriodSummary {
   /// Del [start] al [end], ambos incluidos, contra el periodo anterior
   /// ([prevStart] a [prevEnd]). Los traslados y los movimientos por revisar
   /// no cuentan: no son gastos ni ingresos. De los segundos se dice cuántos
-  /// son.
+  /// son. [known] son los días que Inti conoce.
   factory PeriodSummary.of(
     List<Transaction> all, {
     required DateTime now,
@@ -70,6 +71,7 @@ class PeriodSummary {
     required DateTime prevEnd,
     required Scope scope,
     bool ongoing = false,
+    KnownDays? known,
   }) {
     final counted = all.where((t) => countsInSummary(t, scope));
     final inside = _within(start, end);
@@ -91,7 +93,13 @@ class PeriodSummary {
       return out;
     }
 
-    final comparable = KnownDays.of(all, now).covers(prevStart, prevEnd);
+    final days = known ?? KnownDays.of(all, now);
+    // De los dos lados: si a este periodo le faltan días, o un banco con el que
+    // gastaba dejó de actualizarse, parecería que gastó menos.
+    final seen =
+        days.covers(start, end) &&
+        !previous.any((t) => days.lost(t.accountId, start, end));
+    final comparable = seen && days.covers(prevStart, prevEnd);
     final spent = perCategory(expenses);
     final before = perCategory(previous);
     final ranked = spent.entries.toList()
@@ -122,6 +130,7 @@ class PeriodSummary {
       income: totals.income,
       expense: totals.expense,
       previousExpense: previous.fold(0, (s, t) => s + t.amount),
+      seen: seen,
       comparable: comparable,
       byCategory: [for (final e in ranked) (Categories.byId(e.key), e.value)],
       changes: changes,
@@ -152,8 +161,11 @@ class PeriodSummary {
   final int expense;
   final int previousExpense;
 
-  /// Si Inti vio completo el periodo anterior. A quien empezó el 24 de octubre,
-  /// noviembre siempre le parecería carísimo.
+  /// Si Inti vio completo este periodo (hasta hoy, si no ha terminado).
+  final bool seen;
+
+  /// Si vio completos los dos. A quien empezó el 24 de octubre, noviembre
+  /// siempre le parecería carísimo.
   final bool comparable;
 
   /// Gasto por categoría, de mayor a menor.
@@ -173,6 +185,11 @@ class PeriodSummary {
 
   /// El periodo no ha terminado (el mes en curso).
   final bool ongoing;
+
+  /// Dentro de una frase: "octubre", "los últimos 7 días".
+  String get inPhrase => title.startsWith('Últimos')
+      ? 'los ${_inPhrase(title)}'
+      : _inPhrase(title);
 
   int get saved => income - expense;
 
@@ -220,7 +237,12 @@ String monthTitle(DateTime month, DateTime now) {
 }
 
 /// Los últimos 7 días (hoy incluido) contra los 7 anteriores.
-PeriodSummary lastSevenDays(List<Transaction> all, DateTime now, Scope scope) {
+PeriodSummary lastSevenDays(
+  List<Transaction> all,
+  DateTime now,
+  Scope scope, {
+  KnownDays? known,
+}) {
   final today = dateOnly(now);
   return PeriodSummary.of(
     all,
@@ -232,6 +254,7 @@ PeriodSummary lastSevenDays(List<Transaction> all, DateTime now, Scope scope) {
     prevStart: DateTime(today.year, today.month, today.day - 13),
     prevEnd: DateTime(today.year, today.month, today.day - 7),
     scope: scope,
+    known: known,
   );
 }
 
@@ -241,8 +264,9 @@ PeriodSummary monthSummary(
   List<Transaction> all,
   DateTime month,
   DateTime now,
-  Scope scope,
-) {
+  Scope scope, {
+  KnownDays? known,
+}) {
   final first = DateTime(month.year, month.month);
   final previous = DateTime(month.year, month.month - 1);
   final ongoing = month.year == now.year && month.month == now.month;
@@ -257,6 +281,7 @@ PeriodSummary monthSummary(
     prevEnd: DateTime(month.year, month.month, 0),
     scope: scope,
     ongoing: ongoing,
+    known: known,
   );
 }
 
@@ -324,6 +349,10 @@ String summaryText(PeriodSummary s) {
           ? 'Quedó: ${Cop.format(s.saved)}'
           : 'Se gastó de más: ${Cop.format(-s.saved)}',
     );
+  if (s.toReview > 0) {
+    final what = s.toReview == 1 ? '1 movimiento' : '${s.toReview} movimientos';
+    b.writeln('Sin contar $what por revisar.');
+  }
   final change = s.expenseChange;
   // Como en la pantalla: con un periodo visto a medias no se compara.
   if (s.comparable && s.previousExpense > 0 && change != 0) {
