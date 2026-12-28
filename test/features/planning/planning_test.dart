@@ -25,6 +25,7 @@ import 'package:inti/features/planning/domain/plans.dart';
 import 'package:inti/features/planning/presentation/budget_editor_page.dart';
 import 'package:inti/features/planning/presentation/widgets/budget_row.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_celebration.dart';
+import 'package:inti/features/planning/presentation/widgets/goal_landscape.dart';
 import 'package:inti/features/planning/presentation/widgets/goal_row.dart';
 import 'package:inti/features/planning/presentation/widgets/payment_step_row.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
@@ -127,6 +128,12 @@ class FakePlans implements PlansRepository {
     saves++;
     await onSave?.call();
   }
+
+  @override
+  Future<void> undoContribution(
+    String goalId, {
+    required String requestId,
+  }) async => await onSave?.call();
 
   @override
   Future<Budget> saveBudget({
@@ -415,6 +422,33 @@ void main() {
       expect(monthsToGoal(c, now), 10);
       expect(monthlyNeeded(c, now), isNull); // sin fecha
     });
+
+    test(
+      'deshacer lo separado quita eso y nada más, aunque se repita',
+      () async {
+        final plans = MockPlansRepository(
+          now: () => now,
+          latency: Duration.zero,
+        );
+        Future<List<int>> amounts() async => (await plans.watchGoals().first)
+            .firstWhere((g) => g.id == 'g-cartagena')
+            .contributions
+            .map((c) => c.amount)
+            .toList();
+        await plans.contribute('g-cartagena', 1000000, requestId: 'a');
+        // Otro igual, a propósito: no se confunden.
+        await plans.contribute('g-cartagena', 1000000, requestId: 'b');
+        await plans.undoContribution('g-cartagena', requestId: 'a');
+        await plans.undoContribution('g-cartagena', requestId: 'a');
+        expect(await amounts(), [1000000, 300000, 300000]);
+        // El primer intento que llega tarde no lo vuelve a poner.
+        await plans.contribute('g-cartagena', 1000000, requestId: 'a');
+        // Ni uno que se deshizo antes de llegar.
+        await plans.undoContribution('g-cartagena', requestId: 'c');
+        await plans.contribute('g-cartagena', 1000000, requestId: 'c');
+        expect(await amounts(), [1000000, 300000, 300000]);
+      },
+    );
 
     test('una meta sin ritmo no promete fecha', () {
       expect(monthsToGoal(_goal(), now), isNull);
@@ -1247,6 +1281,55 @@ void main() {
       expect(find.text('Completaste Viaje a Cartagena'), findsOneWidget);
       expect(find.text('Separar plata'), findsNothing);
       handle.dispose();
+    });
+
+    testWidgets('un cero de más se puede deshacer', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(tester, Routes.goal('g-cartagena'));
+      Goal goal() => container
+          .read(goalsProvider)
+          .requireValue
+          .firstWhere((g) => g.id == 'g-cartagena');
+      final before = goal();
+      await tapText(tester, 'Separar plata');
+      await typeAmount(tester, '1000000');
+      await tapText(tester, r'Separar $1.000.000');
+      expect(headline('1.600.000 pesos'), findsOneWidget);
+
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Viaje a Cartagena quedó como estaba'), findsOneWidget);
+      expect(goal().contributions, before.contributions);
+      expect(headline('600.000 pesos'), findsOneWidget);
+      expect(semanticsLabel('Te faltan: 1.900.000 pesos'), findsOneWidget);
+      expect(find.text('Lo que has separado  2'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('completarla sin querer también se deshace, y al completarla '
+        'de verdad se celebra', (tester) async {
+      await open(tester, Routes.goal('g-cartagena'), size: phone);
+      Future<void> complete() async {
+        await tapText(tester, 'Separar plata');
+        await tapText(tester, 'Todo lo que falta');
+        await tapText(tester, r'Separar $1.900.000');
+        expect(find.byType(GoalCelebration), findsOneWidget);
+      }
+
+      await complete();
+      await tapText(tester, 'Ver mi meta');
+      expect(find.text('Completaste Viaje a Cartagena'), findsOneWidget);
+      expect(
+        find.text(r'Separaste $1.900.000 para Viaje a Cartagena'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Llevas para Viaje a Cartagena'), findsOneWidget);
+      expect(headline('600.000 pesos'), findsOneWidget);
+      expect(
+        tester.widget<GoalScene>(find.byType(GoalScene)).level,
+        600000 / 2500000,
+      );
+      await complete();
     });
 
     testWidgets('la celebración se puede saltar y vibra una sola vez', (

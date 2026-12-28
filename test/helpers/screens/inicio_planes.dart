@@ -241,6 +241,17 @@ final List<AppScreen> _planScreens = [
     },
   ),
   AppScreen('44d-meta-aportar-ya-no-existe', Routes.contribute('nada')),
+  // El aviso con que se puede deshacer, ya de vuelta en la meta.
+  AppScreen(
+    '44e-meta-separada',
+    Routes.goal('g-emergencia'),
+    act: (t) async {
+      await tapOn(t, find.text('Separar plata'));
+      await _tapBelow(t, find.text('Todo lo que falta'));
+      await tapOn(t, find.text(r'Separar $2.280.000'));
+      await tapOn(t, find.text('Ver mi meta'));
+    },
+  ),
   AppScreen(
     '45b-recurrente-historial',
     Routes.recurring,
