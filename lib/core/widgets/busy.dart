@@ -60,8 +60,7 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
   }) async {
     if (busy && !inTurn) return false;
     final root = lastingContext(context);
-    // La falla de la que se esperó es otra: se queda para que se lea.
-    if (!busy) clearFailure(root);
+    clearToast(root);
     while (busy) {
       await _running!.future;
     }
@@ -99,7 +98,7 @@ Future<bool> runOrExplain(
   Future<void> Function() action, {
   required String failed,
 }) async {
-  clearFailure(context);
+  clearToast(context);
   try {
     await action();
     return true;

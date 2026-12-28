@@ -123,21 +123,24 @@ void main() {
     expect(done, ['segunda', 'tercera']);
   });
 
-  testWidgets('intentar otra cosa no quita un «Deshacer»', (tester) async {
-    await pumpScreen(tester, _Pay(() async {}));
-    // Tampoco si no se pudo deshacer y el aviso lo ofrece otra vez.
-    for (final kind in [ToastKind.done, ToastKind.failed]) {
-      showToast(
-        tester.element(find.text('Ya le pagué')),
-        'La factura',
-        kind: kind,
-        actionLabel: 'Deshacer',
-        onAction: () {},
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ya le pagué'));
-      await tester.pumpAndSettle();
-      expect(find.text('Deshacer'), findsOneWidget, reason: kind.name);
-    }
+  testWidgets('al empezar otra cosa se retira el aviso de la anterior', (
+    tester,
+  ) async {
+    // Quien borra algo y toca ese "Deshacer" cree que lo devuelve.
+    final slow = Completer<void>();
+    await pumpScreen(tester, _Pay(() => slow.future));
+    showToast(
+      tester.element(find.text('Ya le pagué')),
+      'Eliminamos la factura',
+      actionLabel: 'Deshacer',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsOneWidget);
+    await tester.tap(find.text('Ya le pagué'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsNothing);
+    slow.complete();
+    await tester.pumpAndSettle();
   });
 }
