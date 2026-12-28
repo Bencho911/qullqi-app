@@ -42,6 +42,18 @@ class TransactionFilterNotifier extends Notifier<TransactionFilter> {
         },
       );
     });
+    // La que se quitó de Inti también: sin ella, una parte del gasto se leería
+    // como si fuera todo.
+    ref.listen(accountsProvider, (_, next) {
+      final all = next.value;
+      if (all == null) return;
+      final left = {
+        for (final a in all)
+          if (state.accountIds.contains(a.id)) a.id,
+      };
+      if (left.length == state.accountIds.length) return;
+      state = state.copyWith(accountIds: left);
+    });
     return const TransactionFilter();
   }
 

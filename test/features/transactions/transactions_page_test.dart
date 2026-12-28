@@ -25,6 +25,7 @@ import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
 import 'package:inti/features/transactions/presentation/widgets/transactions_search.dart';
 
@@ -568,6 +569,29 @@ void main() {
       );
       expect(find.textContaining('Compra ').evaluate().length, lessThan(30));
     });
+  });
+
+  testWidgets('si se quita la cuenta por la que se filtraba, se suelta', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    container
+        .read(transactionFilterProvider.notifier)
+        .set(const TransactionFilter(accountIds: {'nequi', 'bancolombia'}));
+    container.read(routerProvider).go(Routes.transactions);
+    await tester.pumpAndSettle();
+    final accounts = container.read(accountsRepositoryProvider);
+    unawaited(accounts.remove('nequi'));
+    await tester.pumpAndSettle();
+    // La otra sigue.
+    expect(container.read(transactionFilterProvider).accountIds, {
+      'bancolombia',
+    });
+    expect(find.text('Gastaste con Bancolombia en octubre'), findsOneWidget);
+    unawaited(accounts.remove('bancolombia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gastaste en octubre'), findsOneWidget);
+    expect(find.text('Filtros'), findsOneWidget);
   });
 
   group('Filtros', () {
