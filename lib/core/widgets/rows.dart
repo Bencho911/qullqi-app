@@ -153,6 +153,10 @@ class RowTile extends StatelessWidget {
     final titleStyle = AppTypography.strong.copyWith(
       color: enabled ? c.ink : c.inkMuted,
     );
+    final subtitleStyle = AppTypography.small.copyWith(
+      color: subtitleColor ?? c.inkMuted,
+      fontWeight: subtitleColor == null ? null : FontWeight.w600,
+    );
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,10 +176,7 @@ class RowTile extends StatelessWidget {
           Text(
             subtitle!,
             semanticsLabel: Cop.spokenIn(subtitle!),
-            style: AppTypography.small.copyWith(
-              color: subtitleColor ?? c.inkMuted,
-              fontWeight: subtitleColor == null ? null : FontWeight.w600,
-            ),
+            style: subtitleStyle,
           ),
         if (tags.isNotEmpty)
           Padding(
@@ -219,7 +220,14 @@ class RowTile extends StatelessWidget {
                   : TitleValue(
                       body: body,
                       value: value!,
-                      longestWord: longestWord(context, title, titleStyle),
+                      // El detalle también trae montos y fechas que no se
+                      // parten.
+                      longestWord: math.max(
+                        longestWord(context, title, titleStyle),
+                        subtitle == null
+                            ? 0
+                            : longestWord(context, subtitle!, subtitleStyle),
+                      ),
                     ),
             ),
             if (trailing != null) ...[
@@ -356,9 +364,8 @@ class SwitchTile extends StatelessWidget {
                         ),
                       ),
                       if (subtitle != null)
-                        Text(
+                        TitleText(
                           subtitle!,
-                          semanticsLabel: Cop.spokenIn(subtitle!),
                           style: AppTypography.small.copyWith(
                             color: c.inkMuted,
                           ),
@@ -554,6 +561,15 @@ class FactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final data = Text(
+      value,
+      semanticsLabel: spokenValue ?? Cop.spokenIn(value),
+      style: AppTypography.amount.copyWith(
+        color: valueColor ?? c.ink,
+        fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,
+        fontSize: emphasis ? 18 : null,
+      ),
+    );
     return MergeSemantics(
       child: Padding(
         padding: padding.copyWith(
@@ -573,15 +589,12 @@ class FactRow extends StatelessWidget {
                     ? AppTypography.strong.copyWith(color: c.ink)
                     : AppTypography.body.copyWith(color: c.inkMuted),
               ),
-              Text(
-                value,
-                semanticsLabel: spokenValue ?? Cop.spokenIn(value),
-                style: AppTypography.amount.copyWith(
-                  color: valueColor ?? c.ink,
-                  fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,
-                  fontSize: emphasis ? 18 : null,
-                ),
-              ),
+              // Un monto más ancho que la pantalla se ajusta entero; un texto
+              // baja de línea.
+              if (spokenValue == null)
+                data
+              else
+                FittedBox(fit: BoxFit.scaleDown, child: data),
             ],
           ),
         ),
