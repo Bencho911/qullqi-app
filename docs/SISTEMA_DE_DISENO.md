@@ -81,7 +81,7 @@ return DiscardGuard(
 - **Decir cómo quedó**: con `lastingContext(context)`, tomado antes de guardar. Así sale aunque la persona ya esté en otra pantalla.
 - **Deshacer**: `showUndo`. Si no se pudo, se vuelve a ofrecer: "intenta de nuevo" sin un botón no sirve.
 - **Sin internet**: franja al pie (`onlineProvider`), también en los formularios y en las pantallas de monto; lo guardado sigue a la vista. Si la frase no cabe en un renglón, se dice más corta.
-- **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube.
+- **Listo**: `showToast` si es una acción corta; `StateView(mood: success)` si la persona espera un resultado. El sol sube. Al empezar otra acción, el aviso de la anterior se retira (`runBusy` ya lo hace): su "Deshacer" parecería el de la nueva.
 - **Botón que aún no se puede usar**: se deja activo y, al tocarlo, `revealErrors` lleva al primer dato que falta.
 
 ## Movimiento y respuesta al tacto
@@ -155,7 +155,7 @@ De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` a
 1. Busca primero en la galería. Si falta una variante, se agrega al componente, no a la pantalla.
 2. Ningún color, tamaño de letra, radio o duración suelta fuera de `lib/core/theme`. Lo revisa `test/core/theme/estilos_sueltos_test.dart`.
 3. La pantalla nueva se agrega a `test/helpers/screens.dart`: entra sola a las capturas y a la revisión de accesibilidad.
-4. Lo que cambia un movimiento pasa por `Ledger` (`change`, `remove`, `post`), nunca directo por el repositorio: ahí van en fila y mueven los saldos.
+4. Lo que mueve plata nunca va directo al repositorio. Los movimientos pasan por `Ledger`; cobrar, pagar y confirmar, por `BusinessLedger`; cotizaciones y facturas que salen de ellas, por `Billing`. Los tres comparten una fila: dos decisiones seguidas no se cruzan, y los saldos cuadran.
 5. Mírala antes de darla por lista:
 
 ```powershell
