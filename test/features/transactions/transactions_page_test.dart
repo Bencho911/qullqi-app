@@ -15,8 +15,10 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
+import 'package:inti/features/business/presentation/invoice_detail_page.dart';
 import 'package:inti/features/home/domain/home_data.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
@@ -1137,8 +1139,6 @@ void main() {
       expect(balance(), 20000);
     });
 
-    testWidgets('dos cambios seguidos: el segundo no pisa al primero', (
-      tester,
     testWidgets('lo que llegó de otra cuenta se ve en la suya, y con nombre de '
         'traslado', (tester) async {
       final container = await openTransactions(
@@ -1187,6 +1187,8 @@ void main() {
       expect(find.text(r'+$60.000'), findsNWidgets(2));
     });
 
+    testWidgets('dos cambios seguidos: el segundo no pisa al primero', (
+      tester,
     ) async {
       final container = await openTransactions(
         tester,
@@ -1222,6 +1224,55 @@ void main() {
       await tapText(tester, 'Guardar nota');
       expect(find.text('Guardamos la nota'), findsOneWidget);
       expect(find.text('Guardar nota'), findsNothing);
+    });
+
+    testWidgets('cambiar la nota de un pago no lo separa de su factura', (
+      tester,
+    ) async {
+      final container = await openTransactions(
+        tester,
+        size: const Size(390, 1600),
+      );
+      final paid = container
+          .read(invoicesProvider)
+          .requireValue
+          .firstWhere((i) => i.id == 'f-41');
+      Transaction deposit() =>
+          container.read(transactionByIdProvider('t25')).requireValue!;
+      unawaited(
+        container
+            .read(businessLedgerProvider)
+            .confirm(
+              ReconcileSuggestion(
+                invoice: paid,
+                deposit: deposit(),
+                confidence: MatchConfidence.exact,
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+      expect(deposit().note, 'Factura F-0041');
+
+      await open(tester, container, Routes.transaction('t25'));
+      String written() =>
+          tester.widget<TextField>(find.byType(TextField)).controller!.text;
+      // La nota es de la persona; la factura va en su propia fila.
+      expect(written(), isEmpty);
+      expect(find.text('Guardar nota'), findsNothing);
+      for (final (note, saved) in [
+        ('Llegó tarde', 'Llegó tarde. Factura F-0041'),
+        ('Con recargo.', 'Con recargo. Factura F-0041'),
+        ('', 'Factura F-0041'),
+      ]) {
+        await writeIn(tester, 'Nota', note);
+        await tapText(tester, 'Guardar nota');
+        expect(deposit().note, saved);
+        expect(written(), note.replaceAll('.', ''));
+        expect(find.text('Guardar nota'), findsNothing);
+        expect(invoicesPaidBy(deposit(), [paid]), [paid]);
+      }
+      await tapText(tester, 'Pagó la factura F-0041');
+      expect(find.byType(InvoiceDetailPage), findsOneWidget);
     });
 
     testWidgets('no pierde una nota sin guardar', (tester) async {
