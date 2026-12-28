@@ -146,7 +146,8 @@ class Notice {
   /// se cerró.
   final String id;
 
-  /// `null`: aviso de seguridad o de conexión, que no se puede apagar.
+  /// `null`: sin resolverlo, las cuentas no dicen la verdad. No se puede
+  /// apagar.
   final NoticeKind? kind;
   final String title;
   final String body;
@@ -244,6 +245,24 @@ List<Notice> buildNotices({
           route: Routes.investment(i.id),
           ownership: i.ownership,
           actionLabel: 'Reconectar',
+        ),
+    // En una cuenta anotada a mano no puede haber menos de cero: falta anotar
+    // plata que entró, y mientras tanto el disponible no dice la verdad.
+    for (final a in accounts)
+      if (a.isManual && !a.isCard && a.balance < 0 && visible(a.ownership))
+        Notice(
+          id: 'short:${a.id}',
+          kind: null,
+          title: '${a.shortName} está en rojo por ${Cop.format(-a.balance)}',
+          body:
+              'Anotaste más gastos que plata. Si te faltó un ingreso, '
+              'regístralo.',
+          icon: AppIcons.cash,
+          tone: NoticeTone.warning,
+          route: Routes.addIncomeTo(a.id),
+          ownership: a.ownership,
+          actionLabel: 'Registrar ingreso',
+          dismissal: NoticeDismissal.known,
         ),
     if (enabled.contains(NoticeKind.investments))
       for (final i in investments)

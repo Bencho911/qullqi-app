@@ -108,7 +108,10 @@ class HomePage extends ConsumerWidget {
             : null,
       ),
       FreshnessNotice(homeSources),
-      PendingSection(anyOverdue: horizon.steps.any((s) => s.overdue(d.now))),
+      PendingSection(
+        inTrouble:
+            horizon.end < 0 || horizon.steps.any((s) => s.overdue(d.now)),
+      ),
       Section(
         title: 'Lo que viene',
         action: soon.length > _paymentsShown ? 'Ver todo' : null,

@@ -55,11 +55,12 @@ final pendingInScopeProvider = Provider<AsyncValue<PendingInScope>>((ref) {
 /// (reconectar, confirmar, revisar) y, en una línea, los pagos. Sin
 /// pendientes, lo dice.
 class PendingSection extends ConsumerWidget {
-  const PendingSection({super.key, this.anyOverdue = false});
+  const PendingSection({super.key, this.inTrouble = false});
 
-  /// Hay un pago vencido en la lista de abajo. Con los avisos de pagos
-  /// apagados no se cuenta aquí, pero tampoco está "todo en orden".
-  final bool anyOverdue;
+  /// Falta plata, o hay un pago vencido en la lista de abajo y los avisos de
+  /// pagos están apagados. No se cuenta aquí, pero tampoco está "todo en
+  /// orden".
+  final bool inTrouble;
 
   static const int _shown = 2;
 
@@ -77,7 +78,7 @@ class PendingSection extends ConsumerWidget {
     }
     final PendingInScope(:notices, :payments, :count) = pending;
     if (count == 0) {
-      return anyOverdue ? const SizedBox.shrink() : const _AllSorted();
+      return inTrouble ? const SizedBox.shrink() : const _AllSorted();
     }
     return Section(
       title: 'Por resolver',

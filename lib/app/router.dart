@@ -349,7 +349,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       _task(
         Routes.addIncome,
-        (state) => const AddTransactionPage(kind: TransactionKind.income),
+        (state) => AddTransactionPage(
+          kind: TransactionKind.income,
+          prefill: AddPrefill(accountId: state.uri.queryParameters['cuenta']),
+        ),
       ),
       _task(
         Routes.importStatement,

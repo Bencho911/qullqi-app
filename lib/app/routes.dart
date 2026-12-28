@@ -48,6 +48,9 @@ abstract final class Routes {
   static const notifications = '/notificaciones';
   static const addExpense = '/agregar/gasto';
   static const addIncome = '/agregar/ingreso';
+
+  /// Registrar un ingreso con la cuenta ya elegida.
+  static String addIncomeTo(String accountId) => '$addIncome?cuenta=$accountId';
   static const moveMoney = '/mover-plata';
   static const scanReceipt = '/escanear';
   static const connectAccount = '/conectar-cuenta';
