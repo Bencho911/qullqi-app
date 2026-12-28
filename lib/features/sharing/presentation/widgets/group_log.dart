@@ -25,8 +25,10 @@ class GroupLog extends StatelessWidget {
 
   final GroupAccount account;
   final DateTime now;
-  final ValueChanged<SharedExpense> onExpense;
-  final ValueChanged<Settlement> onPayment;
+
+  /// `null` mientras se guarda algo: se ven igual, pero no se abren.
+  final ValueChanged<SharedExpense>? onExpense;
+  final ValueChanged<Settlement>? onPayment;
 
   static bool _sameMonth(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month;
@@ -51,13 +53,13 @@ class GroupLog extends StatelessWidget {
                 account,
                 expense,
                 now: now,
-                onTap: () => onExpense(expense),
+                onTap: onExpense == null ? null : () => onExpense!(expense),
               ),
               PaymentEvent(:final payment) => _PaymentRow(
                 account,
                 payment,
                 now: now,
-                onTap: () => onPayment(payment),
+                onTap: onPayment == null ? null : () => onPayment!(payment),
               ),
             },
             if (!closes) const RowDivider(),
@@ -103,7 +105,7 @@ class _ExpenseRow extends StatelessWidget {
   final GroupAccount account;
   final SharedExpense expense;
   final DateTime now;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +141,7 @@ class _PaymentRow extends StatelessWidget {
   final GroupAccount account;
   final Settlement payment;
   final DateTime now;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

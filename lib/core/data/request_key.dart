@@ -22,4 +22,10 @@ class RequestKey {
     }
     return _id!;
   }
+
+  /// Ya quedó: lo que siga es otro envío, aunque diga lo mismo.
+  void renew() {
+    _data = null;
+    _id = null;
+  }
 }
