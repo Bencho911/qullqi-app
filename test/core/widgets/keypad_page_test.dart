@@ -5,10 +5,12 @@ import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/presentation/widgets/account_card.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
 import '../../helpers/pump.dart';
+import '../../helpers/screens.dart';
 import '../../helpers/screens/movimientos.dart' show cannotAdd, offline;
 
 /// Las pantallas donde se escribe un monto.
@@ -301,6 +303,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PickField), findsWidgets);
     expect(find.text(r'$854.000').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('después de una falla, el primer toque a un dato ya lo abre', (
+    tester,
+  ) async {
+    try {
+      await openScreen(
+        tester,
+        screens.firstWhere((s) => s.name == '21m-gasto-falla'),
+        size: const Size(360, 640),
+      );
+      expect(find.byType(InlineNotice), findsOneWidget);
+      // Un dedo de verdad: entre bajar y levantar pasan varios cuadros.
+      final account = find.text('Pagaste con').hitTestable();
+      final finger = await tester.startGesture(tester.getCenter(account));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(InlineNotice), findsNothing);
+      expect(find.byType(AccountBadge), findsWidgets);
+      expect(find.text('Agregar una cuenta'), findsOneWidget);
+    } finally {
+      resetPlatform();
+    }
   });
 
   testWidgets('con un teclado físico, corregir también quita la falla', (

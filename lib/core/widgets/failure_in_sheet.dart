@@ -54,9 +54,13 @@ class _FailureInSheetState extends State<FailureInSheet> {
   }
 
   /// Al volver a tocar ya se leyó: se quita, y deja libre lo que se va a
-  /// corregir.
+  /// corregir. Al levantar el dedo y no al ponerlo: si no, lo que estaba debajo
+  /// se acomoda a mitad del toque y el toque se pierde.
   void _onPointer(PointerEvent event) {
-    if (event is! PointerDownEvent || _message == null) return;
+    if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+    if (_message == null) return;
+    // Los del bloqueo no cuentan: tapada, todavía nadie la ha leído.
+    if (!TickerMode.valuesOf(context).enabled) return;
     if (_onAction != null) {
       // Su botón sí se alcanza a tocar.
       final box = context.findRenderObject()! as RenderBox;
