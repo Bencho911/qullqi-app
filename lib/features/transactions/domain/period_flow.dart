@@ -46,7 +46,7 @@ class PeriodFlow {
     DateTime now, {
     String Function(String accountId)? accountName,
   }) {
-    final inside = list.where((t) => filter.picks(t, now)).toList();
+    final inside = list.where(filter.pickerOn(now)).toList();
     final totals = FlowTotals.of(inside);
     final measure = switch (filter.kind) {
       TransactionKind.expense => FlowMeasure.spent,

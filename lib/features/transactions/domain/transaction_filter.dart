@@ -49,20 +49,46 @@ class TransactionFilter {
   DateTime monthOn(DateTime now) => monthStart(month ?? now);
 
   /// `true` si [d] cae en el período, contando desde [now].
-  bool covers(DateTime d, DateTime now) => switch (range) {
-    DateRange.month => monthStart(d) == monthOn(now),
-    DateRange.last30 => daysBetween(d, now) <= 30 && !d.isAfter(now),
-    DateRange.all => true,
-  };
+  bool covers(DateTime d, DateTime now) => _periodOn(now)(d);
+
+  /// [covers] para una lista entera. Armar una fecha es lo más lento de filtrar
+  /// miles de movimientos: aquí solo se arman las dos puntas, una vez.
+  bool Function(DateTime d) _periodOn(DateTime now) {
+    switch (range) {
+      case DateRange.month:
+        final from = monthOn(now);
+        final to = monthStart(from, 1);
+        return (d) => !d.isBefore(from) && d.isBefore(to);
+      case DateRange.last30:
+        final from = DateTime(now.year, now.month, now.day - 30);
+        return (d) => !d.isBefore(from) && !d.isAfter(now);
+      case DateRange.all:
+        return (_) => true;
+    }
+  }
 
   /// `true` si [t] cumple todo lo que se eligió: las fechas, el tipo, las
   /// cuentas y las categorías. Lo escrito en el buscador va aparte.
-  bool picks(Transaction t, DateTime now) =>
-      (kind == null || t.kind == kind) &&
-      covers(t.date, now) &&
-      // Un traslado también es de la cuenta a la que llegó.
-      (accountIds.isEmpty || accountIds.any(t.touches)) &&
-      (categoryIds.isEmpty || categoryIds.contains(t.categoryId));
+  bool picks(Transaction t, DateTime now) => pickerOn(now)(t);
+
+  /// [picks] para una lista entera.
+  bool Function(Transaction t) pickerOn(DateTime now) {
+    final covers = _periodOn(now);
+    return (t) =>
+        (kind == null || t.kind == kind) &&
+        covers(t.date) &&
+        // Un traslado también es de la cuenta a la que llegó.
+        (accountIds.isEmpty || accountIds.any(t.touches)) &&
+        (categoryIds.isEmpty || categoryIds.contains(t.categoryId));
+  }
+
+  /// Pide ver lo mismo que [o]: solo cambia lo escrito en el buscador.
+  bool picksLike(TransactionFilter o) =>
+      kind == o.kind &&
+      range == o.range &&
+      month == o.month &&
+      setEquals(accountIds, o.accountIds) &&
+      setEquals(categoryIds, o.categoryIds);
 
   /// Cuántos filtros de la hoja hay puestos (no cuenta la búsqueda ni el tipo,
   /// que están a la vista).
@@ -188,8 +214,9 @@ List<Transaction> applyFilter(
   String Function(Transaction t)? searchText,
 }) {
   final q = SearchQuery(f.query);
+  final picks = f.pickerOn(now);
   return all.where((t) {
-    if (!t.ownership.visibleIn(scope) || !f.picks(t, now)) return false;
+    if (!t.ownership.visibleIn(scope) || !picks(t)) return false;
     if (q.isEmpty) return true;
     final text =
         searchText?.call(t) ?? searchTextOf(t, accountName(t.accountId));
@@ -253,11 +280,15 @@ class FlowTotals {
 /// Grupo de movimientos de un mismo día.
 @immutable
 class DayGroup {
-  DayGroup(this.label, this.items);
+  DayGroup(this.day, this.now, this.items);
 
-  /// "Hoy", "Ayer" o "21 de octubre".
-  final String label;
+  final DateTime day;
+  final DateTime now;
   final List<Transaction> items;
+
+  /// "Hoy", "Ayer" o "21 de octubre". Se arma al mostrarlo: en todo el
+  /// historial hay cientos de días y se ven tres.
+  late final String label = Dates.relativeDay(day, now);
 
   late final FlowTotals totals = FlowTotals.of(items);
 }
@@ -268,12 +299,12 @@ List<DayGroup> groupByDay(List<Transaction> list, DateTime now) {
   final groups = <DayGroup>[];
   DateTime? day;
   for (final t in sorted) {
-    final d = dateOnly(t.date);
-    if (d == day) {
+    // Van de atrás para adelante: es del mismo día si no es de antes.
+    if (day != null && !t.date.isBefore(day)) {
       groups.last.items.add(t);
     } else {
-      day = d;
-      groups.add(DayGroup(Dates.relativeDay(d, now), [t]));
+      day = dateOnly(t.date);
+      groups.add(DayGroup(day, now, [t]));
     }
   }
   return groups;
