@@ -3,6 +3,7 @@ export 'async_view.dart';
 export 'busy.dart';
 export 'celebration.dart';
 export 'chips.dart';
+export 'double_tap.dart';
 export 'fields.dart';
 export 'form_errors.dart';
 export 'form_sheet.dart';

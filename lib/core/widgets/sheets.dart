@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
@@ -12,16 +11,11 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/app_button.dart';
 import 'package:inti/core/widgets/busy.dart';
+import 'package:inti/core/widgets/double_tap.dart';
 import 'package:inti/core/widgets/failure_in_sheet.dart';
 import 'package:inti/core/widgets/page.dart';
 import 'package:inti/core/widgets/pressable.dart';
 import 'package:inti/core/widgets/rows.dart';
-
-/// Cuánto esperan los toques cuando algo se abre o se cierra encima de la
-/// pantalla (ver [withoutDoubleTap]). Las pruebas la ponen en cero.
-final sheetArrivalProvider = Provider<Duration>(
-  (_) => const Duration(milliseconds: 400),
-);
 
 /// Abre una hoja inferior con título.
 ///
@@ -76,38 +70,6 @@ Future<T?> showAppSheet<T>(
       ),
     ),
   );
-}
-
-/// Abre algo encima de la pantalla con [open]. Apenas se abre, y apenas se
-/// cierra, ningún toque llega a nada por un instante: ni a lo que se abre, ni
-/// al fondo que lo cierra, ni a la pantalla que queda atrás al elegir. El
-/// segundo de un doble toque era para lo mismo que el primero.
-Future<T?> withoutDoubleTap<T>(
-  BuildContext context,
-  Future<T?> Function() open,
-) async {
-  final overlay = Navigator.of(context, rootNavigator: true).overlay!;
-  final wait = ProviderScope.containerOf(
-    context,
-    listen: false,
-  ).read(sheetArrivalProvider);
-  void hold() {
-    if (wait == Duration.zero || !overlay.mounted) return;
-    final shield = OverlayEntry(builder: (_) => const AbsorbPointer());
-    overlay.insert(shield);
-    Timer(
-      wait,
-      () => shield
-        ..remove()
-        ..dispose(),
-    );
-  }
-
-  final answer = open();
-  hold();
-  final result = await answer;
-  hold();
-  return result;
 }
 
 class _SheetFrame extends StatelessWidget {

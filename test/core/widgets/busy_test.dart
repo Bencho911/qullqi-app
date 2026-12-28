@@ -7,7 +7,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import '../../helpers/pump.dart';
 
 class _Pay extends StatefulWidget {
-  const _Pay(this.pay);
+  const _Pay(this.pay, {super.key});
 
   final Future<void> Function() pay;
 
@@ -87,5 +87,53 @@ void main() {
     await tester.tap(find.text('Ya le pagué'));
     await tester.pumpAndSettle();
     expect(find.text('Listo'), findsOneWidget);
+    // Ya salió bien: la falla de antes no se queda a la vista.
+    expect(
+      find.text('No pudimos registrar el pago. Intenta de nuevo.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('lo que ya se decidió espera su turno', (tester) async {
+    final page = GlobalKey<_PayState>();
+    final done = <String>[];
+    final first = Completer<void>();
+    await pumpScreen(tester, _Pay(key: page, () async {}));
+    Future<bool> run(String what, {Exception? fails, bool inTurn = false}) =>
+        page.currentState!.runBusy(
+          () async {
+            if (what == 'primera') await first.future;
+            if (fails != null) throw fails;
+            done.add(what);
+          },
+          failed: 'Falló la $what',
+          inTurn: inTurn,
+        );
+    final asked = [
+      run('primera', fails: Exception('red')),
+      run('segunda', inTurn: true),
+      run('tercera', inTurn: true),
+      run('repetida'),
+    ];
+    // Ya no está en la pantalla, y lo que pidió igual se hace.
+    await tester.pumpWidget(const SizedBox());
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(await Future.wait(asked), [false, true, true, false]);
+    expect(done, ['segunda', 'tercera']);
+  });
+
+  testWidgets('intentar otra cosa no quita un «Deshacer»', (tester) async {
+    await pumpScreen(tester, _Pay(() async {}));
+    showToast(
+      tester.element(find.text('Ya le pagué')),
+      'Eliminamos la factura',
+      actionLabel: 'Deshacer',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ya le pagué'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deshacer'), findsOneWidget);
   });
 }

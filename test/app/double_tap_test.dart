@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 import '../helpers/pump.dart';
 
@@ -116,6 +119,58 @@ void main() {
       });
     }
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('al eliminar en ${platform.name} no se abre otro movimiento', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        for (final gap in [80, 128, 200, 304]) {
+          final container = await pumpApp(
+            tester,
+            animations: true,
+            settle: false,
+          );
+          await _frames(tester, 1500);
+          final router = container.read(routerProvider)
+            ..go(Routes.transactions);
+          final note = await tester.runAsync(
+            () => container
+                .read(ledgerProvider)
+                .record(
+                  kind: TransactionKind.expense,
+                  amount: 12000,
+                  accountId: 'nequi',
+                  categoryId: Categories.groceries.id,
+                  ownership: Ownership.personal,
+                ),
+          );
+          await _frames(tester, 600);
+          unawaited(router.push<void>(Routes.transaction(note!.id)));
+          await _frames(tester, 1200);
+          final delete = find.text('Eliminar movimiento');
+          await Scrollable.ensureVisible(
+            tester.element(delete),
+            alignment: 0.4,
+          );
+          await _frames(tester, 200);
+          await _twice(tester, tester.getCenter(delete), gap);
+          await _frames(tester, 600);
+          expect(
+            router.state.uri.path,
+            Routes.transactions,
+            reason: 'con $gap ms entre toques',
+          );
+          expect(find.textContaining('Eliminamos'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _frames(tester, 500);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 
   testWidgets('la hoja que abrió un botón de arriba se queda abierta', (
     tester,

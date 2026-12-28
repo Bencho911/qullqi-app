@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/core/widgets/double_tap.dart';
 import 'package:inti/core/widgets/toast.dart';
 import 'package:inti/core/widgets/undo.dart';
 
@@ -33,10 +34,11 @@ const Duration busyLimit = Duration(seconds: 45);
 /// La pantalla se protege con `DiscardGuard(busy: busy)`: no se puede salir a
 /// medias, y al terminar se cierra con `finish`, nunca con `pop` a secas.
 mixin BusyAction<W extends StatefulWidget> on State<W> {
-  bool _busy = false;
+  /// La que está en curso. Se completa al terminar, bien o mal.
+  Completer<void>? _running;
 
   /// Hay una acción en curso.
-  bool get busy => _busy;
+  bool get busy => _running != null;
 
   /// Corre [action] si no hay otra en curso. Si falla, avisa con [failed]: qué
   /// no se hizo y qué hacer. Devuelve `true` si terminó bien.
@@ -46,14 +48,25 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
   ///
   /// [limit] va en `null` cuando se espera a la persona y no a un servidor (la
   /// huella, la hoja de compartir): nadie elige contra el reloj.
+  ///
+  /// Con [inTurn], si hay otra en curso espera a que termine en vez de no hacer
+  /// nada. Es para lo que ya se decidió en una hoja, sobre otra fila de la
+  /// lista: olvidarlo sin decir nada sería perder una respuesta.
   Future<bool> runBusy(
     Future<void> Function() action, {
     required String failed,
     Duration? limit = busyLimit,
+    bool inTurn = false,
   }) async {
-    if (_busy) return false;
+    if (busy && !inTurn) return false;
     final root = lastingContext(context);
-    setState(() => _busy = true);
+    // La falla de la que se esperó es otra: se queda para que se lea.
+    if (!busy) clearFailure(root);
+    while (busy) {
+      await _running!.future;
+    }
+    final running = _running = Completer<void>();
+    if (mounted) setState(() {});
     try {
       final work = action();
       await (limit == null ? work : work.timeout(limit));
@@ -72,7 +85,9 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
       if (root.mounted) showToast(root, failed, kind: ToastKind.failed);
       return false;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _running = null;
+      running.complete();
+      if (mounted) setState(() {});
     }
   }
 }
@@ -84,6 +99,7 @@ Future<bool> runOrExplain(
   Future<void> Function() action, {
   required String failed,
 }) async {
+  clearFailure(context);
   try {
     await action();
     return true;
@@ -128,7 +144,10 @@ extension FinishTask on BuildContext {
 
   /// Vuelve a la pantalla anterior. Si no hay (se abrió desde un enlace), al
   /// Inicio: la app nunca se queda sin pantalla.
+  ///
+  /// El segundo de un doble toque en "Eliminar" no abre lo que quede debajo.
   void leave<T extends Object?>([T? result]) {
+    holdTaps(this);
     final navigator = Navigator.of(this);
     if (navigator.canPop()) {
       navigator.pop(result);
