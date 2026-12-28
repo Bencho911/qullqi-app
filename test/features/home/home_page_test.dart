@@ -18,6 +18,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/domain/bill.dart';
 import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
@@ -887,6 +888,30 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('pagarle a un proveedor no cambia lo que se gasta en un día '
+        'típico', (tester) async {
+      final container = await pumpApp(tester, size: tall);
+      expect(find.text(r'$15.766'), findsOneWidget);
+      final bill = container
+          .read(billsProvider)
+          .requireValue
+          .firstWhere((b) => b.supplier == 'Papelería El Norte');
+      unawaited(
+        container
+            .read(businessLedgerProvider)
+            .pay(bill.id, accountId: 'daviplata'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(billsProvider)
+            .requireValue
+            .any((b) => b.id == bill.id && b.paidOn != null),
+        isTrue,
+      );
+      expect(find.text(r'$15.766'), findsOneWidget);
     });
 
     testWidgets('lista los últimos movimientos de la vista', (tester) async {

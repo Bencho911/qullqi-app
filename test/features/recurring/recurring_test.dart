@@ -11,7 +11,11 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/anomalies/data/anomalies_provider.dart';
+import 'package:inti/features/business/domain/bill.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
+import 'package:inti/features/commitments/domain/commitment.dart';
+import 'package:inti/features/commitments/domain/open_commitments.dart';
 import 'package:inti/features/home/domain/forecast.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/notifications/data/notices.dart';
@@ -243,6 +247,43 @@ void main() {
       expect(f.typicalDaily, 473000 ~/ 30);
       expect(f.projectedEnd, f.free - f.typicalDaily * 7);
       expect(f.runsShort, isFalse);
+    });
+
+    test('lo que se paga una vez y ya se restaba aparte no es del día a '
+        'día', () {
+      final iva = ivaCommitment(
+        IvaEstimate.forPeriod(const [], const [], ivaPeriod(now)),
+      );
+      final gas = Commitment(
+        id: 'gas',
+        title: 'Gas natural',
+        amount: 90000,
+        due: now,
+        ownership: Ownership.personal,
+        kind: CommitmentKind.bill,
+      );
+      const summary = MoneySummary(
+        liquid: 1000000,
+        committed: 0,
+        netWorth: 1000000,
+        payments: [],
+      );
+      MonthForecast after(List<Transaction> paid) => MonthForecast.compute(
+        summary: summary,
+        transactions: [spend('mercado', 'Mercado', 300000, now), ...paid],
+        fixedKeys: const {},
+        now: now,
+      );
+      expect(after(const []).typicalDaily, 10000);
+      for (final id in [
+        billPaymentId('papeleria'),
+        paymentMovementId(gas),
+        paymentMovementId(iva),
+      ]) {
+        final f = after([spend(id, 'Un pago grande', 9000000, now)]);
+        expect(f.typicalDaily, 10000, reason: id);
+        expect(f.runsShort, isFalse, reason: id);
+      }
     });
 
     test('si el ritmo supera lo que hay, avisa que se queda corto', () {
