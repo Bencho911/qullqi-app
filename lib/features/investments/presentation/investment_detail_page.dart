@@ -93,6 +93,8 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
       confirmLabel: '$verb ${i.name}',
     );
     if (!sure || !mounted) return;
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     setState(() => _removing = true);
     final ok = await runBusy(
       () => _repo.remove(i.id),
@@ -100,15 +102,15 @@ class _InvestmentDetailPageState extends ConsumerState<InvestmentDetailPage>
           ? 'No pudimos eliminar ${i.name}. Sigue aquí.'
           : 'No pudimos quitar ${i.name}. Sigue aquí.',
     );
-    if (!mounted) return;
-    setState(() => _removing = false);
+    if (mounted) setState(() => _removing = false);
     if (!ok) return;
-    showToast(
-      context,
-      i.isManual ? 'Eliminamos ${i.name}' : 'Quitamos ${i.name}',
-    );
-    setState(() => _removed = i);
-    context.leave();
+    if (lasting.mounted) {
+      showToast(
+        lasting,
+        i.isManual ? 'Eliminamos ${i.name}' : 'Quitamos ${i.name}',
+      );
+    }
+    if (mounted && context.leaveGone()) setState(() => _removed = i);
   }
 
   @override

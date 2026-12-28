@@ -130,6 +130,15 @@ extension FinishTask on BuildContext {
     if (_bringToFront()) leave(result);
   }
 
+  /// Cierra la pantalla de algo que se acaba de eliminar. Si la persona ya
+  /// abrió otra cosa encima, esa no se toca, con lo que lleve escrito: al
+  /// volver encuentra que esto ya no está. Dice si se cerró.
+  bool leaveGone() {
+    if (!(ModalRoute.of(this)?.isCurrent ?? false)) return false;
+    leave<void>();
+    return true;
+  }
+
   /// La cambia por [location] (el detalle de lo que se acaba de crear).
   void finishTo(String location, {Object? extra}) {
     if (!_bringToFront()) return;

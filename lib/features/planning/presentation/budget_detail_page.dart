@@ -57,9 +57,7 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
       () => repo.deleteBudget(b.id),
       failed: 'No pudimos eliminar $what. Sigue como estaba.',
     );
-    _leaving = ok;
-    if (!ok) return;
-    if (root.mounted) {
+    if (ok && root.mounted) {
       showUndo(
         root,
         'Eliminamos $what',
@@ -73,7 +71,8 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage>
         failed: 'No pudimos devolver $what. Créalo de nuevo.',
       );
     }
-    if (mounted) context.finish();
+    if (!mounted || (ok && context.leaveGone())) return;
+    setState(() => _leaving = false);
   }
 
   @override

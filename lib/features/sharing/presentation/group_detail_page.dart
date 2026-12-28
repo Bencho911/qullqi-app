@@ -317,8 +317,8 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage>
       inTurn: true,
     );
     if (ok && lasting.mounted) showToast(lasting, 'Eliminamos $name');
-    if (!mounted) return;
-    ok ? context.finish() : setState(() => _leaving = false);
+    if (!mounted || (ok && context.leaveGone())) return;
+    setState(() => _leaving = false);
   }
 
   @override

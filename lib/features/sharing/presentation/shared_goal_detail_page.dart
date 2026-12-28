@@ -51,15 +51,16 @@ class _SharedGoalDetailPageState extends ConsumerState<SharedGoalDetailPage>
       confirmLabel: 'Eliminar ${g.name}',
     );
     if (!ok || !mounted) return;
+    // Cómo quedó se dice aunque ya no esté en esta pantalla.
+    final lasting = lastingContext(context);
     setState(() => _leaving = true);
     final done = await runBusy(
       () => ref.read(sharedGoalsRepositoryProvider).delete(g.id),
       failed: 'No pudimos eliminar ${g.name}. Sigue como estaba.',
     );
-    if (!mounted) return;
-    if (!done) return setState(() => _leaving = false);
-    showToast(context, 'Eliminamos ${g.name}');
-    context.leave();
+    if (done && lasting.mounted) showToast(lasting, 'Eliminamos ${g.name}');
+    if (!mounted || (done && context.leaveGone())) return;
+    setState(() => _leaving = false);
   }
 
   void _putAside(SharedGoal g) => Navigator.of(context).push<void>(

@@ -58,10 +58,9 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage>
       () => repo.deleteGoal(g.id),
       failed: 'No pudimos eliminar ${g.name}. Sigue como estaba.',
     );
-    _leaving = done;
-    if (!done) return;
-    if (root.mounted) showToast(root, 'Eliminamos ${g.name}');
-    if (mounted) context.finish();
+    if (done && root.mounted) showToast(root, 'Eliminamos ${g.name}');
+    if (!mounted || (done && context.leaveGone())) return;
+    setState(() => _leaving = false);
   }
 
   @override

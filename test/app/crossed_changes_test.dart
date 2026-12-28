@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
@@ -199,6 +200,53 @@ void main() {
         .requireValue
         .where((t) => t.id.startsWith('pago-iva'));
     expect(balance(c, 'bancolombia'), before - paid.single.amount);
+  });
+
+  group('Al quitar algo, lo que se abrió encima se queda', () {
+    final options = find.byTooltip('Opciones de Viaje a Cartagena');
+    final goal = find.byTooltip('Eliminar meta');
+    final sure = find.byWidgetPredicate(
+      (w) => w is AppButton && w.label.startsWith(RegExp('Quitar|Eliminar')),
+    );
+    for (final (route, taps, gone) in [
+      (
+        Routes.account('nequi'),
+        [find.text('Quitar Nequi'), sure],
+        'Esta cuenta ya no está en Inti',
+      ),
+      (
+        Routes.investment('fondo-tyba'),
+        [find.text('Quitar Fondo de inversión colectiva'), sure],
+        'Esta inversión ya no está en Inti',
+      ),
+      (Routes.sharedGoal('sg-sai'), [goal, sure], 'Esta meta ya no existe'),
+      (Routes.goal('g-computador'), [goal, sure], 'Esta meta ya no existe'),
+      (
+        Routes.budget('b-mercado'),
+        [find.byTooltip('Eliminar presupuesto')],
+        'Este presupuesto ya no existe',
+      ),
+      (
+        Routes.group('g-viaje'),
+        [options, find.text('Eliminar grupo'), sure],
+        'Este grupo ya no existe',
+      ),
+    ]) {
+      testWidgets(route, (tester) async {
+        final c = await start(tester, latency: 6000);
+        await open(tester, c, route, latency: 6000);
+        for (final f in taps) {
+          await tapOn(tester, f, after: 800);
+        }
+        await open(tester, c, Routes.newGoal, latency: 0);
+        await tester.enterText(find.byType(TextField).first, 'Bicicleta');
+        await wait(tester, 9000);
+        expect(find.text('Bicicleta'), findsWidgets);
+        c.read(routerProvider).pop();
+        await wait(tester, 800);
+        expect(find.text(gone), findsOneWidget);
+      });
+    }
   });
 
   group('En un grupo, un pago se anota una vez', () {
