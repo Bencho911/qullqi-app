@@ -9,6 +9,7 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -28,9 +29,8 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/commitments/domain/open_commitments.dart';
-import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/rules/data/rule_keeper.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/merchant_history.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -230,34 +230,16 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
       await _change(_t.copyWith(categoryId: choice.id), done: 'Quedó en $name');
       return;
     }
-    final ledger = ref.read(ledgerProvider);
-    final rules = ref.read(categoryRulesProvider.notifier);
+    final keeper = ref.read(ruleKeeperProvider);
     final rule = CategoryRule(keyword: t.title, categoryId: choice.id);
-    // La que hubiera para este comercio, por si se deshace.
-    final replaced = ref
-        .read(categoryRulesProvider)
-        .where((r) => r.id == rule.id)
-        .firstOrNull;
-    final before = _t;
-    final after = before.copyWith(categoryId: choice.id);
+    late final Undo undo;
     await _showing(
-      after,
+      _t.copyWith(categoryId: choice.id),
       () => changeAndTell(
         context,
-        () async {
-          await ledger.change(before, after);
-          await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
-        },
+        () async => undo = await keeper.save(rule, apply: {t.id}),
         done: 'Desde ahora, siempre en $name',
-        undo: () async {
-          await ledger.change(after, before);
-          await (replaced == null
-              ? rules.remove(rule.id)
-              : rules.add(
-                  keyword: replaced.keyword,
-                  categoryId: replaced.categoryId,
-                ));
-        },
+        undo: () => undo(),
         undone: '${t.title} quedó como estaba, sin la regla',
       ),
     );
