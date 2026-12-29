@@ -12,6 +12,11 @@ import 'package:inti/features/transactions/domain/transaction_filter.dart'
 /// Clientes que se sugieren a la vez.
 const int _suggested = 3;
 
+/// Lo más largo que puede ser un nombre, y qué se cobra o se compra. Son los
+/// topes del servidor: con más, no lo guardaría.
+const int nameLength = 120;
+const int conceptLength = 200;
+
 /// Si [name] alcanza para reconocer a alguien.
 bool isName(String name) => name.trim().length >= 2;
 
@@ -58,6 +63,7 @@ class ClientField extends ConsumerWidget {
           hint: 'Ej. Estudio Alameda S.A.S.',
           controller: controller,
           autofocus: true,
+          maxLength: nameLength,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
           error: error,

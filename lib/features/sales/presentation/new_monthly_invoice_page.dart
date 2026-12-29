@@ -122,6 +122,7 @@ class _NewInvoiceTemplatePageState extends ConsumerState<NewInvoiceTemplatePage>
             hint: 'Ej. Mantenimiento web',
             controller: _concept,
             focusNode: _conceptFocus,
+            maxLength: conceptLength,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
             error: _tried && !isName(_concept.text)
