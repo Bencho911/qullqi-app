@@ -30,10 +30,16 @@ class TaxDocument {
 
   final TaxDocumentType type;
 
-  /// Solo dígitos, sin dígito de verificación ni puntos.
+  /// Solo dígitos, sin dígito de verificación ni puntos. Son los dos últimos si
+  /// se escribió en otro teléfono (ver `taxDocumentProvider`).
   final String number;
 
+  /// Está completo.
   bool get isValid => number.length >= 5;
+
+  /// Los que deciden las fechas: "21".
+  String get lastTwo =>
+      number.length < 2 ? '0$number' : number.substring(number.length - 2);
 
   int get lastDigit => int.parse(number[number.length - 1]);
 
@@ -45,15 +51,16 @@ class TaxDocument {
     return two == 0 ? 100 : two;
   }
 
-  String get _last4 => number.substring(number.length - 4);
+  String get _end =>
+      number.length < 4 ? number : number.substring(number.length - 4);
 
   /// "Cédula •••• 4821".
-  String get masked => '${type.label} •••• $_last4';
+  String get masked => '${type.label} •••• $_end';
 
   /// Lo mismo para el lector de pantalla: "Cédula terminada en 4821".
   String get spoken => type == TaxDocumentType.cedula
-      ? '${type.label} terminada en $_last4'
-      : '${type.label} terminado en $_last4';
+      ? '${type.label} terminada en $_end'
+      : '${type.label} terminado en $_end';
 
   Map<String, dynamic> toJson() => {'type': type.name, 'number': number};
 }
@@ -129,7 +136,7 @@ DateTime nthBusinessDay(int year, int month, int n) {
       count++;
       if (count == n) return d;
     }
-    d = d.add(const Duration(days: 1));
+    d = dayAfter(d);
   }
 }
 
@@ -137,7 +144,7 @@ DateTime _addBusinessDays(DateTime from, int n) {
   var d = from;
   var left = n;
   while (left > 0) {
-    d = d.add(const Duration(days: 1));
+    d = dayAfter(d);
     if (d.weekday <= DateTime.friday) left--;
   }
   return d;

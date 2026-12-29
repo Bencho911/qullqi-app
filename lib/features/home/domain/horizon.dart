@@ -88,5 +88,5 @@ class Horizon {
   HorizonStep? lastOn(int day) => steps.where((s) => s.day <= day).lastOrNull;
 
   /// La fecha de [day].
-  DateTime dateOf(int day) => dateOnly(now).add(Duration(days: day));
+  DateTime dateOf(int day) => dayAfter(now, day);
 }

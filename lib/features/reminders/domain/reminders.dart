@@ -146,10 +146,7 @@ List<Reminder> buildReminders({
       add(
         key: 'pago:${p.id}:3',
         kind: NoticeKind.payments,
-        when: _at(
-          due.subtract(const Duration(days: paymentNoticeDays)),
-          reminderHour,
-        ),
+        when: _at(dayAfter(due, -paymentNoticeDays), reminderHour),
         title: title,
         subtitle: 'Vence en $paymentNoticeDays días',
         body: body,
@@ -173,7 +170,7 @@ List<Reminder> buildReminders({
       add(
         key: 'factura:${i.id}',
         kind: NoticeKind.invoices,
-        when: _at(due.subtract(const Duration(days: 1)), reminderHour),
+        when: _at(dayAfter(due, -1), reminderHour),
         title: 'Mañana vence la factura de ${i.client}',
         subtitle: i.number,
         body: Cop.format(i.total),
@@ -190,10 +187,7 @@ List<Reminder> buildReminders({
       add(
         key: 'cdt:${i.id}',
         kind: NoticeKind.investments,
-        when: _at(
-          dateOnly(m).subtract(const Duration(days: maturityNoticeDays)),
-          reminderHour,
-        ),
+        when: _at(dayAfter(m, -maturityNoticeDays), reminderHour),
         title: 'Se acerca el vencimiento de ${i.name}',
         subtitle: 'Vence el ${Dates.dayMonth(m)}',
         body: fullSentences([
@@ -210,10 +204,7 @@ List<Reminder> buildReminders({
       add(
         key: 'recurrente:${r.key}',
         kind: NoticeKind.recurring,
-        when: _at(
-          dateOnly(r.nextDate).subtract(const Duration(days: 1)),
-          reminderHour,
-        ),
+        when: _at(dayAfter(r.nextDate, -1), reminderHour),
         title: '${r.title} se cobra mañana',
         subtitle: 'Cada mes',
         body: Cop.format(r.amount),
@@ -229,10 +220,7 @@ List<Reminder> buildReminders({
       add(
         key: 'impuesto:${o.id}:7',
         kind: NoticeKind.obligations,
-        when: _at(
-          due.subtract(const Duration(days: obligationNoticeDays)),
-          reminderHour,
-        ),
+        when: _at(dayAfter(due, -obligationNoticeDays), reminderHour),
         title: o.title,
         subtitle: 'Vence el ${Dates.dayMonth(due)}',
         body: fullSentences([
