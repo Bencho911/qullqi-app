@@ -1,0 +1,6 @@
+{
+  "version": 0,
+  "packages": ["com.android.shell"],
+  "senders": [],
+  "senderNames": []
+}

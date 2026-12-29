@@ -43,13 +43,22 @@ bool _loads(ProviderBase<Object?> p) =>
     p is AsyncNotifierProvider ||
     p is StreamNotifierProvider;
 
+/// Apaga la lectura de avisos del banco, que sigue con la app cerrada. Con
+/// `erase`, además borra lo que guardó. La pone `main`, que conoce al lector.
+final stopReadingProvider = Provider<Future<void> Function({bool erase})>(
+  (_) => ({erase = false}) async {},
+);
+
 /// Borra de este teléfono lo que era de la persona: su documento, sus reglas,
-/// sus ajustes, lo que ya respondió, lo que se le muestra al widget y todo lo
-/// que la app tiene en memoria.
+/// sus ajustes, lo que ya respondió, los avisos de sus bancos, lo que se le
+/// muestra al widget y todo lo que la app tiene en memoria.
 ///
 /// No lleva una lista de qué borrar sino de qué se queda: lo que se agregue
 /// mañana también se olvida, sin que nadie tenga que acordarse.
 Future<void> forgetPerson(ProviderContainer container) async {
+  // Primero el lector: si no se pudo apagar no entra nadie, porque los avisos
+  // de quien llega le quedarían a quien se fue.
+  await container.read(stopReadingProvider)(erase: true);
   final prefs = erasePerson(container.read(sharedPreferencesProvider));
   final copy = container.read(serverCopyProvider)?.forget();
   _release(container);

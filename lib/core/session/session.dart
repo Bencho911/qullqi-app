@@ -279,13 +279,14 @@ class SessionNotifier extends Notifier<SessionState> {
 
   /// Sale de la app. Lo que la persona tenía en este teléfono se queda, a su
   /// nombre: es suyo si vuelve, y se borra antes de que entre otra (ver
-  /// [open]).
+  /// [open]). Sin sesión no se leen los avisos de sus bancos.
   Future<void> signOut() async {
     final user = state.user;
     if (user != null) await _prefs.setString(_ownerKey, _markOf(user));
     await _prefs.remove(_key);
     await ref.read(apiClientProvider)?.signOut();
     state = const SessionState(SessionStatus.signedOut);
+    await ref.read(stopReadingProvider)();
   }
 
   /// El servidor ya no recibe esta sesión. La copia se borra: pudo cerrarla
