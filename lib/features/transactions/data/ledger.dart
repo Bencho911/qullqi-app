@@ -35,8 +35,9 @@ abstract interface class Ledger {
   });
 
   /// Lo que cambió de [before] a [after] (la categoría, si fue un traslado, a
-  /// dónde llegó), y nada más: si entre tanto le cambió otra cosa (una nota, de
-  /// quién es), esa se queda. Con los dos al revés, lo deshace.
+  /// dónde llegó, el valor que un aviso trajo mal), y nada más: si entre tanto
+  /// le cambió otra cosa (una nota, de quién es), esa se queda. Con los dos al
+  /// revés, lo deshace.
   ///
   /// Falla si ya no aplica: ponerle categoría a lo que se volvió un traslado.
   Future<void> change(Transaction before, Transaction after);

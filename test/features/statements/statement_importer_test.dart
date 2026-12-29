@@ -44,7 +44,11 @@ class _World {
     transactions: transactions,
     accounts: accounts,
     now: _now,
+    seen: () => shown,
   );
+
+  /// Lo que la app tiene a la vista, si la prueba lo dice.
+  List<Transaction>? shown;
   List<CategoryRule> rules = const [];
   late final importer = LocalStatementImporter(
     ledger: ledger,
@@ -199,6 +203,8 @@ void main() {
       final lines = [_line(20, 'Panadería', -8000)];
       final added = await w.importer.import(nequi, lines, requestId: '1');
       expect((await w.importer.compare(nequi, lines)).single.duplicate, isTrue);
+      // La lista a la vista todavía no se entera.
+      w.shown = await w.all();
       expect(await w.importer.undo(added), isEmpty);
       expect(
         (await w.importer.compare(nequi, lines)).single.duplicate,
@@ -329,6 +335,24 @@ void main() {
       await tapText(tester, 'Reintentar');
       expect(find.text('Importar 1'), findsOneWidget);
       expect(_imported(container), isEmpty);
+    });
+
+    testWidgets('si no contesta, no se queda esperando para siempre', (
+      tester,
+    ) async {
+      await open(tester);
+      _Remote.gate = Completer<void>();
+      await tester.tap(find.text('Elegir archivo'));
+      await tester.pump();
+      await tester.pump(busyLimit);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No pudimos ver qué movimientos ya tienes'),
+        findsOneWidget,
+      );
+      _Remote.gate = null;
+      await tapText(tester, 'Reintentar');
+      expect(find.text('Importar 1'), findsOneWidget);
     });
 
     testWidgets('dejar de esperar no abre la revisión después', (tester) async {

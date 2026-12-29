@@ -192,7 +192,10 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
     });
     final List<ImportCandidate> found;
     try {
-      found = await ref.read(statementImporterProvider).compare(a, lines);
+      found = await ref
+          .read(statementImporterProvider)
+          .compare(a, lines)
+          .timeout(busyLimit);
     } on Object {
       if (attempt == _attempt) _fail(StatementProblem.cannotCompare);
       return;
