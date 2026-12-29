@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import co.inti.app.capture.CaptureBridge
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 // siguen funcionando con la app abierta: sirven para mandar un comprobante.
 class MainActivity : FlutterFragmentActivity() {
     private val hidesRecents = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    private var capture: CaptureBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +52,12 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        capture = CaptureBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        capture?.close()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     // Android 12 o posterior: la pantalla de arranque sale de día o de noche

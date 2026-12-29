@@ -37,6 +37,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Lee los avisos de los bancos, también con la app cerrada. Android ata el
+             permiso a este nombre: si la clase cambia de nombre o de paquete, a
+             todo el mundo se le quita. Sin filtros de tipo (meta-data): dejar por
+             fuera los silenciosos perdería avisos. -->
+        <service
+            android:name=".capture.BankNotificationListener"
+            android:label="Avisos de tus bancos"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
@@ -62,6 +75,17 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Cuál es la app de mensajes: por ahí llegan los SMS de los bancos. -->
+        <intent>
+            <action android:name="android.provider.Telephony.SMS_DELIVER"/>
+        </intent>
+        <!-- Si el teléfono tiene la página del permiso de leer avisos. -->
+        <intent>
+            <action android:name="android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS"/>
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"/>
         </intent>
     </queries>
 </manifest>
