@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/server_copy.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/features/transactions/data/api_transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Movimientos de todas las cuentas, del más reciente al más antiguo.
@@ -42,6 +44,8 @@ abstract interface class TransactionsRepository {
 }
 
 final transactionsRepositoryProvider = Provider<TransactionsRepository>((ref) {
+  final copy = ref.watch(serverCopyProvider);
+  if (copy != null) return ApiTransactionsRepository(copy);
   final repo = MockTransactionsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
