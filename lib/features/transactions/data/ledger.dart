@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/async/combine.dart';
@@ -61,20 +61,7 @@ abstract interface class Ledger {
 }
 
 /// Lo que un movimiento le hace al saldo de una cuenta.
-@immutable
-class _Effect {
-  const _Effect(this.accountId, this.delta);
-
-  final String accountId;
-  final int delta;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _Effect && other.accountId == accountId && other.delta == delta;
-
-  @override
-  int get hashCode => Object.hash(accountId, delta);
-}
+typedef _Effect = ({String id, String accountId, int delta});
 
 /// El libro sin servidor: guarda el movimiento, después mueve los saldos que
 /// toca y, si algo falla, deshace lo que alcanzó a pasar.
@@ -108,6 +95,10 @@ class LocalLedger implements Ledger {
   /// Lo que se mandó a guardar y todavía no movió su saldo. Si se pierde la
   /// respuesta, el movimiento puede haber quedado sin él.
   final _unmoved = <String>{};
+
+  /// Contra cuál de los saldos que ha dicho la persona se anotó cada movimiento
+  /// en cada cuenta (ver [LocalAccounts.timesSaid]).
+  final _said = <(String id, String accountId), int>{};
 
   /// Id único local.
   String newId(String prefix) =>
@@ -229,7 +220,7 @@ class LedgerSteps {
   Future<Transaction> record(Transaction tx) async {
     final done = _ledger._asked.add(tx.id) ? null : await find(tx.id);
     if (done == null) {
-      await _add(tx);
+      await _addNew(tx);
       return tx;
     }
     // Quedó anotado y le faltaba su saldo.
@@ -244,7 +235,7 @@ class LedgerSteps {
   /// que ya había quedado, o con otra cuenta, lo descuenta una sola vez.
   Future<void> post(Transaction tx) async {
     final saved = await find(tx.id);
-    await (saved == null ? _add(tx) : _turnInto(saved, tx));
+    await (saved == null ? _addNew(tx) : _turnInto(saved, tx));
   }
 
   /// Borra [id] y devuelve sus saldos. Devuelve cómo estaba, o `null` si ya no
@@ -394,6 +385,13 @@ class LedgerSteps {
     );
   }
 
+  /// Uno que ya se había borrado (otro "Ya lo pagué" del mismo mes) se anota
+  /// contra el saldo de hoy. Al devolver uno, en cambio, vuelve como estaba.
+  Future<void> _addNew(Transaction tx) {
+    _ledger._said.removeWhere((key, _) => key.$1 == tx.id);
+    return _add(tx);
+  }
+
   Future<void> _add(Transaction tx) async {
     _unmoved.add(tx.id);
     await askOnce(
@@ -490,26 +488,33 @@ class LedgerSteps {
   /// En un traslado también cambia el de la otra cuenta si la persona la lleva
   /// a mano: un retiro del cajero le suma al efectivo.
   static List<_Effect> _effects(Transaction t, Set<String> held) => [
-    if (_movesOwn(t)) _Effect(t.accountId, t.signedAmount),
+    if (_movesOwn(t)) (id: t.id, accountId: t.accountId, delta: t.signedAmount),
     if (_reachesOther(t) && held.contains(t.counterpartId))
-      _Effect(t.counterpartId!, -t.signedAmount),
+      (id: t.id, accountId: t.counterpartId!, delta: -t.signedAmount),
   ];
 
   /// Quita unos efectos y pone otros. Si uno falla, devuelve los que ya hizo.
+  ///
+  /// Los de antes de que la persona dijera el saldo de hoy ya venían incluidos
+  /// en él: ni se quitan ni se ponen.
   Future<void> _move({
     List<_Effect> revert = const [],
     List<_Effect> apply = const [],
   }) async {
     final accounts = _ledger.accounts;
+    int said(_Effect e) => accounts.timesSaid(e.accountId);
+    bool counts(_Effect e, {required int unless}) =>
+        (_ledger._said[(e.id, e.accountId)] ??= unless) == said(e);
     Future<void> on(_Effect e) => accounts.applyDelta(e.accountId, e.delta);
     Future<void> off(_Effect e) => accounts.revertDelta(e.accountId, e.delta);
     final undo = <Future<void> Function()>[];
     try {
-      for (final e in revert) {
+      // El que no pasó por aquí estaba desde antes de que dijera alguno.
+      for (final e in revert.where((e) => counts(e, unless: 0))) {
         await off(e);
         undo.add(() => on(e));
       }
-      for (final e in apply) {
+      for (final e in apply.where((e) => counts(e, unless: said(e)))) {
         await on(e);
         undo.add(() => off(e));
       }
