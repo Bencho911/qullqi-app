@@ -44,4 +44,7 @@ struct CaptureLink: Codable, Equatable {
     static func erase() {
         SecItemDelete(item as CFDictionary)
     }
+
+    /// No está. Es distinto de no poder leerla, que pasa antes del primer desbloqueo.
+    static var isMissing: Bool { SecItemCopyMatching(item as CFDictionary, nil) == errSecItemNotFound }
 }

@@ -62,7 +62,8 @@ struct SaveBankAlertIntent: AppIntent {
         if AlertHealth.isBeat(alert) {
             AlertHealth.noteBeat()
         } else if alert.app == Bundle.main.bundleIdentifier || alert.appName == "Inti" {
-            // Un recordatorio de Inti: guardarlo sería anotarse a sí misma.
+            // Un recordatorio de Inti: guardarlo sería anotarse a sí misma. Pero la oyó.
+            AlertHealth.clear()
             return .result()
         } else if let safe = AlertCatalog.gate.keep(alert) {
             // Primero el disco, después la red. Si no se puede guardar, el atajo falla a la vista.

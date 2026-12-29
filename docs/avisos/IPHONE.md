@@ -125,6 +125,7 @@ Inti no puede saber cuál usa cada quien: muestra imágenes, no solo texto.
 | La app del banco con **Solicitar Face ID** | iOS no muestra su contenido y el atajo no lo recibe | Nada. Hay que preguntarlo al activar, y ofrecer los SMS de ese banco |
 | El teléfono se reinició y nadie lo ha desbloqueado | Se pierden | Nada: no hay cómo evitarlo |
 | No hay internet | Ninguno se pierde | Se guardan y salen con el siguiente aviso, en segundo plano o al abrir Inti |
+| Teléfono nuevo, con la copia del anterior | Ninguno se pierde | La credencial no viaja con la copia: Inti sigue guardando y pide otra al abrirla. La automatización hay que revisarla |
 | Cerró la sesión | No se guarda nada, aunque el atajo siga corriendo | Lo que faltaba por entregar se queda a su nombre, y se borra si entra otra persona |
 
 El latido sale entre las 10 a. m. y la 1 p. m., a la misma hora siempre en cada teléfono, sin sonido y sin prender la pantalla. Empieza cuando «Probar» sale bien la primera vez.
@@ -170,5 +171,7 @@ En Codemagic, corre primero **Pruebas de iPhone** y después una de las que deja
 | T10 | Un SMS de un número corto. ¿Qué llega en **Remitente**? ¿Importan mayúsculas y tildes en **El mensaje contiene**? | Llega el número | Escribir el nombre del banco en Remitente |
 | T11 | Cerrar la sesión y recibir un aviso | No se guarda nada | Es un requisito: no se publica |
 | T12 | Actualizar Inti y repetir T1 | Igual que antes | Revisar los nombres de la acción |
+
+Si la acción de Inti no sale en Atajos, abre Inti una vez y reinicia el teléfono. En noviembre de 2026 alguien reportó iPhone con iOS 27 en los que las acciones de su app tardaban días en salir, y Apple no ha contestado.
 
 De paso, mira también: que la fecha llegue con segundos (dos atajos con la misma app no deben repetir un aviso), que el botón **Pegar** no pregunte, y desde qué apps sale «Compartir › Inti».

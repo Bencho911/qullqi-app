@@ -132,10 +132,10 @@ final class BankNoticesPlugin: NSObject, LaunchedPlugin {
         AlertMemory.beatAt.set(nil)
         if !AlertSettings.isOn {
             let now = BankAlert.millis(Date())
-            if let stopped = AlertMemory.stoppedAt.value {
+            if let stopped = AlertMemory.stoppedAt.value, AlertMemory.noticeAt.value != nil {
                 AlertHealth.addGap(from: stopped, to: now, why: "off")
-                AlertMemory.stoppedAt.set(nil)
             }
+            AlertMemory.stoppedAt.set(nil)
             AlertSettings.isOn = true
             // Vuelve alguien que ya la tenía andando: pudo apagarla entre tanto, así que se prueba otra vez.
             if AlertMemory.provenAt.value != nil { Task { await AlertHealth.test() } }

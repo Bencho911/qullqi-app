@@ -23,12 +23,19 @@ enum AlertHealth {
 
     // MARK: - El latido
 
-    /// Deja programado el de cada día. Repetirlo no agrega otro.
+    /// Deja programado el de cada día, si no lo está.
     static func schedule() {
         // Sin haber oído el primero sería un mensaje que nadie borra. Antes de iOS 27 no lo oye nunca.
         guard AlertMemory.provenAt.value != nil else { return }
-        let daily = UNCalendarNotificationTrigger(dateMatching: hour, repeats: true)
-        UNUserNotificationCenter.current().add(request(beatId, daily))
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { waiting in
+            // El propio latido abre la app: volver a ponerlo en el minuto en que sonó podría repetirlo.
+            let isThere = waiting.contains {
+                $0.identifier == beatId && $0.content.title == title && $0.content.body == text
+            }
+            if isThere { return }
+            center.add(request(beatId, UNCalendarNotificationTrigger(dateMatching: hour, repeats: true)))
+        }
     }
 
     static func clear() {
@@ -43,7 +50,7 @@ enum AlertHealth {
     /// Manda uno ahora y espera a que la automatización lo oiga. La primera vez, iOS pregunta si el atajo le
     /// puede compartir a Inti: la espera alcanza para contestar.
     static func test(seconds: TimeInterval = 30) async {
-        guard #available(iOS 27.0, *), await canNotify() else { return }
+        guard #available(iOS 27.0, *), await canShow().ever else { return }
         let start = BankAlert.millis(Date())
         AlertMemory.testedAt.set(start)
         try? await UNUserNotificationCenter.current().add(request(testId, nil))
@@ -128,7 +135,7 @@ enum AlertHealth {
 
     static func status(now: Date = Date()) async -> Status {
         var due = 0
-        if #available(iOS 27.0, *), await canNotify() {
+        if #available(iOS 27.0, *), await canShow().now {
             due = AlertMemory.testedAt.value ?? 0
             // Con quince minutos de gracia: iOS a veces se demora en correr el atajo.
             if let proven = AlertMemory.provenAt.value, let daily = Calendar.current.nextDate(
@@ -164,12 +171,13 @@ enum AlertHealth {
         return body
     }
 
-    /// Sin ningún lugar donde mostrarla, iOS no publica la notificación y la automatización no la oye.
-    private static func canNotify() async -> Bool {
+    /// Si iOS muestra lo que Inti manda, y si lo muestra de una vez: con el resumen programado llega horas
+    /// después, y no oírlo a tiempo no quiere decir nada.
+    private static func canShow() async -> (ever: Bool, now: Bool) {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
-        else { return false }
-        return [settings.notificationCenterSetting, settings.lockScreenSetting, settings.alertSetting]
-            .contains(.enabled)
+        let isAllowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        let places = [settings.notificationCenterSetting, settings.lockScreenSetting, settings.alertSetting]
+        let ever = isAllowed && places.contains(.enabled)
+        return (ever, ever && settings.scheduledDeliverySetting != .enabled)
     }
 }

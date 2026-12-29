@@ -67,7 +67,13 @@ actor AlertUploader {
     }
 
     private func round(until deadline: Date) async {
-        guard deadline.timeIntervalSinceNow > 1, let link = credential() else { return }
+        guard deadline.timeIntervalSinceNow > 1 else { return }
+        guard let link = credential() else {
+            // Teléfono nuevo: los ajustes llegaron con la copia y la credencial se quedó en el anterior. Se
+            // sigue guardando, y la app pide otra.
+            if AlertSettings.isOn, CaptureLink.isMissing { AlertMemory.rejected.set("secret_lost") }
+            return
+        }
         let trip = Trip(link: link, deadline: deadline, protocols: protocols)
         defer { trip.end() }
 
@@ -83,6 +89,8 @@ actor AlertUploader {
 
     /// `false` si no hay con quién seguir: sin red, saturado, o ya no recibe la credencial.
     private func deliver(_ trip: Trip) async -> Bool {
+        // Lo de una persona nunca sale con la credencial de otra: pudo cambiar mientras tanto.
+        guard credential() == trip.link else { return false }
         var queue: [(file: URL, notice: Any)] = []
         for file in store.pending() {
             if let data = try? Data(contentsOf: file), let notice = try? JSONSerialization.jsonObject(with: data) {
@@ -114,7 +122,9 @@ actor AlertUploader {
                 size = min(Self.batch, size * 2)
             } else if reply.status == 401 || reply.status == 403 {
                 // La cola no se toca. La app pide otra credencial cuando la persona la abra.
-                AlertMemory.rejected.set(reply.json["code"] as? String ?? "http_\(reply.status)")
+                if credential() == trip.link {
+                    AlertMemory.rejected.set(reply.json["code"] as? String ?? "http_\(reply.status)")
+                }
                 return false
             } else if !Self.damaged.contains(reply.status) {
                 return false
@@ -166,7 +176,7 @@ private struct Trip {
         var isGood: Bool { (200..<300).contains(status) }
     }
 
-    private let link: CaptureLink
+    let link: CaptureLink
     private let deadline: Date
     private let session: URLSession
 

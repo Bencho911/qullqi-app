@@ -32,6 +32,8 @@ final class SaveBankAlertIntentTests: XCTestCase {
         XCTAssertEqual(saved["text"] as? String, "ANA LOPEZ te envió 1000, ¡lo mejor!")
         let event = try XCTUnwrap(saved["eventAt"] as? Int)
         XCTAssertLessThan(abs(event - BankAlert.millis(Date()) + 30_000), 5_000)
+        // Sin credencial, la app tiene que pedir otra. (Un simulador sin llavero no sabe si falta.)
+        if CaptureLink.isMissing { XCTAssertEqual(AlertMemory.rejected.value, "secret_lost") }
     }
 
     func testApagadaNoGuardaNada() async throws {
