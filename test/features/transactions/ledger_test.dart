@@ -288,7 +288,10 @@ void main() {
       await w.transactions.addAll(all);
       var emitted = 0;
       final sub = w.transactions.watch().listen((_) => emitted++);
-      await Future<void>.delayed(_latency * 3);
+      // Lo que ya había, que con el computador ocupado puede tardar.
+      while (emitted == 0) {
+        await Future<void>.delayed(_latency);
+      }
       emitted = 0;
       await w.ledger.removeAll(all.map((t) => t.id));
       await Future<void>.delayed(_latency * 3);
