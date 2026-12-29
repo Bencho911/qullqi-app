@@ -75,6 +75,8 @@ object Health {
             withContext(Dispatchers.Main) { BankNotificationListener.live?.let { guard(c, "sweep") { it.sweep() } } }
         } else {
             BankNotificationListener.pause(c, status.wire)
+            // Ya nadie va a destapar los que se esperaban: que se sepa que llegaron.
+            guard(c, "give up") { CaptureStore.of(c).giveUp(emptySet()) }
         }
         guard(c, "tell") { tell(c, marks, status) }
         guard(c, "clean") { CaptureStore.of(c).clean() }

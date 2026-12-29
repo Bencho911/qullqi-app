@@ -1,5 +1,7 @@
 # Inti
 
+> **¿Vas a seguir este proyecto?** Empieza por [docs/CONTINUAR.md](docs/CONTINUAR.md).
+
 App de plata para Colombia: une la personal y la del negocio, y responde cuánto puedes gastar de verdad (lo que tienes menos lo que vence en 30 días). Flutter para iOS y Android, probada con Flutter 3.47.7.
 
 ## Correrla

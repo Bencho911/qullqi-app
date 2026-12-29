@@ -15,6 +15,13 @@ const _server = String.fromEnvironment(
 );
 const _owner = String.fromEnvironment('PERSONA', defaultValue: 'ana');
 
+/// Contra el servidor de verdad: lo que respondió `POST /v1/capture/devices`.
+const _device = String.fromEnvironment(
+  'TELEFONO',
+  defaultValue: 'prueba-$_owner',
+);
+const _secret = String.fromEnvironment('SECRETO', defaultValue: 'secreto');
+
 void main() => runApp(const MaterialApp(home: _Panel()));
 
 class _Panel extends StatefulWidget {
@@ -45,8 +52,8 @@ class _PanelState extends State<_Panel> {
 
   Future<void> _link() => _reader.link(
     server: _server,
-    device: 'prueba-$_owner',
-    secret: 'secreto',
+    device: _device,
+    secret: _secret,
     owner: _owner,
   );
 

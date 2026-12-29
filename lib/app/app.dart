@@ -32,10 +32,6 @@ import 'package:inti/features/widgets/data/widget_bridge.dart';
 /// Tiempo en segundo plano tras el cual la app pide desbloquear.
 const Duration lockAfter = Duration(minutes: 1);
 
-final _deliveredProvider = StreamProvider<int>(
-  (ref) => ref.watch(bankNoticeReaderProvider).delivered,
-);
-
 class IntiApp extends ConsumerStatefulWidget {
   const IntiApp({super.key});
 
@@ -54,6 +50,8 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
   String? _lastPlan;
 
   final _toasts = GlobalKey<ScaffoldMessengerState>();
+
+  late final StreamSubscription<int> _delivered;
 
   @override
   void initState() {
@@ -87,6 +85,14 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
       },
     );
 
+    // El lector entregó avisos del banco: ya pueden ser movimientos. No es un
+    // proveedor: quien entra espera a que todos traigan algo, y este puede pasar
+    // días callado.
+    _delivered = ref
+        .read(bankNoticeReaderProvider)
+        .delivered
+        .listen((_) => ref.read(sessionProvider.notifier).catchUp());
+
     // Lo que ven los widgets sigue a lo que ve la persona.
     ref
       ..listenManual(widgetSnapshotProvider, (_, next) {
@@ -108,10 +114,6 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
         if (online && before == false) {
           ref.read(sessionProvider.notifier).catchUp();
         }
-      })
-      // El lector entregó avisos del banco: ya pueden ser movimientos.
-      ..listenManual(_deliveredProvider, (_, next) {
-        if (next.hasValue) ref.read(sessionProvider.notifier).catchUp();
       })
       ..listenManual(reminderPlanProvider, (_, plan) {
         if (plan == null) return;
@@ -273,6 +275,7 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_delivered.cancel());
     WidgetsBinding.instance.removeObserver(this);
     _midnight?.cancel();
     _lifecycle.dispose();

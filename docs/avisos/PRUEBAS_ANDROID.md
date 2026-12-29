@@ -6,7 +6,7 @@ Las reglas puras (filtro, claves, identidad, envío, cola, huecos) se prueban en
 cd android && ./gradlew :app:testDebugUnitTest
 ```
 
-Lo demás solo lo dice un teléfono. **Nada de esta lista se ha corrido todavía.** Hazla completa en el emulador y repite las que dicen «(real)» en un Samsung y en un Xiaomi de verdad: el emulador no cierra procesos como ellos, ni trae su detector de avisos «sensibles». Versiones que importan: 9, 12, 14, 15, 16 y 17.
+Lo demás solo lo dice un teléfono. **El 29 de diciembre de 2026 se corrieron, en un emulador con Android 17 y contra el servidor de verdad, las pruebas 1, 2, 5, 9 (con cinco), 12 y las de un SMS personal, el permiso quitado, la detención forzada y los avisos tapados después de una clave: todas bien, después de corregir lo que salió. Las demás, no.** Falta ver de cerca que, si quitan el permiso mientras se espera a que un aviso se destape, salga como tapado. `redact_otp_from_untrusted_listeners` no se deja cambiar con el usuario de adb en Android 17, pero ahí el tapado ya viene encendido. Gradle necesita `JAVA_HOME`. Hazla completa en el emulador y repite las que dicen «(real)» en un Samsung y en un Xiaomi de verdad: el emulador no cierra procesos como ellos, ni trae su detector de avisos «sensibles». Versiones que importan: 9, 12, 14, 15, 16 y 17.
 
 ## 1. Preparar
 

@@ -587,7 +587,7 @@ class _Gate {
 
 /// Las expresiones de `Catalog.kt`, por el nombre de su constante.
 class _Kotlin {
-  _Kotlin(this._source);
+  _Kotlin(String source) : _source = source.replaceAll('\r\n', '\n');
 
   final String _source;
 

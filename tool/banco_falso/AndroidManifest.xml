@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="co.prueba.falso">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application android:label="Banco falso" android:hasCode="true">
+    <receiver android:name="falso.Avisar" android:exported="true" />
+  </application>
+</manifest>
