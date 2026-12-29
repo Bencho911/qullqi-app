@@ -395,9 +395,9 @@ class TestDebts extends MockDebtsRepository {
   }
 
   @override
-  Future<void> markSettled(String id) async {
+  Future<void> markSettled(String id, {DateTime? on}) async {
     if (failing) throw _offline();
-    await super.markSettled(id);
+    await super.markSettled(id, on: on);
   }
 
   @override

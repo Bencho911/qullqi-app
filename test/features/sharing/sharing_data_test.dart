@@ -206,6 +206,22 @@ void main() {
       expect(d.date, DateTime(2026, 10, 3));
     });
 
+    test('pagada conserva el día en que se pagó', () async {
+      Future<DateTime?> settledOn(String id) async =>
+          (await repo.watch().first).firstWhere((d) => d.id == id).settledOn;
+      final first = await settledOn('d-0');
+      expect(first, DateTime(2026, 10, 12));
+      // Decirlo otra vez no la pasa a hoy.
+      await repo.markSettled('d-0');
+      expect(await settledOn('d-0'), first);
+      // Se había marcado como pendiente por error: vuelve con su día.
+      await repo.reopen('d-0');
+      await repo.markSettled('d-0', on: first);
+      expect(await settledOn('d-0'), first);
+      await repo.markSettled('d-2');
+      expect(await settledOn('d-2'), DateTime(2026, 10, 24));
+    });
+
     test('marcarla como pagada y eliminarla se pueden deshacer', () async {
       final before = await repo.watch().first;
       await repo.markSettled('d-2');

@@ -156,6 +156,10 @@ void main() {
       expect(find.text('Ya pagadas'), findsNothing);
       // El total de la sección aparece cuando hay más de una.
       expect(find.text(r'$195.000'), findsOneWidget);
+      // Fue por error: vuelve con el día en que de verdad se pagó.
+      await tapText(tester, 'Deshacer');
+      expect(find.text('Ya pagadas'), findsOneWidget);
+      expect(find.textContaining('Te pagó el 12 de octubre'), findsOneWidget);
     });
 
     testWidgets('sin deudas invita a anotar la primera', (tester) async {
