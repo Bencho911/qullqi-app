@@ -38,8 +38,8 @@ void main() {
     expect(t.category, Categories.internal);
     expect(t.needsReview, isTrue);
     expect(t.date, DateTime(2026, 10, 31, 23, 30));
-    expect(t.source, TransactionSource.synced);
-    expect(t.canDelete, isFalse);
+    expect(t.source, TransactionSource.notice);
+    expect(t.canDelete, isTrue);
   });
 
   test('de dónde vino decide si se puede borrar', () {

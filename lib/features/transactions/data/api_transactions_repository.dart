@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show mergeSort;
 
 import 'package:inti/core/api/server_copy.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -53,7 +54,19 @@ Transaction transactionFromServer(Json j) => Transaction(
   source: j.pick('source', const {
     'manual': TransactionSource.manual,
     'imported': TransactionSource.imported,
-    // Lo que trajo un aviso del banco, y lo que esta versión no conozca: no se
-    // borra creyendo que lo anotó la persona.
+    'notice': TransactionSource.notice,
+    // Lo que esta versión no conozca no se borra creyendo que es de la persona.
   }, orElse: TransactionSource.synced),
+  original: switch (j['original']) {
+    {'currency': final String code, 'amount': final num amount} => (
+      currency: Currency.values.firstWhere(
+        (c) => c.code == code,
+        orElse: () => Currency.usd,
+      ),
+      amount: amount.toDouble(),
+    ),
+    _ => null,
+  },
+  invoiceId: j['invoiceId'] as String?,
+  billId: j['billId'] as String?,
 );

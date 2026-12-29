@@ -284,9 +284,15 @@ class SessionNotifier extends Notifier<SessionState> {
     final user = state.user;
     if (user != null) await _prefs.setString(_ownerKey, _markOf(user));
     await _prefs.remove(_key);
+    // Antes que la sesión: apagar el lector intenta una última entrega. Si no
+    // se pudo, igual sale: `forgetPerson` lo apaga antes de que entre otra.
+    try {
+      await ref.read(stopReadingProvider)();
+    } on Object {
+      // El servidor anula su credencial al cerrar la sesión.
+    }
     await ref.read(apiClientProvider)?.signOut();
     state = const SessionState(SessionStatus.signedOut);
-    await ref.read(stopReadingProvider)();
   }
 
   /// El servidor ya no recibe esta sesión. La copia se borra: pudo cerrarla

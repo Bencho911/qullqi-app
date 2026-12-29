@@ -33,8 +33,8 @@ Future<void> main() async {
         // escritos para nadie sería regalarlos.
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
           widgetBridgeProvider.overrideWithValue(HomeWidgetBridge(prefs)),
-        // Leer los avisos del banco con la app cerrada: solo en Android.
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+        // Leer los avisos del banco con la app cerrada.
+        if (_hasPhoneFeatures) ...[
           bankNoticeReaderProvider.overrideWithValue(NativeBankNoticeReader()),
           stopReadingProvider.overrideWith(
             (ref) => ref.watch(bankNoticeReaderProvider).stop,

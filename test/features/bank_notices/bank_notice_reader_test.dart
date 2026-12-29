@@ -186,8 +186,9 @@ void main() {
         ).allMatches(app))
           m[1]!,
       };
-      expect(methods, hasLength(6));
-      for (final method in methods) {
+      expect(methods, hasLength(7));
+      // Pegar un aviso solo hace falta en iPhone.
+      for (final method in methods.difference({'pegar'})) {
         expect(native, contains('"$method" ->'));
       }
       expect(native, contains('invokeMethod("entregado"'));
@@ -209,7 +210,7 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final reader = container.read(bankNoticeReaderProvider);
-      expect((await reader.state()).support, ReaderSupport.notAndroid);
+      expect((await reader.state()).support, ReaderSupport.unavailable);
       expect((await reader.test()).works, isFalse);
       expect(await reader.openPermission(), isFalse);
       expect(await reader.stop(), 0);
@@ -311,7 +312,7 @@ void main() {
       final session = container.read(sessionProvider.notifier);
       await session.open(_ana);
       fails = true;
-      await expectLater(session.signOut(), throwsA(isA<PlatformException>()));
+      await session.signOut();
       expect(container.read(sessionProvider).status, SessionStatus.signedOut);
     });
   });

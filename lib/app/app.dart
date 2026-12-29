@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:inti/app/lock_gate.dart';
 import 'package:inti/app/privacy_shade.dart';
 import 'package:inti/app/quick_actions_service.dart';
@@ -25,12 +24,17 @@ import 'package:inti/core/theme/theme_mode.dart';
 import 'package:inti/core/widgets/toast.dart';
 import 'package:inti/features/auth/data/access_draft.dart';
 import 'package:inti/features/auth/data/auth_repository.dart';
+import 'package:inti/features/bank_notices/data/bank_notice_reader.dart';
 import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
 
 /// Tiempo en segundo plano tras el cual la app pide desbloquear.
 const Duration lockAfter = Duration(minutes: 1);
+
+final _deliveredProvider = StreamProvider<int>(
+  (ref) => ref.watch(bankNoticeReaderProvider).delivered,
+);
 
 class IntiApp extends ConsumerStatefulWidget {
   const IntiApp({super.key});
@@ -104,6 +108,10 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
         if (online && before == false) {
           ref.read(sessionProvider.notifier).catchUp();
         }
+      })
+      // El lector entregó avisos del banco: ya pueden ser movimientos.
+      ..listenManual(_deliveredProvider, (_, next) {
+        if (next.hasValue) ref.read(sessionProvider.notifier).catchUp();
       })
       ..listenManual(reminderPlanProvider, (_, plan) {
         if (plan == null) return;

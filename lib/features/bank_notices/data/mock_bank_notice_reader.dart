@@ -83,5 +83,8 @@ class MockBankNoticeReader implements BankNoticeReader {
   }
 
   @override
+  Future<bool> paste(String text) async => text.trim().isNotEmpty;
+
+  @override
   Stream<int> get delivered => _delivered.stream;
 }

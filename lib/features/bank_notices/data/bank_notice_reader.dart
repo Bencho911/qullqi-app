@@ -9,14 +9,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 enum ReaderSupport {
   yes,
 
+  /// iPhone sin iOS 27: solo los mensajes de texto, no las notificaciones.
+  messagesOnly,
+
+  /// iPhone más viejo: solo lo que la persona pegue o comparta.
+  byHand,
+
   /// Android Go de los primeros: el sistema no lo permite.
   lowMemory,
 
   /// Inti está en el perfil de trabajo. Instalada en el personal sí puede.
   workProfile,
 
-  /// No es un Android.
-  notAndroid,
+  /// No es un teléfono, o esta compilación no trae el lector.
+  unavailable,
 }
 
 /// Si el lector de verdad oye. El permiso solo no prueba nada.
@@ -127,18 +133,21 @@ abstract interface class BankNoticeReader {
   /// también lo baja solo. Devuelve la versión que quedó en uso.
   Future<int> useCatalog(String json);
 
+  /// Guarda un aviso que la persona pegó. `false` si ahí no hay nada del banco.
+  Future<bool> paste(String text);
+
   /// Cuántos avisos recibió el servidor, cada vez que recibe. Es el momento de
   /// pedirle los cambios.
   Stream<int> get delivered;
 }
 
-/// Donde no se puede: lo que no es Android, y las pruebas.
+/// Donde no se puede: lo que no es un teléfono, y las pruebas.
 class NoBankNoticeReader implements BankNoticeReader {
   const NoBankNoticeReader();
 
   @override
   Future<BankReaderState> state() async =>
-      const BankReaderState(support: ReaderSupport.notAndroid);
+      const BankReaderState(support: ReaderSupport.unavailable);
 
   @override
   Future<bool> openPermission() async => false;
@@ -161,6 +170,9 @@ class NoBankNoticeReader implements BankNoticeReader {
   Future<int> useCatalog(String json) async => 0;
 
   @override
+  Future<bool> paste(String text) async => false;
+
+  @override
   Stream<int> get delivered => const Stream.empty();
 }
 
@@ -177,8 +189,8 @@ final bankReaderStateProvider = FutureProvider<BankReaderState>((ref) {
   return ref.watch(bankNoticeReaderProvider).state();
 });
 
-/// El lector de Android. Lo que falle se lanza: la app no puede creer que está
-/// leyendo si no quedó.
+/// El lector del teléfono. Lo que falle se lanza: la app no puede creer que
+/// está leyendo si no quedó. Sin la parte nativa, es «no se puede».
 class NativeBankNoticeReader implements BankNoticeReader {
   NativeBankNoticeReader() {
     _channel.setMethodCallHandler((call) async {
@@ -186,7 +198,7 @@ class NativeBankNoticeReader implements BankNoticeReader {
     });
   }
 
-  /// Lo atiende `CaptureBridge.kt`.
+  /// Lo atienden `CaptureBridge.kt` y `BankNoticesPlugin.swift`.
   static const _channel = MethodChannel('co.inti.app/avisos');
 
   final _delivered = StreamController<int>.broadcast();
@@ -201,8 +213,16 @@ class NativeBankNoticeReader implements BankNoticeReader {
   Future<BankReaderState> test() => _ask('probar');
 
   Future<BankReaderState> _ask(String method) async {
-    final map = await _channel.invokeMapMethod<String, Object?>(method);
-    if (map == null) throw StateError('El lector no respondió');
+    try {
+      final map = await _channel.invokeMapMethod<String, Object?>(method);
+      if (map == null) throw StateError('El lector no respondió');
+      return _read(map);
+    } on MissingPluginException {
+      return const BankReaderState(support: ReaderSupport.unavailable);
+    }
+  }
+
+  static BankReaderState _read(Map<String, Object?> map) {
     DateTime? time(String key) => switch (map[key]) {
       final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
       _ => null,
@@ -212,6 +232,8 @@ class NativeBankNoticeReader implements BankNoticeReader {
       support: switch (map['support']) {
         'low_memory' => ReaderSupport.lowMemory,
         'work_profile' => ReaderSupport.workProfile,
+        'messages_only' => ReaderSupport.messagesOnly,
+        'by_hand' => ReaderSupport.byHand,
         _ => ReaderSupport.yes,
       },
       status: switch (map['status']) {
@@ -249,8 +271,20 @@ class NativeBankNoticeReader implements BankNoticeReader {
   });
 
   @override
-  Future<int> stop({bool erase = false}) async =>
-      await _channel.invokeMethod<int>('desvincular', {'erase': erase}) ?? 0;
+  Future<int> stop({bool erase = false}) async {
+    try {
+      return await _channel.invokeMethod<int>('desvincular', {
+            'erase': erase,
+          }) ??
+          0;
+    } on MissingPluginException {
+      return 0; // Sin lector no hay nada que apagar.
+    }
+  }
+
+  @override
+  Future<bool> paste(String text) async =>
+      await _channel.invokeMethod<bool>('pegar', text) ?? false;
 
   @override
   Future<int> useCatalog(String json) async =>
