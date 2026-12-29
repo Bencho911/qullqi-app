@@ -89,7 +89,8 @@ pedida.
 
 Si ese flujo falla o Sideloadly rechaza el paquete, usa **"iPhone (sin
 firmar)"**: es la app completa, sin widgets ni atajos de Siri (los atajos del
-ícono y las notificaciones locales sí funcionan).
+ícono y las notificaciones locales sí funcionan). Los dos traen la acción
+«Guardar aviso del banco» para la app Atajos: ver [avisos/IPHONE.md](avisos/IPHONE.md).
 
 ## Límites que debes conocer
 
