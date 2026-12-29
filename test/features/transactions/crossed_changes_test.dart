@@ -49,7 +49,7 @@ class _World {
   final Random random;
   final _Server server;
   final accounts = MockAccountsRepository(now: _now, latency: Duration.zero);
-  late final ledger = Ledger(
+  late final ledger = LocalLedger(
     transactions: server,
     accounts: accounts,
     now: _now,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_icons.dart';
 
@@ -17,6 +18,11 @@ enum TransactionKind {
 enum TransactionSource {
   /// Lo trajo el banco: no se puede borrar, solo clasificar.
   synced,
+
+  /// Lo trajo un aviso del banco, leído en el teléfono. Nadie más trae el
+  /// saldo, así que lo mueve. Puede estar mal leído: se corrige y se borra como
+  /// lo que registró la persona.
+  notice,
 
   /// Lo registró la persona: se puede editar y borrar.
   manual,
@@ -117,6 +123,9 @@ class Transaction {
     this.incoming = false,
     this.counterpartId,
     this.pending = false,
+    this.original,
+    this.invoiceId,
+    this.billId,
   });
 
   final String id;
@@ -146,6 +155,14 @@ class Transaction {
 
   /// El banco recibió la orden y todavía no confirma que llegó.
   final bool pending;
+
+  /// Lo que se cobró, si fue en otra moneda: [amount] es el cálculo en pesos.
+  final ForeignAmount? original;
+
+  /// La factura que pagó, o la compra a un proveedor. Los pone el servidor; sin
+  /// él lo dicen su nota y su id (ver `invoicesPaidBy` y `paidBillId`).
+  final String? invoiceId;
+  final String? billId;
 
   Category get category => Categories.byId(categoryId);
 
@@ -184,7 +201,9 @@ class Transaction {
       : 0;
 
   bool get canDelete => switch (source) {
-    TransactionSource.manual || TransactionSource.imported => true,
+    TransactionSource.manual ||
+    TransactionSource.imported ||
+    TransactionSource.notice => true,
     TransactionSource.synced || TransactionSource.inti => false,
   };
 
@@ -193,16 +212,39 @@ class Transaction {
   static String untitled(TransactionKind kind, {bool cash = false}) =>
       cash ? '${kind.label} en efectivo' : kind.label;
 
+  /// Cómo nombra el servidor lo que trajo un aviso que no dice dónde fue.
+  static const Set<String> _unnamed = {
+    'Compra',
+    'Pago',
+    'Pago con QR',
+    'Recarga',
+    'Retiro',
+    'Retiro en cajero',
+    'Consignación',
+    'Cheque consignado',
+    'Transferencia enviada',
+    'Transferencia recibida',
+  };
+
   /// Dice dónde fue. Lo anotado a mano sin comercio lleva el nombre de una
-  /// categoría, o solo "Gasto".
-  bool get hasMerchant =>
-      source != TransactionSource.manual ||
+  /// categoría, o solo "Gasto"; lo de un aviso que no lo dice, solo qué fue.
+  bool get hasMerchant => switch (source) {
+    TransactionSource.manual =>
       !(title.startsWith(kind.label) ||
-          Categories.all.any((c) => c.name == title));
+          Categories.all.any((c) => c.name == title)),
+    TransactionSource.notice => !_unnamed.contains(title),
+    TransactionSource.synced ||
+    TransactionSource.imported ||
+    TransactionSource.inti => true,
+  };
 
   /// `note: ''` borra la nota.
   Transaction copyWith({
+    String? title,
+    int? amount,
     TransactionKind? kind,
+    String? accountId,
+    DateTime? date,
     String? categoryId,
     Ownership? ownership,
     bool? needsReview,
@@ -211,18 +253,21 @@ class Transaction {
     String? Function()? counterpartId,
   }) => Transaction(
     id: id,
-    title: title,
-    amount: amount,
+    title: title ?? this.title,
+    amount: amount ?? this.amount,
     kind: kind ?? this.kind,
-    accountId: accountId,
+    accountId: accountId ?? this.accountId,
     categoryId: categoryId ?? this.categoryId,
     ownership: ownership ?? this.ownership,
-    date: date,
+    date: date ?? this.date,
     needsReview: needsReview ?? this.needsReview,
     note: note == null ? this.note : (note.trim().isEmpty ? null : note.trim()),
     source: source,
     incoming: incoming ?? this.incoming,
     counterpartId: counterpartId == null ? this.counterpartId : counterpartId(),
     pending: pending,
+    original: original,
+    invoiceId: invoiceId,
+    billId: billId,
   );
 }

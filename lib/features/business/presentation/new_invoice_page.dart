@@ -188,6 +188,7 @@ class _NewInvoicePageState extends ConsumerState<NewInvoicePage>
             hint: 'Ej. Diseño de marca',
             controller: _concept,
             focusNode: _conceptFocus,
+            maxLength: conceptLength,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
             error: _tried && !isName(_concept.text)

@@ -7,7 +7,8 @@ import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/memory_list.dart';
 import 'package:inti/features/business/domain/business.dart';
 
-/// Facturas del negocio.
+/// Facturas del negocio. Se cobran con `BusinessLedger` y se eliminan con
+/// `Billing`.
 abstract interface class InvoicesRepository {
   Stream<List<Invoice>> watch();
 
@@ -28,7 +29,13 @@ abstract interface class InvoicesRepository {
     DateTime? issued,
     String? requestId,
   });
+}
 
+/// Lo que además necesitan las versiones locales: los pasos sueltos.
+///
+/// Un servidor no los ofrece: que una factura esté pagada sale de su pago, y
+/// eliminarla cambia en el mismo pedido la cotización o el mes de donde salió.
+abstract interface class LocalInvoices implements InvoicesRepository {
   /// La deja pagada (hoy, o el día [on]). Si ya lo estaba, no cambia nada.
   Future<void> markPaid(String id, {DateTime? on});
 
@@ -55,7 +62,7 @@ final invoicesProvider = StreamProvider<List<Invoice>>(
   (ref) => ref.watch(invoicesRepositoryProvider).watch(),
 );
 
-class MockInvoicesRepository implements InvoicesRepository {
+class MockInvoicesRepository implements LocalInvoices {
   MockInvoicesRepository({
     required this.now,
     required this.latency,

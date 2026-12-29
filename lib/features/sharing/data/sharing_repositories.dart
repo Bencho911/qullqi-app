@@ -454,7 +454,8 @@ abstract interface class DebtsRepository {
   /// Anota varias deudas de una vez: todas o ninguna, nada queda a medias.
   Future<List<PersonDebt>> addAll(List<DebtDraft> drafts, {String? requestId});
 
-  Future<void> markSettled(String id);
+  /// La deja pagada (hoy, o el día [on]). Si ya lo estaba, no cambia nada.
+  Future<void> markSettled(String id, {DateTime? on});
 
   /// Deshace [markSettled]: la deuda vuelve a estar pendiente.
   Future<void> reopen(String id);
@@ -543,10 +544,10 @@ class MockDebtsRepository implements DebtsRepository {
   }
 
   @override
-  Future<void> markSettled(String id) async {
+  Future<void> markSettled(String id, {DateTime? on}) async {
     await _store.roundTrip();
-    final t = dateOnly(now());
-    _store.update((d) => d.id == id, (d) => d.settle(t));
+    final t = dateOnly(on ?? now());
+    _store.update((d) => d.id == id && !d.settled, (d) => d.settle(t));
   }
 
   @override

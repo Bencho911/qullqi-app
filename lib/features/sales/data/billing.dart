@@ -26,20 +26,66 @@ class RemovedInvoice {
 }
 
 /// Las facturas que no se escriben a mano: la que sale de una cotización
-/// aceptada y la de cada mes.
-///
-/// Son dos pasos (crear la factura y anotar de dónde salió) en una sola
-/// acción que se puede repetir: la solicitud lleva un id fijo, así un doble
-/// toque o un reintento devuelve la misma factura en vez de crear otra.
+/// aceptada y la de cada mes. Un doble toque o un reintento devuelve la misma
+/// en vez de crear otra.
 ///
 /// Al eliminarla pasa al revés: su cotización vuelve a esperar respuesta, o su
 /// mes vuelve a quedar por registrar. Si no, no habría cómo rehacerla.
+abstract interface class Billing {
+  /// El cliente aceptó: registra la factura y devuelve su id.
+  Future<String> accept(String quoteId);
+
+  /// Deshace [accept]: elimina la factura y la cotización vuelve a esperar
+  /// respuesta.
+  Future<void> undoAccept(String quoteId);
+
+  /// Deja [quote] como [status] y devuelve cómo quedó: una que ya se aceptó
+  /// tiene su factura y no cambia más.
+  Future<QuoteStatus> setStatus(Quote quote, QuoteStatus status);
+
+  /// Elimina [quote]. Si tenía factura, la factura se queda. Devuelve cómo
+  /// estaba, para poder devolverla igual.
+  Future<Quote> removeQuote(Quote quote);
+
+  /// Deshace [removeQuote]. Si mientras no estaba se eliminó su factura, vuelve
+  /// esperando respuesta.
+  Future<void> restoreQuote(Quote quote);
+
+  /// Registra la factura de [month] (si no se dice, la que toca) y devuelve su
+  /// id, o `null` si ya estaba registrada.
+  Future<String?> registerMonth(String templateId, {DateTime? month});
+
+  /// Pausa [monthly] o la reanuda.
+  Future<void> setMonthlyActive(
+    InvoiceTemplate monthly, {
+    required bool active,
+  });
+
+  /// Elimina [monthly]. Sus facturas se quedan. Devuelve cómo estaba, para
+  /// poder devolverla igual.
+  Future<InvoiceTemplate> removeMonthly(InvoiceTemplate monthly);
+
+  /// Deshace [removeMonthly]. Si mientras no estaba se eliminó su última
+  /// factura, ese mes vuelve por registrar.
+  Future<void> restoreMonthly(InvoiceTemplate monthly);
+
+  /// Elimina la factura [shown] y libera de dónde salió. Queda todo o no queda
+  /// nada.
+  Future<RemovedInvoice> remove(Invoice shown);
+
+  /// Deshace [remove]: vuelve la factura, y con ella su cotización aceptada o
+  /// su mes registrado.
+  Future<void> restore(RemovedInvoice removed);
+}
+
+/// Sin servidor son dos pasos (crear la factura y anotar de dónde salió), y la
+/// solicitud lleva un id fijo para no repetirla.
 ///
 /// Va en la fila de lo que mueve plata: una factura no se elimina mientras se
 /// está cobrando. Y antes de dar un paso por fallido se mira si quedó: deshacer
 /// lo que sí se guardó borraría la factura de un mes que ya dice que la tiene.
-class Billing {
-  Billing({
+class LocalBilling implements Billing {
+  LocalBilling({
     required this.invoices,
     required this.quotes,
     required this.templates,
@@ -47,9 +93,9 @@ class Billing {
     InLine? line,
   }) : _line = line ?? InLine();
 
-  final InvoicesRepository invoices;
-  final QuotesRepository quotes;
-  final InvoiceTemplatesRepository templates;
+  final LocalInvoices invoices;
+  final LocalQuotes quotes;
+  final LocalInvoiceTemplates templates;
   final DateTime Function() now;
   final InLine _line;
 
@@ -137,7 +183,7 @@ class Billing {
     return invoice.id;
   }
 
-  /// El cliente aceptó: registra la factura y devuelve su id.
+  @override
   Future<String> accept(String quoteId) =>
       _run('cotizacion:$quoteId', 'aceptar', () async {
         final q = await _quote(quoteId);
@@ -157,8 +203,7 @@ class Billing {
         return await _noted(invoice, () => _linkQuote(quoteId, invoice.id));
       });
 
-  /// Deshace [accept]: elimina la factura y la cotización vuelve a esperar
-  /// respuesta.
+  @override
   Future<void> undoAccept(String quoteId) =>
       _run('cotizacion:$quoteId', 'deshacer', () async {
         final q = await _quote(quoteId);
@@ -174,8 +219,7 @@ class Billing {
         }
       });
 
-  /// Deja [quote] como [status] y devuelve cómo quedó: una que ya se aceptó
-  /// tiene su factura y no cambia más.
+  @override
   Future<QuoteStatus> setStatus(Quote quote, QuoteStatus status) =>
       _run('cotizacion:${quote.id}', status.name, () async {
         final q = await _quote(quote.id);
@@ -187,8 +231,7 @@ class Billing {
         return status;
       });
 
-  /// Elimina [quote]. Si tenía factura, la factura se queda. Devuelve cómo
-  /// estaba, para poder devolverla igual.
+  @override
   Future<Quote> removeQuote(Quote quote) =>
       _run('cotizacion:${quote.id}', 'eliminar', () async {
         final gone = await _quote(quote.id);
@@ -200,8 +243,7 @@ class Billing {
         return gone;
       });
 
-  /// Deshace [removeQuote]. Si mientras no estaba se eliminó su factura, vuelve
-  /// esperando respuesta.
+  @override
   Future<void> restoreQuote(Quote quote) =>
       _run('cotizacion:${quote.id}', 'devolver', () async {
         await askOnce(
@@ -214,8 +256,7 @@ class Billing {
         }
       });
 
-  /// Registra la factura de [month] (si no se dice, la que toca) y devuelve su
-  /// id, o `null` si ya estaba registrada.
+  @override
   Future<String?> registerMonth(String templateId, {DateTime? month}) =>
       _run('mensual:$templateId', 'registrar $month', () async {
         final t = await _monthly(templateId);
@@ -244,7 +285,7 @@ class Billing {
         );
       });
 
-  /// Pausa [monthly] o la reanuda.
+  @override
   Future<void> setMonthlyActive(
     InvoiceTemplate monthly, {
     required bool active,
@@ -257,8 +298,7 @@ class Billing {
     ),
   );
 
-  /// Elimina [monthly]. Sus facturas se quedan. Devuelve cómo estaba, para
-  /// poder devolverla igual.
+  @override
   Future<InvoiceTemplate> removeMonthly(InvoiceTemplate monthly) =>
       _run('mensual:${monthly.id}', 'eliminar', () async {
         final gone = await _monthly(monthly.id);
@@ -271,8 +311,7 @@ class Billing {
         return gone;
       });
 
-  /// Deshace [removeMonthly]. Si mientras no estaba se eliminó su última
-  /// factura, ese mes vuelve por registrar.
+  @override
   Future<void> restoreMonthly(InvoiceTemplate monthly) =>
       _run('mensual:${monthly.id}', 'devolver', () async {
         await askOnce(
@@ -286,8 +325,7 @@ class Billing {
         }
       });
 
-  /// Elimina la factura [shown] y libera de dónde salió. Queda todo o no queda
-  /// nada.
+  @override
   Future<RemovedInvoice> remove(Invoice shown) => _run(
     'factura:${shown.id}',
     'eliminar',
@@ -315,8 +353,7 @@ class Billing {
     },
   );
 
-  /// Deshace [remove]: vuelve la factura, y con ella su cotización aceptada o
-  /// su mes registrado.
+  @override
   Future<void> restore(RemovedInvoice removed) =>
       _run('factura:${removed.invoice.id}', 'devolver', () async {
         final RemovedInvoice(:invoice, :quote, :template) = removed;
@@ -334,10 +371,11 @@ class Billing {
 }
 
 final billingProvider = Provider<Billing>(
-  (ref) => Billing(
-    invoices: ref.watch(invoicesRepositoryProvider),
-    quotes: ref.watch(quotesRepositoryProvider),
-    templates: ref.watch(invoiceTemplatesRepositoryProvider),
+  (ref) => LocalBilling(
+    invoices: ref.watch(invoicesRepositoryProvider) as LocalInvoices,
+    quotes: ref.watch(quotesRepositoryProvider) as LocalQuotes,
+    templates:
+        ref.watch(invoiceTemplatesRepositoryProvider) as LocalInvoiceTemplates,
     now: ref.watch(clockProvider),
     line: ref.watch(moneyLineProvider),
   ),

@@ -113,6 +113,8 @@ List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
       continue;
     }
 
+    // "Compra" no dice dónde fue: no hay un valor normal de ese sitio.
+    if (!t.hasMerchant) continue;
     final before = others
         .where((u) => u.date.isBefore(t.date))
         .map((u) => u.amount)

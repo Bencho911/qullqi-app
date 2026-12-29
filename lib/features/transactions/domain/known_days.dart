@@ -45,22 +45,21 @@ class KnownDays {
       // Una fecha futura está mal puesta. Se mira el día y no la hora: [now] es
       // de cuando se abrió la app.
       if (!d.isBefore(tomorrow)) continue;
-      if (t.source == TransactionSource.synced) {
-        banks[t.accountId] = _with(banks[t.accountId], d);
-        continue;
+      switch (t.source) {
+        case TransactionSource.synced || TransactionSource.notice:
+          banks[t.accountId] = _with(banks[t.accountId], d);
+        case TransactionSource.manual || TransactionSource.inti:
+          final key = (d.year * 100 + d.month) * 100 + d.day;
+          final day = days[key] ??= dateOnly(d);
+          (byHand[t.accountId] ??= {})[key] = day;
+        case TransactionSource.imported:
+          final key = (t.accountId, d.year, d.month);
+          statements[key] = _with(statements[key], d);
       }
-      if (t.source != TransactionSource.imported) {
-        final key = (d.year * 100 + d.month) * 100 + d.day;
-        final day = days[key] ??= dateOnly(d);
-        (byHand[t.accountId] ??= {})[key] = day;
-        continue;
-      }
-      final key = (t.accountId, d.year, d.month);
-      statements[key] = _with(statements[key], d);
     }
-    // Un banco conectado lo trae todo desde su primer movimiento, aunque se
-    // mueva poco: ahí no hay huecos. El que dejó de actualizarse, solo hasta
-    // ese día.
+    // Un banco conectado, o del que el teléfono lee los avisos, trae todo
+    // desde su primer movimiento, aunque se mueva poco: ahí no hay huecos. El
+    // que dejó de actualizarse, solo hasta ese día.
     DateTime? synced;
     final over = <_Span>[];
     // De las que no se sabe todo: la de un banco que dejó de actualizarse, la
@@ -133,7 +132,8 @@ class KnownDays {
 
   /// Hasta cuándo trajo movimientos la cuenta [id], o `null` si sigue
   /// conectada. Con el permiso vencido, hasta la última vez que se actualizó;
-  /// si se quitó de Inti, hasta su [last] movimiento.
+  /// si se quitó de Inti, o ahora la lleva la persona, hasta su [last]
+  /// movimiento.
   static DateTime? _stoppedOn(
     String id,
     DateTime last,
@@ -141,7 +141,7 @@ class KnownDays {
   ) {
     if (accounts == null) return null;
     final account = accounts.where((a) => a.id == id).firstOrNull;
-    if (account == null) return last;
+    if (account == null || account.isManual) return last;
     if (account.status != ConnectionStatus.needsReconnect) return null;
     return account.lastSync.isAfter(last) ? account.lastSync : last;
   }

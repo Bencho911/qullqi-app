@@ -12,7 +12,7 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
-    show isName;
+    show conceptLength, isName;
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 import 'package:inti/features/sales/domain/sales.dart';
@@ -171,6 +171,7 @@ class _LinkFormState extends ConsumerState<_LinkForm> with BusyAction {
             hint: 'Ej. Anticipo del sitio web',
             controller: _concept,
             autofocus: i == null,
+            maxLength: conceptLength,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
             error: _tried && !isName(_concept.text)

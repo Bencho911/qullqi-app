@@ -10,6 +10,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/sharing/data/sharing_repositories.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -96,7 +97,8 @@ void main() {
       );
       unawaited(
         c
-            .read(transactionsRepositoryProvider)
+            .read(localLedgerProvider)
+            .transactions
             .add(
               Transaction(
                 id: 'x',

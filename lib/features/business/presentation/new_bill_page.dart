@@ -9,7 +9,7 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/domain/terms.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
-    show isName;
+    show conceptLength, isName, nameLength;
 import 'package:inti/features/business/presentation/widgets/due_field.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/category_style.dart';
@@ -144,6 +144,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             hint: 'Ej. Papelería El Norte',
             controller: _supplier,
             autofocus: true,
+            maxLength: nameLength,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
             error: _tried && !isName(_supplier.text)
@@ -158,6 +159,7 @@ class _NewBillPageState extends ConsumerState<NewBillPage> with BusyAction {
             hint: 'Ej. Insumos de oficina',
             controller: _concept,
             focusNode: _conceptFocus,
+            maxLength: conceptLength,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
             error: _tried && !isName(_concept.text)

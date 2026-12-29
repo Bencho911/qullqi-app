@@ -96,10 +96,14 @@ class _World {
   final _FlakyAccounts accounts;
   final _FlakyTransactions transactions;
 
-  late final ledger = BusinessLedger(
+  late final ledger = LocalBusinessLedger(
     invoices: invoices,
     bills: bills,
-    ledger: Ledger(transactions: transactions, accounts: accounts, now: _now),
+    ledger: LocalLedger(
+      transactions: transactions,
+      accounts: accounts,
+      now: _now,
+    ),
     now: _now,
   );
 

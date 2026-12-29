@@ -202,6 +202,16 @@ bool looksLikeTransfer(StatementLine line, {bool card = false}) {
   return _transferWords.any(text.contains);
 }
 
+/// [lines] en pesos, a [rate] cada unidad, sin los que no llegan a uno: los
+/// $0,35 de intereses de un día quedarían como un movimiento de $0.
+List<StatementLine> inPesos(
+  List<StatementLine> lines, {
+  required double rate,
+}) => [
+  for (final l in lines)
+    if (l.at(rate) case final pesos when pesos.amount != 0) pesos,
+];
+
 /// Un renglón listo para importar.
 @immutable
 class ImportCandidate {

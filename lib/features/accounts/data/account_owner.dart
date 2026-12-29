@@ -18,14 +18,25 @@ List<Transaction> movementsWith(Account account, Iterable<Transaction> all) => [
 ];
 
 /// Cambia de quién es una cuenta, sola o con los movimientos que ya tiene.
-class AccountOwner {
-  const AccountOwner({required this.accounts, required this.ledger});
-
-  final AccountsRepository accounts;
-  final Ledger ledger;
-
+abstract interface class AccountOwner {
   /// Pasa la cuenta [id] de [from] a [to], con [movements] (sus ids). O quedan
   /// los dos cambios o ninguno. Con [from] y [to] al revés, lo deshace.
+  Future<void> change(
+    String id, {
+    required Ownership from,
+    required Ownership to,
+    Set<String> movements,
+  });
+}
+
+/// Sin servidor son dos pasos: la cuenta y sus movimientos.
+class LocalAccountOwner implements AccountOwner {
+  const LocalAccountOwner({required this.accounts, required this.ledger});
+
+  final AccountsRepository accounts;
+  final LocalLedger ledger;
+
+  @override
   Future<void> change(
     String id, {
     required Ownership from,
@@ -54,8 +65,8 @@ class AccountOwner {
 }
 
 final accountOwnerProvider = Provider<AccountOwner>(
-  (ref) => AccountOwner(
+  (ref) => LocalAccountOwner(
     accounts: ref.watch(accountsRepositoryProvider),
-    ledger: ref.watch(ledgerProvider),
+    ledger: ref.watch(localLedgerProvider),
   ),
 );

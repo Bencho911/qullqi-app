@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Id del gasto que se anota al decir "ya le pagué". Sale de la compra:
 /// repetirlo no lo duplica, y con él se llega de uno a la otra.
@@ -10,8 +11,11 @@ String billPaymentId(String billId) => '$_paidBill$billId';
 
 const _paidBill = 'pago-proveedor-';
 
-/// Si un movimiento con ese [id] salió de "ya le pagué".
-bool isBillPayment(String id) => id.startsWith(_paidBill);
+/// La compra que se pagó con [t]: la que dice su [Transaction.billId] o, sin
+/// él, la de "ya le pagué". `null` si no pagó ninguna.
+String? paidBillId(Transaction t) =>
+    t.billId ??
+    (t.id.startsWith(_paidBill) ? t.id.substring(_paidBill.length) : null);
 
 enum BillStatus { pending, overdue, paid }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,22 +15,16 @@ import 'package:inti/features/accounts/data/api_accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 
-/// Fuente de las cuentas de la persona. La implementación real hablará con
-/// el agregador Open Finance; la app solo depende de esta interfaz.
+/// Fuente de las cuentas de la persona. La app solo depende de esta interfaz.
+///
+/// Su saldo cambia con los movimientos (ver `Ledger`): aquí no hay cómo sumarle
+/// ni restarle, solo decir cuánto es ([sayBalance]).
 abstract interface class AccountsRepository {
   /// Emite la lista actual y cada cambio.
   Stream<List<Account>> watch();
 
   /// Pide al banco los saldos de hoy.
   Future<void> sync();
-
-  /// Refleja en el saldo un movimiento (registrado a mano o un traslado).
-  /// `delta` negativo es plata que sale de la cuenta.
-  Future<void> applyDelta(String accountId, int delta);
-
-  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
-  /// movimiento nunca se hubiera anotado.
-  Future<void> revertDelta(String accountId, int delta);
 
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
@@ -69,6 +64,30 @@ abstract interface class AccountsRepository {
   /// Pasa la cuenta a Personal o a Negocio. Los movimientos que ya tiene
   /// conservan la suya.
   Future<void> setOwnership(String accountId, Ownership ownership);
+
+  /// La persona dice cuánto hay hoy en la cuenta, o cuánto debe si es una
+  /// tarjeta. Lo que ya estaba anotado venía incluido en ese saldo: corregirlo
+  /// o borrarlo después no lo mueve.
+  Future<void> sayBalance(String accountId, int balance);
+}
+
+/// Lo que además necesitan las versiones locales: mover un saldo por
+/// diferencia.
+///
+/// Un servidor no lo ofrece. Cambia el saldo en el mismo paso en que guarda el
+/// movimiento: si la app lo pidiera aparte, una respuesta perdida lo dejaría
+/// mal para siempre.
+abstract interface class LocalAccounts implements AccountsRepository {
+  /// Refleja en el saldo un movimiento (registrado a mano o un traslado).
+  /// `delta` negativo es plata que sale de la cuenta.
+  Future<void> applyDelta(String accountId, int delta);
+
+  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
+  /// movimiento nunca se hubiera anotado.
+  Future<void> revertDelta(String accountId, int delta);
+
+  /// Cuántas veces ha dicho la persona el saldo de esa cuenta ([sayBalance]).
+  int timesSaid(String accountId);
 }
 
 /// El banco no completó la conexión.
@@ -117,7 +136,7 @@ final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
 });
 
 /// Datos de prueba en memoria, coherentes con el resto de la app.
-class MockAccountsRepository implements AccountsRepository {
+class MockAccountsRepository implements LocalAccounts {
   MockAccountsRepository({
     required this.now,
     required this.latency,
@@ -292,6 +311,32 @@ class MockAccountsRepository implements AccountsRepository {
     _items = [
       for (final a in _items)
         if (a.id == accountId) a.copyWith(ownership: ownership) else a,
+    ];
+    _emit();
+  }
+
+  final Map<String, int> _said = {};
+
+  @override
+  int timesSaid(String accountId) => _said[accountId] ?? 0;
+
+  @override
+  Future<void> sayBalance(String accountId, int balance) async {
+    await Future<void>.delayed(latency);
+    _said[accountId] = timesSaid(accountId) + 1;
+    _items = [
+      for (final a in _items)
+        if (a.id == accountId)
+          a.copyWith(
+            balance: balance,
+            // Del corte no puede faltar más de lo que se debe.
+            statementBalance: a.statementBalance == null
+                ? null
+                : math.min(a.statementBalance!, math.max(0, balance)),
+            lastSync: now(),
+          )
+        else
+          a,
     ];
     _emit();
   }

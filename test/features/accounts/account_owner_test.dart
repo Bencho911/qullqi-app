@@ -147,9 +147,9 @@ void main() {
     test('si solo se pierde la respuesta, pasan los dos', () async {
       final accounts = _LostReply();
       final movements = _Movements();
-      final owner = AccountOwner(
+      final owner = LocalAccountOwner(
         accounts: accounts,
-        ledger: Ledger(
+        ledger: LocalLedger(
           transactions: movements,
           accounts: accounts,
           now: () => testNow,
@@ -224,9 +224,9 @@ void main() {
         latency: Duration.zero,
       );
       transactions = _Movements();
-      owner = AccountOwner(
+      owner = LocalAccountOwner(
         accounts: accounts,
-        ledger: Ledger(
+        ledger: LocalLedger(
           transactions: transactions,
           accounts: accounts,
           now: () => testNow,

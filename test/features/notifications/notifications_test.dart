@@ -22,6 +22,7 @@ import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -313,10 +314,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     // Con el mínimo de la tarjeta alcanza para que deje de insistir.
-    unawaited(
-      container.read(accountsRepositoryProvider).applyDelta('visa', 180000),
+    final LocalLedger(:accounts, :transactions) = container.read(
+      localLedgerProvider,
     );
-    final transactions = container.read(transactionsRepositoryProvider);
+    unawaited(accounts.applyDelta('visa', 180000));
     for (final t in container.read(transactionsProvider).requireValue) {
       if (t.needsReview) {
         unawaited(transactions.update(t.copyWith(needsReview: false)));

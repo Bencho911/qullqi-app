@@ -14,7 +14,6 @@ import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/presentation/widgets/account_picker.dart';
-import 'package:inti/features/business/data/business_ledger.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/statements/data/statement_repository.dart';
 import 'package:inti/features/statements/domain/statement.dart';
@@ -72,6 +71,9 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
   late Account _target;
   late StatementReading _reading;
   LineSelection? _lines;
+
+  /// Se está viendo cuáles ya están en la cuenta.
+  bool _comparing = false;
 
   /// El extracto se leyó al revés de como viene (una tarjeta), y la persona lo
   /// volteó.
@@ -133,11 +135,10 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
           .read(statementReaderProvider)
           .read(file, password: password)
           .timeout(busyLimit);
-      await _needExisting();
       if (!mounted || attempt != _attempt) return;
       // La clave ya hizo lo suyo.
       _password.clear();
-      _open(reading);
+      await _open(reading);
     } on StatementException catch (e) {
       if (attempt != _attempt) return;
       if (e.problem == StatementProblem.wrongPassword) _rejected = password;
@@ -147,22 +148,9 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
     }
   }
 
-  /// Espera a saber qué hay en Inti. Sin eso no se sigue: no se sabría qué se
-  /// repite.
-  Future<void> _needExisting() async {
-    try {
-      final now = ref.read(transactionsProvider);
-      if (now.hasValue) return;
-      if (now.hasError) ref.invalidate(transactionsProvider);
-      await ref.read(transactionsProvider.future);
-    } on Object {
-      throw const StatementException(StatementProblem.cannotCompare);
-    }
-  }
-
   /// Muestra lo que se leyó. Si no se supo qué trae cada columna, primero se
   /// pregunta.
-  void _open(StatementReading reading) {
+  Future<void> _open(StatementReading reading) async {
     _reading = reading;
     if (!reading.sure || reading.lines.isEmpty) {
       setState(() => _stage = _Stage.columns);
@@ -178,35 +166,51 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
         : (reading.lines.first.exact < 0) != _reversed
         ? StatementSide.expenses
         : StatementSide.incomes;
-    _arrange(fresh: true);
-    setState(() => _stage = _Stage.review);
+    await _review(fresh: true);
   }
 
-  /// Los renglones con los signos y la moneda que van, comparados con lo que ya
-  /// hay. Lo que la persona marcó o quitó a mano se conserva, salvo que sea
-  /// otra lectura ([fresh]).
-  void _arrange({bool fresh = false}) {
+  /// Muestra los renglones, con los signos y la moneda que van, comparados con
+  /// lo que ya hay en la cuenta. Sin saberlo no se sigue: podrían repetirse.
+  ///
+  /// Lo que la persona marcó o quitó a mano se conserva, salvo que sea otra
+  /// lectura ([fresh]).
+  Future<void> _review({bool fresh = false}) async {
     final a = _target;
-    final lines = _reading.lines;
+    final read = _reading.lines;
     final turn = _reading.oneSided
-        ? (lines.first.exact < 0) == (_side == StatementSide.incomes)
+        ? (read.first.exact < 0) == (_side == StatementSide.incomes)
         : _reversed != _flipped;
-    // Lo que se acaba de deshacer puede no haber salido todavía de la lista.
-    final undone = {for (final t in _added) t.id};
-    final existing = ref.read(transactionsProvider).value ?? const [];
+    final lines = inPesos([
+      for (final l in read)
+        if (turn) l.opposite else l,
+    ], rate: a.rate);
+    if (lines.isEmpty) return _fail(StatementProblem.noMovements);
+    final attempt = ++_attempt;
+    setState(() {
+      _comparing = true;
+      if (_stage == _Stage.columns) _stage = _Stage.reading;
+    });
+    final List<ImportCandidate> found;
+    try {
+      found = await ref
+          .read(statementImporterProvider)
+          .compare(a, lines)
+          .timeout(busyLimit);
+    } on Object {
+      if (attempt == _attempt) _fail(StatementProblem.cannotCompare);
+      return;
+    }
+    if (!mounted || attempt != _attempt) return;
     final before = _lines;
-    _lines = LineSelection(
-      matchStatement(
-        [for (final l in lines) (turn ? l.opposite : l).at(a.rate)],
-        [
-          for (final t in existing)
-            if (!undone.contains(t.id)) t,
-        ],
-        a.id,
-      ),
-      choices: fresh ? const {} : before?.choices ?? const {},
-      foreign: a.isForeign,
-    );
+    setState(() {
+      _lines = LineSelection(
+        found,
+        choices: fresh ? const {} : before?.choices ?? const {},
+        foreign: a.isForeign,
+      );
+      _comparing = false;
+      _stage = _Stage.review;
+    });
     // En este cuadro todavía hay renglones que muestran los anteriores.
     if (before != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
@@ -219,6 +223,7 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
     if (problem != StatementProblem.protected) Haptics.failure();
     setState(() {
       _problem = problem;
+      _comparing = false;
       _stage = _Stage.choose;
     });
     if (problem == StatementProblem.wrongPassword) revealErrors(context);
@@ -247,7 +252,7 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
         ),
       ),
     );
-    if (next != null && mounted) _open(next);
+    if (next != null && mounted) await _open(next);
   }
 
   Future<void> _import(LineSelection lines) async {
@@ -296,18 +301,12 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
   Future<void> _undo() async {
     final count = _added.length;
     var owed = const <Invoice>[];
-    final ok = await runBusy(
-      () async => owed = await ref.read(businessLedgerProvider).removeMovements(
-        [for (final t in _added) t.id],
-      ),
-      failed: 'No pudimos deshacerla. Los movimientos siguen ahí.',
-    );
-    if (!ok || !mounted) return;
-    _arrange();
-    setState(() {
+    final ok = await runBusy(() async {
+      owed = await ref.read(statementImporterProvider).undo(_added);
       _added = const [];
-      _stage = _Stage.review;
-    });
+      if (mounted) await _review();
+    }, failed: 'No pudimos deshacerla. Los movimientos siguen ahí.');
+    if (!ok || !mounted) return;
     showToast(
       context,
       sentences([
@@ -409,16 +408,17 @@ class _ImportStatementPageState extends ConsumerState<ImportStatementPage>
             asked: _askedSide,
             reversed: _reversed,
             flipped: _flipped,
-            busy: busy,
+            busy: busy || _comparing,
+            comparing: _comparing,
             sent: _sent,
-            onSide: (s) => setState(() {
+            onSide: (s) {
               _side = s;
-              _arrange();
-            }),
-            onFlip: () => setState(() {
+              unawaited(_review());
+            },
+            onFlip: () {
               _flipped = !_flipped;
-              _arrange();
-            }),
+              unawaited(_review());
+            },
             onColumns: _reading.table == null ? null : _chooseColumns,
             onImport: () => _import(_lines!),
             onOther: () => setState(() => _stage = _Stage.choose),

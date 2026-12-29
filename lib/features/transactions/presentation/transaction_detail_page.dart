@@ -9,7 +9,9 @@ import 'package:inti/app/freshness.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/format/sentences.dart';
+import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/ownership_field.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
@@ -28,9 +30,8 @@ import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/business/domain/reconcile.dart';
 import 'package:inti/features/commitments/domain/open_commitments.dart';
-import 'package:inti/features/rules/data/rules_provider.dart';
+import 'package:inti/features/rules/data/rule_keeper.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/merchant_history.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
@@ -152,19 +153,19 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
 
   bool get _noteChanged => _note.text.trim() != _savedNote;
 
-  /// Las facturas que pagó este depósito.
-  static List<Invoice> _paidBy(Transaction t, List<Invoice>? all) =>
-      invoicesPaidBy(t, (all ?? const []).where((i) => i.paidOn != null));
+  static Iterable<Invoice> _paid(List<Invoice>? all) =>
+      (all ?? const []).where((i) => i.paidOn != null);
+
+  /// Las facturas que la nota de [t] une con este depósito.
+  List<Invoice> _notedIn(Transaction t) =>
+      invoicesNotedIn(t, _paid(ref.read(invoicesProvider).value));
 
   /// La nota sin la frase que une el depósito con sus facturas ("Factura
   /// F-0041"): eso lo dice su propia fila. A la vista en el campo, cambiar la
   /// nota la borraba y la factura se quedaba sin su pago.
   String _ownNote(Transaction t) {
     final note = t.note ?? '';
-    final own = _paidBy(
-      t,
-      ref.read(invoicesProvider).value,
-    ).fold(note, withoutPaymentNote);
+    final own = _notedIn(t).fold(note, withoutPaymentNote);
     // El punto del final lo puso la unión de las dos frases.
     return own == note ? own : own.replaceFirst(RegExp(r'(?<!\.)\.$'), '');
   }
@@ -230,34 +231,16 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
       await _change(_t.copyWith(categoryId: choice.id), done: 'Quedó en $name');
       return;
     }
-    final ledger = ref.read(ledgerProvider);
-    final rules = ref.read(categoryRulesProvider.notifier);
+    final keeper = ref.read(ruleKeeperProvider);
     final rule = CategoryRule(keyword: t.title, categoryId: choice.id);
-    // La que hubiera para este comercio, por si se deshace.
-    final replaced = ref
-        .read(categoryRulesProvider)
-        .where((r) => r.id == rule.id)
-        .firstOrNull;
-    final before = _t;
-    final after = before.copyWith(categoryId: choice.id);
+    late final Undo undo;
     await _showing(
-      after,
+      _t.copyWith(categoryId: choice.id),
       () => changeAndTell(
         context,
-        () async {
-          await ledger.change(before, after);
-          await rules.add(keyword: rule.keyword, categoryId: rule.categoryId);
-        },
+        () async => undo = await keeper.save(rule, apply: {t.id}),
         done: 'Desde ahora, siempre en $name',
-        undo: () async {
-          await ledger.change(after, before);
-          await (replaced == null
-              ? rules.remove(rule.id)
-              : rules.add(
-                  keyword: replaced.keyword,
-                  categoryId: replaced.categoryId,
-                ));
-        },
+        undo: () => undo(),
         undone: '${t.title} quedó como estaba, sin la regla',
       ),
     );
@@ -361,11 +344,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     final note = _note.text.trim();
     final before = _t;
     final saved = before.copyWith(
-      note: noteKeeping(
-        note,
-        note: before.note ?? '',
-        paid: _paidBy(before, ref.read(invoicesProvider).value),
-      ),
+      note: noteKeeping(note, note: before.note ?? '', paid: _notedIn(before)),
     );
     final ledger = ref.read(businessLedgerProvider);
     final ok = await runBusy(
@@ -423,7 +402,7 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
     }
     // Con el negocio oculto no se nombra lo que hay en él.
     final paid = t.isIncome && ref.watch(currentUserProvider).hasBusiness
-        ? _paidBy(t, ref.watch(invoicesProvider).value)
+        ? invoicesPaidBy(t, _paid(ref.watch(invoicesProvider).value))
         : const <Invoice>[];
     final transfer = t.isTransfer;
     // Lo que se movió desde Inti se sabe de seguro: no hay nada que corregir.
@@ -571,6 +550,15 @@ class _DetailState extends ConsumerState<_Detail> with BusyAction {
               ],
             ),
           const SizedBox(height: AppSpace.md),
+          if (t.source == TransactionSource.notice)
+            const Padding(
+              padding: EdgeInsets.only(bottom: AppSpace.xs),
+              child: TrustNote(
+                'Lo leímos en un aviso de tu banco. Si quedó mal, elimínalo y '
+                'regístralo tú.',
+                icon: AppIcons.bank,
+              ),
+            ),
           if (t.canDelete)
             Center(
               child: AppButton.text(
@@ -627,7 +615,12 @@ class _Header extends ConsumerWidget {
             label: _nameOf(t),
             value: expense ? -t.amount : t.amount,
             signed: income,
-            caption: whenLabel(t.date, ref.watch(nowProvider)),
+            caption: sentences([
+              // El banco puede cobrar en pesos un poco más o un poco menos.
+              if (t.original case (:final currency, :final amount))
+                'Fueron ${foreignText(amount, currency)}, al cambio de ese día',
+              whenLabel(t.date, ref.watch(nowProvider)),
+            ]),
           ),
         ),
         if (h == null)

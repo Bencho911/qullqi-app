@@ -7,13 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/business/data/business_ledger.dart';
+import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/statements/domain/statement.dart';
 import 'package:inti/features/statements/domain/statement_cells.dart';
 import 'package:inti/features/statements/domain/statement_table.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
-import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Abre el selector de archivos del teléfono.
@@ -148,25 +149,18 @@ class MockServerStatementReader implements StatementReader {
   }
 }
 
-/// Guarda los renglones elegidos como movimientos de la cuenta.
-///
-/// No cambia el saldo: el extracto cuenta el pasado, y el saldo de hoy ya
-/// los incluye (lo trae el banco o lo escribió la persona).
-class StatementImporter {
-  StatementImporter({
-    required this.transactions,
-    required this.ledger,
-    this.rules = const [],
-  });
+/// Trae a una cuenta los movimientos de un extracto.
+abstract interface class StatementImporter {
+  /// [lines] con el movimiento de [account] que ya es cada uno, si lo hay. No
+  /// cambia nada. Falla si no se puede ver qué hay en la cuenta: sin eso se
+  /// podrían repetir.
+  Future<List<ImportCandidate>> compare(
+    Account account,
+    List<StatementLine> lines,
+  );
 
-  final TransactionsRepository transactions;
-  final Ledger ledger;
-
-  /// Reglas de categoría de la persona: mandan sobre la categoría supuesta.
-  final List<CategoryRule> rules;
-
-  /// Los guarda todos de una vez y los devuelve, para poder quitarlos si algo
-  /// quedó mal (`Ledger.removeAll`). [onProgress] dice cuántos van.
+  /// Guarda los renglones elegidos, todos de una vez, y los devuelve para poder
+  /// quitarlos si algo quedó mal ([undo]). [onProgress] dice cuántos van.
   ///
   /// [requestId] es el número del envío: reintentar con el mismo no los repite,
   /// aunque la primera vez sí hubieran quedado.
@@ -175,40 +169,103 @@ class StatementImporter {
     List<StatementLine> lines, {
     String? requestId,
     void Function(int done)? onProgress,
-  }) async {
-    final batch = requestId ?? ledger.newId('');
-    final book = RuleBook(rules);
-    final added = [
-      for (final (i, l) in lines.indexed)
-        _toTransaction('x-$batch-$i', account, l, book),
+  });
+
+  /// Quita de una vez lo que trajo [import], como esté ahora. Devuelve las
+  /// facturas que vuelven a deberse: se habían confirmado con uno de esos
+  /// depósitos.
+  Future<List<Invoice>> undo(List<Transaction> added);
+}
+
+/// [lines] como movimientos de [account]: la categoría sale de [rules] o de lo
+/// que dice cada uno, y lo que parece un traslado queda por revisar. El id de
+/// cada uno sale de [batch] y de su puesto.
+List<Transaction> importedFrom(
+  List<StatementLine> lines, {
+  required Account account,
+  required String batch,
+  required List<CategoryRule> rules,
+}) {
+  final book = RuleBook(rules);
+  return [
+    for (final (i, l) in lines.indexed)
+      Transaction(
+        id: 'x-$batch-$i',
+        title: l.description,
+        amount: l.amount.abs(),
+        kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
+        accountId: account.id,
+        categoryId: book.ruleFor(l.description)?.categoryId ?? guessCategory(l),
+        ownership: account.ownership,
+        date: l.date,
+        needsReview: looksLikeTransfer(l, card: account.isCard),
+        source: TransactionSource.imported,
+      ),
+  ];
+}
+
+/// Sin servidor compara con los movimientos que hay en el teléfono.
+///
+/// No cambia el saldo: el extracto cuenta el pasado, y el saldo de hoy ya
+/// los incluye (lo trae el banco o lo escribió la persona).
+class LocalStatementImporter implements StatementImporter {
+  LocalStatementImporter({
+    required this.ledger,
+    required this.business,
+    required this.rules,
+  });
+
+  final LocalLedger ledger;
+  final BusinessLedger business;
+
+  /// Las reglas de categoría que hay ahora.
+  final List<CategoryRule> Function() rules;
+
+  /// Lo que se acaba de deshacer: puede no haber salido todavía de la lista.
+  Set<String> _undone = const {};
+
+  @override
+  Future<List<ImportCandidate>> compare(
+    Account account,
+    List<StatementLine> lines,
+  ) => ledger.inOneStep((step) async {
+    final existing = [
+      for (final t in await step.all())
+        if (!_undone.contains(t.id)) t,
     ];
-    await transactions.addAll(added, onProgress: onProgress);
+    return matchStatement(lines, existing, account.id);
+  });
+
+  @override
+  Future<List<Transaction>> import(
+    Account account,
+    List<StatementLine> lines, {
+    String? requestId,
+    void Function(int done)? onProgress,
+  }) async {
+    final added = importedFrom(
+      lines,
+      account: account,
+      batch: requestId ?? ledger.newId(''),
+      rules: rules(),
+    );
+    await ledger.transactions.addAll(added, onProgress: onProgress);
     return added;
   }
 
-  Transaction _toTransaction(
-    String id,
-    Account account,
-    StatementLine l,
-    RuleBook book,
-  ) => Transaction(
-    id: id,
-    title: l.description,
-    amount: l.amount.abs(),
-    kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
-    accountId: account.id,
-    categoryId: book.ruleFor(l.description)?.categoryId ?? guessCategory(l),
-    ownership: account.ownership,
-    date: l.date,
-    needsReview: looksLikeTransfer(l, card: account.isCard),
-    source: TransactionSource.imported,
-  );
+  @override
+  Future<List<Invoice>> undo(List<Transaction> added) async {
+    final ids = {for (final t in added) t.id};
+    final owed = await business.removeMovements(ids);
+    _undone = ids;
+    return owed;
+  }
 }
 
 final statementImporterProvider = Provider<StatementImporter>(
-  (ref) => StatementImporter(
-    transactions: ref.watch(transactionsRepositoryProvider),
-    ledger: ref.watch(ledgerProvider),
-    rules: ref.watch(categoryRulesProvider),
+  (ref) => LocalStatementImporter(
+    ledger: ref.watch(localLedgerProvider),
+    business: ref.watch(businessLedgerProvider),
+    rules: () => ref.read(categoryRulesProvider),
   ),
 );

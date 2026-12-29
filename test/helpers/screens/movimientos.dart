@@ -358,6 +358,11 @@ final List<AppScreen> transactionScreens = [
     overrides: [_transactionsAre(_invoicePaid)],
   ),
   AppScreen(
+    '35j-movimiento-de-un-aviso',
+    Routes.transaction('aviso'),
+    overrides: [_transactionsAre(_noticed)],
+  ),
+  AppScreen(
     '35f-movimiento-carga',
     Routes.transaction('t1'),
     overrides: [_transactionsWait],
@@ -685,6 +690,22 @@ final List<Transaction> _invoicePaid = [
     ownership: Ownership.business,
     date: DateTime(2026, 10, 4, 9, 40),
     note: 'Llegó un día tarde. Factura F-0040',
+  ),
+];
+
+/// Una compra en dólares que trajo un aviso del banco.
+final List<Transaction> _noticed = [
+  Transaction(
+    id: 'aviso',
+    title: 'Amazon Web Services',
+    amount: 1249338,
+    kind: TransactionKind.expense,
+    accountId: 'visa',
+    categoryId: 'software',
+    ownership: Ownership.business,
+    date: DateTime(2026, 10, 22, 6, 12),
+    source: TransactionSource.notice,
+    original: (currency: Currency.usd, amount: 304.72),
   ),
 ];
 

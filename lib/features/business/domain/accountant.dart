@@ -168,11 +168,11 @@ AccountantExport buildAccountantExport({
       )
       .toList();
   // Un pago puede ser de una factura o una compra de otro mes.
-  final purchaseOf = {for (final b in bills) billPaymentId(b.id): b};
+  final purchaseOf = {for (final b in bills) b.id: b};
 
   List<String> movement(Transaction t) {
     final paid = invoicesPaidBy(t, invoices);
-    final purchase = purchaseOf[t.id];
+    final purchase = purchaseOf[paidBillId(t)];
     final (type, who, matches) = switch ((paid, purchase)) {
       ([final i, ...], _) => (
         'pago recibido',

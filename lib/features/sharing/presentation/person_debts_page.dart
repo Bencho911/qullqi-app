@@ -59,7 +59,7 @@ class _PersonDebtsPageState extends ConsumerState<PersonDebtsPage>
           () => repo.reopen(d.id),
           done: 'La deuda vuelve a estar pendiente',
           failed: 'No pudimos cambiarla. Sigue como pagada.',
-          undo: () => repo.markSettled(d.id),
+          undo: () => repo.markSettled(d.id, on: d.settledOn),
           undoFailed: 'No pudimos deshacerlo. La deuda sigue pendiente.',
         );
       case _DebtAction.delete:

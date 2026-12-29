@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/async/combine.dart';
@@ -10,34 +10,69 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
-/// Lo que un movimiento le hace al saldo de una cuenta.
-@immutable
-class _Effect {
-  const _Effect(this.accountId, this.delta);
+/// Registra movimientos y mantiene los saldos coherentes: cada gasto, ingreso,
+/// traslado o borrado se refleja en las cuentas que toca.
+///
+/// Cada operación queda completa o no queda, y pedir dos veces lo mismo (un
+/// doble toque en "Deshacer") no mueve la plata dos veces. Todas parten de lo
+/// que hay guardado y no de lo que se veía: un cambio no borra otro.
+abstract interface class Ledger {
+  /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo. Sin [date]
+  /// fue ahora mismo.
+  ///
+  /// [requestId] es el número del envío (ver `RequestKey`): si la respuesta se
+  /// perdió y la persona vuelve a intentarlo, no queda dos veces.
+  Future<Transaction> record({
+    required TransactionKind kind,
+    required int amount,
+    required String accountId,
+    required String categoryId,
+    required Ownership ownership,
+    String? title,
+    String? note,
+    DateTime? date,
+    String? requestId,
+  });
 
-  final String accountId;
-  final int delta;
+  /// Lo que cambió de [before] a [after] (la categoría, si fue un traslado, a
+  /// dónde llegó, el valor que un aviso trajo mal), y nada más: si entre tanto
+  /// le cambió otra cosa (una nota, de quién es), esa se queda. Con los dos al
+  /// revés, lo deshace.
+  ///
+  /// Falla si ya no aplica: ponerle categoría a lo que se volvió un traslado.
+  Future<void> change(Transaction before, Transaction after);
 
-  @override
-  bool operator ==(Object other) =>
-      other is _Effect && other.accountId == accountId && other.delta == delta;
+  /// Aplica [change] a los de [ids], como estén ahora, en un solo envío. Es
+  /// para lo que no mueve saldos: la categoría, o si son personales o del
+  /// negocio.
+  Future<void> editAll(
+    Iterable<String> ids,
+    Transaction Function(Transaction t) change,
+  );
 
-  @override
-  int get hashCode => Object.hash(accountId, delta);
+  /// Borra un movimiento y deja los saldos como si nunca se hubiera anotado.
+  /// Uno importado de un extracto nunca los movió: solo se borra.
+  Future<void> remove(Transaction tx);
+
+  /// Borra muchos de una sola vez (lo que trajo un extracto): todos o ninguno.
+  Future<void> removeAll(Iterable<String> ids);
+
+  /// Deshace [remove]: el mismo movimiento vuelve, con su efecto en el saldo.
+  Future<void> restore(Transaction tx);
 }
 
-/// Registra movimientos manuales y mantiene los saldos coherentes: cada
-/// gasto, ingreso, traslado o borrado se refleja en las cuentas que toca.
-///
-/// Cada cambio queda completo o no queda, y pedir dos veces lo mismo (un doble
-/// toque en "Deshacer") no mueve la plata dos veces.
+/// Lo que un movimiento le hace al saldo de una cuenta.
+typedef _Effect = ({String id, String accountId, int delta});
+
+/// El libro sin servidor: guarda el movimiento, después mueve los saldos que
+/// toca y, si algo falla, deshace lo que alcanzó a pasar.
 ///
 /// Lo que cambia un movimiento, o lo que se pagó con él, pasa siempre por aquí
 /// y va en una sola fila. Si la persona decide otra cosa mientras se guarda la
 /// primera, cruzados mirarían el mismo saldo o la misma factura y una se
 /// perdería.
-class Ledger {
-  Ledger({
+class LocalLedger implements Ledger {
+  LocalLedger({
     required this.transactions,
     required this.accounts,
     required this.now,
@@ -46,8 +81,8 @@ class Ledger {
     InLine? line,
   }) : _line = line ?? InLine();
 
-  final TransactionsRepository transactions;
-  final AccountsRepository accounts;
+  final LocalTransactions transactions;
+  final LocalAccounts accounts;
   final DateTime Function() now;
   final Seen<Transaction>? seen;
   final Seen<Account>? seenAccounts;
@@ -62,7 +97,11 @@ class Ledger {
   /// respuesta, el movimiento puede haber quedado sin él.
   final _unmoved = <String>{};
 
-  /// Id único local (el backend asignará el definitivo).
+  /// Contra cuál de los saldos que ha dicho la persona se anotó cada movimiento
+  /// en cada cuenta (ver [LocalAccounts.timesSaid]).
+  final _said = <(String id, String accountId), int>{};
+
+  /// Id único local.
   String newId(String prefix) =>
       '$prefix-${now().microsecondsSinceEpoch}-${_seq++}';
 
@@ -85,11 +124,7 @@ class Ledger {
     );
   }
 
-  /// Guarda un gasto o ingreso registrado a mano y ajusta el saldo. Sin [date]
-  /// fue ahora mismo.
-  ///
-  /// [requestId] es el número del envío (ver `RequestKey`): si la respuesta se
-  /// perdió y la persona vuelve a intentarlo, no queda dos veces.
+  @override
   Future<Transaction> record({
     required TransactionKind kind,
     required int amount,
@@ -123,37 +158,36 @@ class Ledger {
   /// Anota [tx] (ver [LedgerSteps.post]).
   Future<void> post(Transaction tx) => inOneStep((now) => now.post(tx));
 
-  /// Borra un movimiento y deja los saldos como si nunca se hubiera anotado.
-  /// Uno importado de un extracto nunca los movió: solo se borra.
-  Future<void> remove(Transaction tx) => inOneStep((now) => now.remove(tx.id));
-
-  /// Borra muchos de una sola vez (ver [LedgerSteps.removeAll]).
-  Future<void> removeAll(Iterable<String> ids) =>
-      inOneStep((now) => now.removeAll(ids.toSet()));
-
-  /// Deshace [remove]: el mismo movimiento vuelve, con su efecto en el saldo.
-  Future<void> restore(Transaction tx) => inOneStep((now) => now.restore(tx));
-
-  /// Lo que cambió de [before] a [after] (la categoría, si fue un traslado, a
-  /// dónde llegó), y nada más. Con los dos al revés, lo deshace.
+  @override
   Future<void> change(Transaction before, Transaction after) =>
       inOneStep((now) => now.change(before, after));
 
-  /// Cambia varios de una sola vez (ver [LedgerSteps.editAll]).
+  @override
   Future<void> editAll(
     Iterable<String> ids,
     Transaction Function(Transaction t) change,
   ) => inOneStep((now) => now.editAll(ids.toSet(), change));
+
+  @override
+  Future<void> remove(Transaction tx) => inOneStep((now) => now.remove(tx.id));
+
+  @override
+  Future<void> removeAll(Iterable<String> ids) =>
+      inOneStep((now) => now.removeAll(ids.toSet()));
+
+  @override
+  Future<void> restore(Transaction tx) => inOneStep((now) => now.restore(tx));
 }
 
-/// Lo que se le puede hacer a los movimientos mientras se tiene el turno.
+/// Lo que se le puede hacer a los movimientos mientras se tiene el turno. Solo
+/// lo usan las versiones locales de las operaciones.
 ///
 /// Se parte siempre de lo que hay guardado y no de lo que se veía: así repetir
 /// algo no lo hace dos veces, y un cambio no borra otro.
 class LedgerSteps {
   LedgerSteps._(this._ledger, {required this.upToDate});
 
-  final Ledger _ledger;
+  final LocalLedger _ledger;
 
   /// Nadie cambió nada justo antes: lo que la app tiene a la vista es lo que
   /// hay, y no hace falta volver a pedirlo.
@@ -162,7 +196,7 @@ class LedgerSteps {
   /// Lo que se escribió en este paso. `null`, si se borró.
   final _written = <String, Transaction?>{};
 
-  TransactionsRepository get _repo => _ledger.transactions;
+  LocalTransactions get _repo => _ledger.transactions;
   Set<String> get _unmoved => _ledger._unmoved;
 
   /// Los movimientos como están ahora.
@@ -187,7 +221,7 @@ class LedgerSteps {
   Future<Transaction> record(Transaction tx) async {
     final done = _ledger._asked.add(tx.id) ? null : await find(tx.id);
     if (done == null) {
-      await _add(tx);
+      await _addNew(tx);
       return tx;
     }
     // Quedó anotado y le faltaba su saldo.
@@ -202,7 +236,7 @@ class LedgerSteps {
   /// que ya había quedado, o con otra cuenta, lo descuenta una sola vez.
   Future<void> post(Transaction tx) async {
     final saved = await find(tx.id);
-    await (saved == null ? _add(tx) : _turnInto(saved, tx));
+    await (saved == null ? _addNew(tx) : _turnInto(saved, tx));
   }
 
   /// Borra [id] y devuelve sus saldos. Devuelve cómo estaba, o `null` si ya no
@@ -303,6 +337,7 @@ class LedgerSteps {
     Set<String> ids,
     Transaction Function(Transaction t) change,
   ) async {
+    if (ids.isEmpty) return;
     final changed = [
       for (final t in await all())
         if (ids.contains(t.id))
@@ -332,6 +367,10 @@ class LedgerSteps {
     final category = pick((t) => t.categoryId);
     final internal = Categories.internal.id;
     return saved.copyWith(
+      title: pick((t) => t.title),
+      amount: pick((t) => t.amount),
+      accountId: pick((t) => t.accountId),
+      date: pick((t) => t.date),
       kind: kind,
       // Un traslado y su categoría van juntos, aunque lleguen de dos cambios.
       categoryId: transfer
@@ -345,6 +384,13 @@ class LedgerSteps {
       incoming: transfer && pick((t) => t.incoming),
       counterpartId: () => transfer ? pick((t) => t.counterpartId) : null,
     );
+  }
+
+  /// Uno que ya se había borrado (otro "Ya lo pagué" del mismo mes) se anota
+  /// contra el saldo de hoy. Al devolver uno, en cambio, vuelve como estaba.
+  Future<void> _addNew(Transaction tx) {
+    _ledger._said.removeWhere((key, _) => key.$1 == tx.id);
+    return _add(tx);
   }
 
   Future<void> _add(Transaction tx) async {
@@ -428,33 +474,48 @@ class LedgerSteps {
     };
   }
 
+  /// Si [t] mueve el saldo de su cuenta. El de una conectada lo trae su banco,
+  /// un extracto cuenta lo que ya pasó, y lo que se hizo desde Inti lo movió
+  /// quien dio la orden.
+  static bool _movesOwn(Transaction t) => switch (t.source) {
+    TransactionSource.manual || TransactionSource.notice => true,
+    TransactionSource.synced ||
+    TransactionSource.imported ||
+    TransactionSource.inti => false,
+  };
+
   /// Los saldos que [t] movió en Inti, con [held] las cuentas llevadas a mano.
   ///
-  /// El de una cuenta conectada lo trae su banco. Aquí solo cambian el de un
-  /// movimiento anotado a mano y, en un traslado, el de la otra cuenta si la
-  /// persona la lleva a mano: un retiro del cajero le suma al efectivo.
+  /// En un traslado también cambia el de la otra cuenta si la persona la lleva
+  /// a mano: un retiro del cajero le suma al efectivo.
   static List<_Effect> _effects(Transaction t, Set<String> held) => [
-    if (t.source == TransactionSource.manual)
-      _Effect(t.accountId, t.signedAmount),
+    if (_movesOwn(t)) (id: t.id, accountId: t.accountId, delta: t.signedAmount),
     if (_reachesOther(t) && held.contains(t.counterpartId))
-      _Effect(t.counterpartId!, -t.signedAmount),
+      (id: t.id, accountId: t.counterpartId!, delta: -t.signedAmount),
   ];
 
   /// Quita unos efectos y pone otros. Si uno falla, devuelve los que ya hizo.
+  ///
+  /// Los de antes de que la persona dijera el saldo de hoy ya venían incluidos
+  /// en él: ni se quitan ni se ponen.
   Future<void> _move({
     List<_Effect> revert = const [],
     List<_Effect> apply = const [],
   }) async {
     final accounts = _ledger.accounts;
+    int said(_Effect e) => accounts.timesSaid(e.accountId);
+    bool counts(_Effect e, {required int unless}) =>
+        (_ledger._said[(e.id, e.accountId)] ??= unless) == said(e);
     Future<void> on(_Effect e) => accounts.applyDelta(e.accountId, e.delta);
     Future<void> off(_Effect e) => accounts.revertDelta(e.accountId, e.delta);
     final undo = <Future<void> Function()>[];
     try {
-      for (final e in revert) {
+      // El que no pasó por aquí estaba desde antes de que dijera alguno.
+      for (final e in revert.where((e) => counts(e, unless: 0))) {
         await off(e);
         undo.add(() => on(e));
       }
-      for (final e in apply) {
+      for (final e in apply.where((e) => counts(e, unless: said(e)))) {
         await on(e);
         undo.add(() => off(e));
       }
@@ -472,9 +533,16 @@ class LedgerSteps {
 final moneyLineProvider = Provider<InLine>((ref) => InLine());
 
 final ledgerProvider = Provider<Ledger>(
-  (ref) => Ledger(
-    transactions: ref.watch(transactionsRepositoryProvider),
-    accounts: ref.watch(accountsRepositoryProvider),
+  (ref) => ref.watch(localLedgerProvider),
+);
+
+/// El libro sin servidor, para las versiones locales que hacen varias cosas en
+/// un solo turno.
+final localLedgerProvider = Provider<LocalLedger>(
+  (ref) => LocalLedger(
+    transactions:
+        ref.watch(transactionsRepositoryProvider) as LocalTransactions,
+    accounts: ref.watch(accountsRepositoryProvider) as LocalAccounts,
     now: ref.watch(clockProvider),
     line: ref.watch(moneyLineProvider),
     seen: () => ref.read(transactionsProvider).upToDate,

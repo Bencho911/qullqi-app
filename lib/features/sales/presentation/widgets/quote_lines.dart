@@ -9,7 +9,7 @@ import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/client_field.dart'
-    show isName;
+    show conceptLength, isName;
 import 'package:inti/features/sales/domain/sales.dart';
 
 /// Un producto o servicio mientras se escribe.
@@ -105,6 +105,7 @@ class QuoteLineFields extends StatelessWidget {
                   controller: l.name,
                   focusNode: l.nameFocus,
                   autofocus: autofocus,
+                  maxLength: conceptLength,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.next,
                   padding: EdgeInsets.zero,

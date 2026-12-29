@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/data/one_step.dart';
 import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/rules/data/rule_keeper.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/rules/presentation/rules_page.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart'
     show normalizeForSearch;
@@ -74,46 +75,29 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
       return;
     }
     final lasting = lastingContext(context);
-    final notifier = ref.read(categoryRulesProvider.notifier);
-    final ledger = ref.read(ledgerProvider);
-    final before = ref.read(categoryRulesProvider);
+    final keeper = ref.read(ruleKeeperProvider);
     final affected = _applyToPast && merchants != null
         ? _changes(rule, merchants).affected
         : const <Transaction>[];
-    final ok = await runBusy(() async {
-      // Primero lo que puede fallar, en un solo envío: si no sale, no queda ni
-      // la regla ni la mitad de los movimientos.
-      await ledger.editAll([
-        for (final t in affected) t.id,
-      ], (t) => t.copyWith(categoryId: rule.categoryId));
-      await notifier.add(
-        keyword: rule.keyword,
-        categoryId: rule.categoryId,
+    late final Undo undo;
+    final ok = await runBusy(
+      () async => undo = await keeper.save(
+        rule,
         instead: _editing,
-      );
-    }, failed: 'No pudimos guardar la regla. Intenta de nuevo.');
+        apply: {for (final t in affected) t.id},
+      ),
+      failed: 'No pudimos guardar la regla. Intenta de nuevo.',
+    );
     if (!ok || !mounted) return;
-    final after = ref.read(categoryRulesProvider);
     context.finish();
     if (!lasting.mounted) return;
     final what = _editing == null ? 'Creamos' : 'Cambiamos';
-    final was = {for (final t in affected) t.id: t.categoryId};
     showUndo(
       lasting,
       affected.isEmpty
           ? '$what la regla de ${rule.keyword}'
           : '$what la regla y clasificamos ${movementsLabel(affected.length)}',
-      undo: () async {
-        // Sobre lo que haya ahora: solo vuelve la categoría, y no la de los que
-        // se movieron a mano después.
-        await ledger.editAll(
-          was.keys,
-          (t) => t.categoryId == rule.categoryId
-              ? t.copyWith(categoryId: was[t.id])
-              : t,
-        );
-        await notifier.undo(before: before, after: after);
-      },
+      undo: undo,
       undone: affected.isEmpty
           ? 'Tus reglas quedaron como estaban'
           : 'Tus reglas y tus movimientos quedaron como estaban',
@@ -121,20 +105,19 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
     );
   }
 
-  void _delete(CategoryRule rule) {
+  Future<void> _delete(CategoryRule rule) async {
     final lasting = lastingContext(context);
-    final notifier = ref.read(categoryRulesProvider.notifier);
-    final before = ref.read(categoryRulesProvider);
-    unawaited(notifier.remove(rule.id));
-    final after = ref.read(categoryRulesProvider);
+    final keeper = ref.read(ruleKeeperProvider);
     // Sin pasar por "¿Descartar?": ya se decidió.
     context.finish();
-    if (!lasting.mounted) return;
-    showUndo(
+    late final Undo undo;
+    await changeAndTell(
       lasting,
-      'Eliminamos la regla de ${rule.keyword}',
-      undo: () => notifier.undo(before: before, after: after),
+      () async => undo = await keeper.remove(rule),
+      done: 'Eliminamos la regla de ${rule.keyword}',
+      undo: () => undo(),
       undone: 'La regla de ${rule.keyword} sigue activa',
+      failed: 'No pudimos eliminar la regla. Sigue activa.',
     );
   }
 
@@ -199,7 +182,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage>
             CircleButton(
               icon: AppIcons.delete,
               tooltip: 'Eliminar regla',
-              onTap: () => _delete(editing),
+              onTap: () => unawaited(_delete(editing)),
             ),
         ],
         footer: ActionBar(

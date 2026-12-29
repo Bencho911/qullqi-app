@@ -19,6 +19,7 @@ String _nextNumber(String prefix, Iterable<String> existing) {
 // Cotizaciones
 // ---------------------------------------------------------------------------
 
+/// Cotizaciones. Lo que se decide de cada una pasa por `Billing`.
 abstract interface class QuotesRepository {
   Stream<List<Quote>> watch();
 
@@ -31,7 +32,13 @@ abstract interface class QuotesRepository {
     required bool send,
     String? requestId,
   });
+}
 
+/// Lo que además necesita la versión local de `Billing`: los pasos sueltos.
+///
+/// Un servidor no los ofrece: una cotización está aceptada porque existe su
+/// factura.
+abstract interface class LocalQuotes implements QuotesRepository {
   /// Cambia el estado. Una aceptada ya tiene su factura y no cambia más.
   Future<void> setStatus(String id, QuoteStatus status);
 
@@ -62,7 +69,7 @@ final quotesProvider = StreamProvider<List<Quote>>(
   (ref) => ref.watch(quotesRepositoryProvider).watch(),
 );
 
-class MockQuotesRepository implements QuotesRepository {
+class MockQuotesRepository implements LocalQuotes {
   MockQuotesRepository({
     required this.now,
     required this.latency,
@@ -198,6 +205,7 @@ class MockQuotesRepository implements QuotesRepository {
 // Facturas mensuales
 // ---------------------------------------------------------------------------
 
+/// Facturas mensuales. Lo que se decide de cada una pasa por `Billing`.
 abstract interface class InvoiceTemplatesRepository {
   Stream<List<InvoiceTemplate>> watch();
 
@@ -211,7 +219,12 @@ abstract interface class InvoiceTemplatesRepository {
     required int termDays,
     String? requestId,
   });
+}
 
+/// Lo que además necesita la versión local de `Billing` (ver [LocalQuotes]):
+/// un servidor sabe qué meses se registraron por las facturas que hay.
+abstract interface class LocalInvoiceTemplates
+    implements InvoiceTemplatesRepository {
   Future<void> setActive(String id, {required bool active});
 
   /// La factura de este mes ya se registró: es [invoiceId]. Si ya estaba
@@ -243,7 +256,7 @@ final invoiceTemplatesProvider = StreamProvider<List<InvoiceTemplate>>(
   (ref) => ref.watch(invoiceTemplatesRepositoryProvider).watch(),
 );
 
-class MockInvoiceTemplatesRepository implements InvoiceTemplatesRepository {
+class MockInvoiceTemplatesRepository implements LocalInvoiceTemplates {
   MockInvoiceTemplatesRepository({
     required this.now,
     required this.latency,

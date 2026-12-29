@@ -13,7 +13,7 @@ void main() {
   final now = DateTime(2026, 10, 24, 14, 45);
   late MockAccountsRepository accounts;
   late MockTransactionsRepository transactions;
-  late Ledger ledger;
+  late LocalLedger ledger;
 
   setUp(() {
     accounts = MockAccountsRepository(now: () => now, latency: Duration.zero);
@@ -21,7 +21,7 @@ void main() {
       now: () => now,
       latency: Duration.zero,
     );
-    ledger = Ledger(
+    ledger = LocalLedger(
       transactions: transactions,
       accounts: accounts,
       now: () => now,

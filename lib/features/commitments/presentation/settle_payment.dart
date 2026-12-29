@@ -71,7 +71,7 @@ Future<bool> settlePayment(
         : from.isCard
         ? 'Anotamos ${Cop.format(c.amount)} en ${from.shortName}'
         : 'Salieron ${Cop.format(c.amount)} de ${from.shortName}',
-    undo: () => payments.undo(c),
+    undo: () => payments.reopen([c]),
     undone: '${c.title} sigue por pagar',
     failed: 'No pudimos registrar el pago. ${c.title} sigue por pagar.',
   );

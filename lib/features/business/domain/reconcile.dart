@@ -75,12 +75,19 @@ String noteKeeping(
     if (withoutPaymentNote(note, i) != note) paymentNote(i),
 ]);
 
-/// Las facturas de [invoices] que pagó [t].
+/// Las facturas de [invoices] que pagó [t]: la que dice su
+/// [Transaction.invoiceId] o, sin él, las que nombra su nota.
 ///
 /// Solo cuenta la plata que entró: la nota de un gasto puede nombrar la factura
 /// de un proveedor, con un número igual.
 List<Invoice> invoicesPaidBy(Transaction t, Iterable<Invoice> invoices) {
   if (t.kind != TransactionKind.income) return const [];
+  if (t.invoiceId case final id?) {
+    return [
+      for (final i in invoices)
+        if (i.id == id) i,
+    ];
+  }
   final note = t.note ?? '';
   // Lo barato primero: casi ningún movimiento nombra una factura.
   final noted = note.contains(_noted);
@@ -92,6 +99,11 @@ List<Invoice> invoicesPaidBy(Transaction t, Iterable<Invoice> invoices) {
         i,
   ];
 }
+
+/// Las que nombra la nota de [t] porque las pagó: esa frase la puso Inti. Con
+/// [Transaction.invoiceId] no hace falta, y todo lo que dice es de la persona.
+List<Invoice> invoicesNotedIn(Transaction t, Iterable<Invoice> invoices) =>
+    t.invoiceId == null ? invoicesPaidBy(t, invoices) : const [];
 
 /// Qué tan segura es la coincidencia.
 enum MatchConfidence {

@@ -29,17 +29,17 @@ abstract interface class MoneyMover {
   });
 }
 
-final moneyMoverProvider = Provider<MoneyMover>(
-  (ref) => ref.watch(apiBaseUrlProvider) != null
-      ? const NoMoneyMover()
-      : MockMoneyMover(
-          accounts: ref.watch(accountsRepositoryProvider),
-          transactions: ref.watch(transactionsRepositoryProvider),
-          ledger: ref.watch(ledgerProvider),
-          now: ref.watch(clockProvider),
-          latency: ref.watch(mockLatencyProvider),
-        ),
-);
+final moneyMoverProvider = Provider<MoneyMover>((ref) {
+  if (ref.watch(apiBaseUrlProvider) != null) return const NoMoneyMover();
+  final ledger = ref.watch(localLedgerProvider);
+  return MockMoneyMover(
+    accounts: ledger.accounts,
+    transactions: ledger.transactions,
+    ledger: ledger,
+    now: ref.watch(clockProvider),
+    latency: ref.watch(mockLatencyProvider),
+  );
+});
 
 /// Con el servidor no hay conexión con los bancos: de aquí no sale ninguna
 /// orden, y decir que salió sería mentir.
@@ -69,9 +69,9 @@ class MockMoneyMover implements MoneyMover {
     required this.latency,
   });
 
-  final AccountsRepository accounts;
-  final TransactionsRepository transactions;
-  final Ledger ledger;
+  final LocalAccounts accounts;
+  final LocalTransactions transactions;
+  final LocalLedger ledger;
   final DateTime Function() now;
   final Duration latency;
 

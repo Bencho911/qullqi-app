@@ -56,21 +56,36 @@ final ivaPaidProvider = Provider<bool Function(IvaPeriod period)>((ref) {
 });
 
 /// "Ya lo pagué", para los pagos fijos y el IVA.
-class CommitmentPayments {
-  CommitmentPayments({
+abstract interface class CommitmentPayments {
+  /// La plata salió de [from]: se anota el gasto y el mes queda pagado. Decirlo
+  /// otra vez con otra cuenta lo descuenta una sola vez, de la última.
+  ///
+  /// Sin cuenta, el gasto ya está en los movimientos: solo se cierra el mes.
+  Future<void> pay(Commitment c, {Account? from});
+
+  /// Da por pagados esos meses sin anotar ningún gasto.
+  Future<void> close(List<Commitment> cycles);
+
+  /// Esos meses vuelven a deberse. Si se había anotado el gasto, se quita.
+  Future<void> reopen(List<Commitment> cycles);
+}
+
+/// Sin servidor, el gasto va en los movimientos y lo que ya se dijo, en el
+/// teléfono.
+class LocalCommitmentPayments implements CommitmentPayments {
+  LocalCommitmentPayments({
     required this.ledger,
     required this.settled,
     required this.history,
   });
 
-  final Ledger ledger;
+  final LocalLedger ledger;
   final SettledPaymentsNotifier settled;
 
   /// Los movimientos que ya hay: de ahí sale la categoría.
   final List<Transaction> Function() history;
 
-  /// La plata salió de [from]. Sin cuenta, el gasto ya está en los
-  /// movimientos: solo se cierra el mes.
+  @override
   Future<void> pay(Commitment c, {Account? from}) async {
     if (from == null) {
       await close([c]);
@@ -98,24 +113,25 @@ class CommitmentPayments {
     );
   }
 
-  /// Da por pagados esos meses sin anotar ningún gasto.
+  @override
   Future<void> close(List<Commitment> cycles) =>
       settled.addAll([for (final c in cycles) settledKey(c, ledger.now())]);
 
-  /// Deshace [close].
-  Future<void> reopen(List<Commitment> cycles) =>
-      settled.removeWhere((key) => cycles.any((c) => settles(key, c)));
-
-  /// Deshace [pay]: el pago vuelve a quedar pendiente.
-  Future<void> undo(Commitment c) async {
-    await reopen([c]);
-    await ledger.inOneStep((step) => step.remove(paymentMovementId(c)));
-  }
+  @override
+  Future<void> reopen(List<Commitment> cycles) => ledger.inOneStep((
+    step,
+  ) async {
+    // Primero lo que puede fallar: si el gasto no sale, el mes sigue pagado.
+    for (final c in cycles) {
+      await step.remove(paymentMovementId(c));
+    }
+    await settled.removeWhere((key) => cycles.any((c) => settles(key, c)));
+  });
 }
 
 final commitmentPaymentsProvider = Provider<CommitmentPayments>(
-  (ref) => CommitmentPayments(
-    ledger: ref.watch(ledgerProvider),
+  (ref) => LocalCommitmentPayments(
+    ledger: ref.watch(localLedgerProvider),
     settled: ref.watch(settledPaymentsProvider.notifier),
     history: () => ref.read(transactionsProvider).value ?? const [],
   ),
