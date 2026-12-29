@@ -17,6 +17,15 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Entregar los avisos del banco que no salieron, sin abrir Inti (AlertRefresh.swift). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>co.inti.app.avisos</string>
+	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<true/>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
