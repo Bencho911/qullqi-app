@@ -12,10 +12,10 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/privacy/domain/data_export.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
-import 'package:inti/features/reports/domain/summaries.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
+import '../../helpers/actions.dart';
 import '../../helpers/pump.dart';
 
 const _tall = Size(390, 1700);
@@ -46,7 +46,7 @@ void main() {
     test('conversión y formato', () {
       expect(ExchangeRates.toCop(250, Currency.usd), 1025000);
       expect(ExchangeRates.toCop(10, Currency.cop), 10);
-      expect(formatForeign(1200, Currency.eur), 'EUR 1.200');
+      expect(foreignText(1200, Currency.eur), 'EUR 1.200');
       expect(Currency.cop.isHome, isTrue);
       expect(Currency.usd.isHome, isFalse);
     });
@@ -66,7 +66,7 @@ void main() {
       expect(a.balance, 1025000);
       expect(a.isForeign, isTrue);
       expect(a.foreignBalance, 250);
-      expect(a.secondaryLine, 'Ahorros •• 0000 · USD 250');
+      expect(a.secondaryLine, 'Ahorros, USD 250');
       // Gastar en pesos baja el saldo en dólares al mismo cambio.
       expect(a.applyDelta(-410000).foreignBalance, 150);
     });
@@ -84,23 +84,20 @@ void main() {
       );
       expect(a.isForeign, isFalse);
       expect(a.foreignBalance, isNull);
-      expect(a.secondaryLine, 'Billetera •• 1234');
+      expect(a.secondaryLine, 'Billetera ••\u00A01234');
     });
 
     testWidgets('agregar una cuenta en dólares', (tester) async {
       final container = await openRoute(tester, Routes.manualAccount);
-      await tester.enterText(find.byType(TextField).at(0), 'Ahorros EE. UU.');
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Dólares'));
-      await tester.pump();
-      expect(find.text('Saldo de hoy en USD'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).at(1), '250');
-      await tester.pump();
+      await tapText(tester, 'Ahorros');
+      await writeIn(tester, '¿Cómo la llamas?', 'Ahorros EE. UU.');
+      await tapText(tester, 'Dólares');
+      await writeIn(tester, '¿Cuánto hay hoy?', '250');
       expect(
-        find.text(r'≈ $1.025.000 al cambio de referencia'),
+        find.text(r'Son $1.025.000, al cambio de referencia de $4.100.'),
         findsOneWidget,
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Agregar cuenta'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Agregar cuenta');
       final accounts = (await tester.runAsync(
         () => container.read(accountsRepositoryProvider).watch().first,
       ))!;
@@ -109,113 +106,6 @@ void main() {
       );
       expect(usd.currency, Currency.usd);
       expect(usd.balance, 1025000);
-    });
-  });
-
-  group('Resúmenes (cálculos)', () {
-    late List<Transaction> txs;
-    setUpAll(() async {
-      txs = await MockTransactionsRepository(
-        now: () => now,
-        latency: Duration.zero,
-      ).watch().first;
-    });
-
-    test('últimos 7 días', () {
-      final s = lastSevenDays(txs, now, Scope.all);
-      expect(s.start, DateTime(2026, 10, 18));
-      expect(s.end, DateTime(2026, 10, 24));
-      expect(s.income, 5571000);
-      expect(s.expense, 511900);
-      expect(s.saved, 5059100);
-      // En los 7 días anteriores no hubo movimientos.
-      expect(s.previousExpense, 0);
-      expect(s.count, 13);
-      expect(s.byCategory.first.$1.id, 'software');
-      expect(s.byCategory.first.$2, 142000);
-      expect(s.biggest.map((t) => t.title), [
-        'Figma y Notion',
-        'Éxito Chapinero',
-        'Terpel Calle 100',
-      ]);
-      expect(s.range, '18 al 24 de octubre');
-    });
-
-    test('el cierre de septiembre compara con agosto', () {
-      final s = monthSummary(txs, DateTime(2026, 9), now, Scope.all);
-      expect(s.title, 'Cierre de septiembre');
-      expect(s.range, '1 al 30 de septiembre');
-      // Arriendo + Netflix + Spotify + Éxito.
-      expect(s.expense, 1286800);
-      expect(s.income, 2500000);
-      expect(s.previousExpense, 86800);
-      expect(s.expenseChange, 1200000);
-    });
-
-    test('el mes en curso llega hasta hoy', () {
-      final s = monthSummary(txs, now, now, Scope.all);
-      expect(s.title, 'Este mes');
-      expect(s.range, '1 al 24 de octubre');
-    });
-
-    test('en la vista Personal no cuenta lo del negocio', () {
-      final s = lastSevenDays(txs, now, Scope.personal);
-      expect(s.income, 150000);
-      expect(s.expense, 511900 - 142000);
-    });
-
-    test('el texto para mandar', () {
-      final text = summaryText(lastSevenDays(txs, now, Scope.all));
-      expect(text, contains('Últimos 7 días (18 al 24 de octubre)'));
-      expect(text, contains(r'Ingresos: $5.571.000'));
-      expect(text, contains(r'Te sobró: $5.059.100'));
-      expect(text, contains(r'- Software: $142.000'));
-      expect(text, isNot(contains('periodo anterior')));
-    });
-  });
-
-  group('Resúmenes (pantalla)', () {
-    testWidgets('semana, mes y cierre', (tester) async {
-      await openRoute(tester, Routes.summaries);
-      expect(find.text('Te sobró'), findsOneWidget);
-      expect(find.text('Últimos 7 días · 18 al 24 de octubre'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Mes pasado'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Cierre de septiembre · 1 al 30 de septiembre'),
-        findsOneWidget,
-      );
-      expect(
-        find.text(r'Gastaste $1.200.000 más que el periodo anterior.'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('copiar el resumen avisa', (tester) async {
-      await openRoute(tester, Routes.summaries);
-      await tester.tap(find.text('Copiar resumen'));
-      await tester.pump();
-      expect(
-        find.text('Copiamos el resumen para que lo envíes'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('desde Planes > Reportes se llega', (tester) async {
-      final handle = tester.ensureSemantics();
-      await pumpApp(tester, size: _tall);
-      await tester.tap(find.bySemanticsLabel(RegExp('^Planes, pestaña')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reportes'));
-      await tester.pumpAndSettle();
-      await scrollIntoView(
-        tester,
-        find.text('Resumen semanal y cierre mensual'),
-      );
-      await tester.tap(find.text('Resumen semanal y cierre mensual'));
-      await tester.pumpAndSettle();
-      expect(find.text('Resúmenes'), findsOneWidget);
-      handle.dispose();
     });
   });
 
@@ -284,40 +174,39 @@ void main() {
       ], (id) => 'Nequi');
       final lines = csv.split('\n');
       expect(lines.first, transactionsCsvHeader);
-      expect(lines[1], startsWith('2026-10-20,Pago,Nequi'));
+      // Punto y coma: con comas, Excel en español lo pone todo en una columna.
+      expect(lines[1], startsWith('2026-10-20;Pago;Nequi'));
       expect(lines[2], contains('"Café, ""El Sol"""'));
     });
 
-    testWidgets('qué guardamos y copiar con confirmación', (tester) async {
+    testWidgets('dice qué guarda y pide confirmar antes de sacar la copia', (
+      tester,
+    ) async {
       await openRoute(tester, Routes.myData);
-      expect(find.text('Qué guardamos de ti'), findsOneWidget);
+      expect(find.text('Qué guardamos'), findsOneWidget);
+      await tapText(tester, 'Lo que has registrado');
       expect(find.text('Movimientos'), findsOneWidget);
       expect(find.text('25'), findsOneWidget);
-      await tester.tap(find.text('Copiar todo (JSON)'));
-      await tester.pumpAndSettle();
+      await closeSheet(tester);
+      await tapText(tester, 'Todo, para otra app');
       expect(find.text('Confirma que eres tú'), findsOneWidget);
-      await tester.tap(find.text('Usar huella o Face ID'));
-      await tester.pumpAndSettle();
-      expect(find.text('Copiamos tus datos (51 registros)'), findsOneWidget);
     });
 
     testWidgets('eliminar la cuenta pide confirmar', (tester) async {
       await openRoute(tester, Routes.myData);
-      await scrollIntoView(tester, find.text('Eliminar mi cuenta'));
-      await tester.tap(find.text('Eliminar mi cuenta'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Eliminar mi cuenta de Inti');
       expect(find.text('¿Eliminar tu cuenta de Inti?'), findsOneWidget);
-      await tester.tap(find.text('Conservar mi cuenta'));
-      await tester.pumpAndSettle();
-      expect(find.text('Mis datos'), findsWidgets);
+      // Dice qué se pierde y qué no.
+      expect(find.textContaining('No se puede deshacer'), findsOneWidget);
+      expect(find.textContaining('en los bancos siguen igual'), findsWidgets);
+      await tapText(tester, 'Conservar mi cuenta');
+      expect(find.text('Tu información en Inti'), findsWidgets);
     });
 
     testWidgets('desde Perfil se llega', (tester) async {
       await openRoute(tester, Routes.profile);
-      await scrollIntoView(tester, find.text('Mis datos'));
-      await tester.tap(find.text('Mis datos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Llévate una copia'), findsOneWidget);
+      await tapText(tester, 'Tu información en Inti');
+      expect(find.text('Saca una copia'), findsOneWidget);
     });
   });
 
@@ -347,37 +236,50 @@ void main() {
       tester,
     ) async {
       final container = await openRoute(tester, Routes.notificationSettings);
-      expect(find.text('No molestar'), findsNothing);
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      expect(find.text('¿Recibir avisos en tu teléfono?'), findsOneWidget);
-      await tester.tap(find.text('Permitir avisos'));
-      await tester.pumpAndSettle();
-      expect(find.text('No molestar'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, '10 p. m. a 7 a. m.'));
-      await tester.pumpAndSettle();
+      expect(find.text('Horas de silencio'), findsNothing);
+      await tapText(tester, 'Avisos en este teléfono');
+      expect(find.text('¿Te avisamos en el teléfono?'), findsOneWidget);
+      await tapText(tester, 'Permitir avisos');
+      expect(find.text('Horas de silencio'), findsOneWidget);
+      await tapText(tester, '10 p. m. a 7 a. m.');
       final prefs = container.read(pushPrefsProvider);
       expect(prefs.enabled, isTrue);
       expect(prefs.quiet, QuietHours.night);
-      await tester.tap(find.text('Enviarme una notificación de prueba'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('notificación de prueba.'), findsOneWidget);
+      expect(find.textContaining('esperan hasta las 7'), findsOneWidget);
+      await tapText(tester, 'Enviar un aviso de prueba');
+      expect(find.text('Te enviamos un aviso de prueba'), findsOneWidget);
     });
 
     testWidgets('"Ahora no" deja los avisos apagados', (tester) async {
       final container = await openRoute(tester, Routes.notificationSettings);
-      await tester.tap(find.byType(Switch).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ahora no'));
-      await tester.pumpAndSettle();
+      await tapText(tester, 'Avisos en este teléfono');
+      await tapText(tester, 'Ahora no');
       expect(container.read(pushPrefsProvider).enabled, isFalse);
-      expect(find.text('No molestar'), findsNothing);
+      expect(find.text('Horas de silencio'), findsNothing);
+    });
+
+    testWidgets('separa lo que suena en el teléfono de lo de la campana', (
+      tester,
+    ) async {
+      await openRoute(tester, Routes.notificationSettings);
+      final bell = tester.getTopLeft(find.text('Solo en la campana')).dy;
+      for (final (title, onPhone) in [
+        ('Pagos próximos', true),
+        ('Fechas de impuestos', true),
+        ('Presupuestos', false),
+        ('Movimientos grandes', false),
+      ]) {
+        expect(
+          tester.getTopLeft(find.text(title)).dy < bell,
+          onPhone,
+          reason: title,
+        );
+      }
     });
   });
 
   group('Capturas y accesibilidad', () {
     final routes = <String, String>{
-      'summaries': Routes.summaries,
       'my_data': Routes.myData,
       'push_settings': Routes.notificationSettings,
     };

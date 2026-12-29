@@ -1,152 +1,292 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/security/confirm_identity.dart';
 import 'package:inti/core/session/session.dart';
+import 'package:inti/core/share/share_service.dart';
+import 'package:inti/core/theme/app_colors.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/business/data/business_back_office.dart';
-import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/investments/data/investments_repository.dart';
-import 'package:inti/features/planning/data/plans_repository.dart';
-import 'package:inti/features/privacy/domain/data_export.dart';
+import 'package:inti/features/auth/data/auth_repository.dart';
+import 'package:inti/features/privacy/data/my_data.dart';
+import 'package:inti/features/profile/domain/app_info.dart';
 import 'package:inti/features/profile/presentation/account_actions.dart';
-import 'package:inti/features/rules/data/rules_provider.dart';
-import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/profile/presentation/widgets/settings_block.dart';
+import 'package:inti/features/taxes/data/tax_document_provider.dart';
 
-/// Etiqueta legible de cada sección de la copia.
-const _labels = {
+/// Lo que guarda Inti, dicho como se dice en la app, en el orden en que se
+/// muestra. La clave es la sección de la copia.
+const Map<String, String> _labels = {
   'cuentas': 'Cuentas',
   'movimientos': 'Movimientos',
+  'pagos_fijos': 'Pagos fijos',
   'presupuestos': 'Presupuestos',
   'metas': 'Metas',
   'reglas': 'Reglas de categorías',
   'inversiones': 'Inversiones',
-  'facturas': 'Facturas',
-  'cuentas_por_pagar': 'Cuentas por pagar',
+  'grupos': 'Grupos',
+  'gastos_de_grupo': 'Gastos de grupo',
+  'pagos_entre_personas': 'Pagos entre personas',
+  'deudas_con_personas': 'Deudas con personas',
+  'metas_compartidas': 'Metas compartidas',
+  'facturas': 'Facturas de clientes',
+  'facturas_mensuales': 'Facturas mensuales',
+  'cotizaciones': 'Cotizaciones',
+  'enlaces_de_pago': 'Enlaces de pago',
+  'pagos_a_proveedores': 'Pagos a proveedores',
+  'contadores': 'Contadores invitados',
 };
 
-/// Mis datos: qué guardamos, cómo llevártelos y cómo borrarlos.
+/// "6 cuentas, 25 movimientos y 41 cosas más".
+String _summary(Map<String, int> counts) {
+  String some(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+  final accounts = counts['cuentas'] ?? 0;
+  final movements = counts['movimientos'] ?? 0;
+  final rest = counts.values.fold(0, (s, n) => s + n) - accounts - movements;
+  final parts = [
+    if (accounts > 0) some(accounts, 'cuenta', 'cuentas'),
+    if (movements > 0) some(movements, 'movimiento', 'movimientos'),
+    if (rest > 0) some(rest, 'cosa más', 'cosas más'),
+  ];
+  return switch (parts) {
+    [] => 'Todavía no has registrado nada.',
+    [final only] => '$only.',
+    [...final first, final last] => '${first.join(', ')} y $last.',
+  };
+}
+
+/// Tu información en Inti: qué guarda, cómo te llevas una copia y cómo
+/// eliminas tu cuenta.
 class MyDataPage extends ConsumerWidget {
   const MyDataPage({super.key});
 
+  Future<void> _showAll(BuildContext context, Map<String, int> counts) =>
+      showAppSheet<void>(
+        context,
+        title: 'Lo que has registrado',
+        builder: (_) => FactList(
+          children: [
+            for (final e in _labels.entries)
+              if (counts[e.key] case final n?) FactRow(e.value, '$n'),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(myDataProvider);
     final user = ref.watch(currentUserProvider);
-    final now = ref.watch(clockProvider)();
-    final accounts = ref.watch(accountsProvider).value ?? const [];
-    final txs = ref.watch(transactionsProvider).value ?? const [];
-    final export = buildDataExport(
-      user: user,
-      now: now,
-      accounts: accounts,
-      transactions: txs,
-      budgets: ref.watch(budgetsProvider).value ?? const [],
-      goals: ref.watch(goalsProvider).value ?? const [],
-      rules: ref.watch(categoryRulesProvider),
-      investments: ref.watch(investmentsProvider).value ?? const [],
-      invoices: user.hasBusiness
-          ? ref.watch(invoicesProvider).value ?? const []
-          : const [],
-      bills: user.hasBusiness
-          ? ref.watch(billsProvider).value ?? const []
-          : const [],
-    );
-
-    Future<void> copy(String text, String done) async {
-      final ok = await confirmIdentity(
-        context,
-        reason: 'Para llevarte una copia de tus datos.',
-      );
-      if (!ok || !context.mounted) return;
-      // Copiar no debe frenar nada: se hace sin esperar.
-      unawaited(Clipboard.setData(ClipboardData(text: text)));
-      showQToast(context, done);
-    }
-
-    String accountName(String id) =>
-        accounts.where((a) => a.id == id).firstOrNull?.shortName ?? id;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mis datos')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.xs,
-            AppSpace.gutter,
-            AppSpace.xxl,
-          ),
+    final day = ref.watch(nowProvider).toIso8601String().split('T').first;
+    final counts = data.value?.export.counts ?? const <String, int>{};
+    final movements = counts['movimientos'] ?? 0;
+    final document = ref.watch(taxDocumentProvider);
+    final loading = !data.hasValue && !data.hasError;
+    return AppPage(
+      title: 'Tu información en Inti',
+      subtitle: 'Es tuya: mírala, llévate una copia o elimínala.',
+      grouped: true,
+      children: [
+        // La copia sale con lo último que se tiene: si no es de hoy, se dice.
+        FreshnessNotice(myDataSources),
+        SettingsBlock(
+          title: 'Qué guardamos',
+          withLeading: false,
+          note:
+              'No guardamos las claves de tus bancos, y tu PIN no sale de este '
+              'teléfono.',
           children: [
-            Text(
-              'Son tuyos. Aquí ves qué guardamos, te llevas una copia o los '
-              'borras.',
-              style: context.text.bodyMedium?.copyWith(
-                color: context.colors.inkMuted,
-              ),
-            ),
-            const SizedBox(height: AppSpace.lg),
-            const SectionHeader('Qué guardamos de ti'),
-            const SizedBox(height: AppSpace.xs),
-            QCard(
-              child: Column(
-                children: [
-                  DetailLine('Tu nombre y contacto', user.email),
-                  for (final e in export.counts.entries)
-                    DetailLine(_labels[e.key] ?? e.key, '${e.value}'),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            const Text(
-              'Nunca guardamos las claves de tus bancos ni tu PIN en '
-              'nuestros servidores.',
-            ),
-            const SizedBox(height: AppSpace.xl),
-            const SectionHeader('Llévate una copia'),
-            const SizedBox(height: AppSpace.xs),
-            QButton(
-              label: 'Copiar todo (JSON)',
-              icon: Icons.data_object_rounded,
-              onPressed: () => copy(
-                export.json,
-                'Copiamos tus datos (${export.total} registros)',
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            QButton.secondary(
-              label: 'Copiar movimientos (CSV)',
-              icon: Icons.table_chart_outlined,
-              onPressed: txs.isEmpty
-                  ? null
-                  : () => copy(
-                      transactionsCsv(txs, accountName),
-                      'Copiamos tus ${txs.length} movimientos',
-                    ),
-            ),
-            const SizedBox(height: AppSpace.sm),
-            const TrustNote(
-              'La copia incluye información financiera tuya. Pégala solo en '
-              'un lugar que sea seguro.',
-            ),
-            const SizedBox(height: AppSpace.xl),
-            const SectionHeader('Tu cuenta'),
-            const SizedBox(height: AppSpace.xs),
-            QButton.text(
-              label: 'Eliminar mi cuenta',
-              icon: Icons.delete_outline_rounded,
-              color: context.colors.danger,
-              onPressed: () => deleteAccountFlow(context, ref),
+            FactRow('Nombre', user.fullName),
+            FactRow('Correo', breakableEmail(user.email)),
+            FactRow('Celular', user.phone),
+            if (document != null)
+              FactRow('Documento para impuestos', document.masked),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                RowTile(
+                  title: 'Lo que has registrado',
+                  subtitle: switch (data) {
+                    AsyncValue(hasValue: true) => _summary(counts),
+                    AsyncError() => 'No pudimos cargarlo.',
+                    _ => 'Cargando…',
+                  },
+                  enabled: counts.isNotEmpty,
+                  onTap: () => unawaited(_showAll(context, counts)),
+                ),
+                // Son muchas fuentes: basta con que una no responda.
+                if (loading) const SlowLoad(),
+              ],
             ),
           ],
         ),
+        if (data.failed)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.lg),
+            child: InlineNotice(
+              tone: MessageTone.warning,
+              title: 'No pudimos cargar todos tus datos',
+              message:
+                  'Puede ser tu internet o una falla nuestra. No sacamos la '
+                  'copia hasta tenerlos todos, para que no salga incompleta.',
+              actionLabel: 'Reintentar',
+              busyLabel: data.isLoading ? 'Cargando…' : null,
+              onAction: () => retryAll(ref, myDataSources),
+            ),
+          ),
+        SettingsBlock(
+          title: 'Saca una copia',
+          // Una copia a medias parece completa y no lo es.
+          note: loading
+              ? 'Podrás sacarla cuando carguen todos tus datos.'
+              : 'Lleva información de tu plata: envíala solo a quien le '
+                    'tengas confianza.',
+          children: [
+            _CopyRow(
+              icon: AppIcons.table,
+              title: 'Movimientos en Excel',
+              subtitle: data.hasValue && movements == 0
+                  ? 'Todavía no tienes movimientos.'
+                  : 'Con su fecha, cuenta, categoría y nota.',
+              fileName: 'inti-movimientos-$day.csv',
+              mimeType: 'text/csv',
+              copied: 'Copiamos tus movimientos',
+              content: movements == 0 ? null : data.value?.movementsCsv,
+            ),
+            _CopyRow(
+              icon: AppIcons.export,
+              title: 'Todo, para otra app',
+              subtitle: 'Un solo archivo con todo lo que guardamos.',
+              fileName: 'inti-copia-$day.json',
+              mimeType: 'application/json',
+              copied: 'Copiamos todos tus datos',
+              content: data.hasValue
+                  ? () => data.requireValue.export.json
+                  : null,
+            ),
+          ],
+        ),
+        const SettingsBlock(
+          title: 'Eliminar tu cuenta',
+          note:
+              'Se borra todo lo que registraste y no se puede deshacer. Tu '
+              'plata y tus cuentas en los bancos siguen igual.',
+          children: [_DeleteRow()],
+        ),
+      ],
+    );
+  }
+}
+
+/// Eliminar la cuenta. Mientras el servidor la borra lo dice, y no deja pedirlo
+/// dos veces.
+class _DeleteRow extends ConsumerStatefulWidget {
+  const _DeleteRow();
+
+  @override
+  ConsumerState<_DeleteRow> createState() => _DeleteRowState();
+}
+
+class _DeleteRowState extends ConsumerState<_DeleteRow> with BusyAction {
+  Future<void> _delete() async {
+    if (!await confirmDeletion(context) || !mounted) return;
+    // Si la persona sale de aquí mientras tanto, igual se termina: la cuenta ya
+    // no existe y la sesión no puede quedar abierta.
+    final app = lastingContext(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final deleted = await runBusy(
+      ref.read(authRepositoryProvider).deleteAccount,
+      failed: 'No pudimos eliminar tu cuenta. Sigue como estaba.',
+    );
+    if (deleted && app.mounted) await leaveNothing(app, container);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      liveRegion: busy,
+      child: RowTile(
+        leading: LeadingIcon(
+          AppIcons.delete,
+          tint: Tint(c.dangerInk, c.dangerSoft),
+        ),
+        title: busy ? 'Eliminando tu cuenta…' : 'Eliminar mi cuenta de Inti',
+        showChevron: false,
+        enabled: !busy,
+        onTap: () => unawaited(_delete()),
       ),
+    );
+  }
+}
+
+/// Un archivo para llevarse. Pide confirmar quién eres y abre la hoja de
+/// compartir del teléfono.
+class _CopyRow extends ConsumerStatefulWidget {
+  const _CopyRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.fileName,
+    required this.mimeType,
+    required this.copied,
+    required this.content,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String fileName;
+  final String mimeType;
+  final String copied;
+
+  /// Arma el archivo; `null` mientras no se puede sacar completo.
+  final String Function()? content;
+
+  @override
+  ConsumerState<_CopyRow> createState() => _CopyRowState();
+}
+
+class _CopyRowState extends ConsumerState<_CopyRow> with BusyAction {
+  Future<void> _share() => runBusy(
+    () async {
+      final ok = await confirmIdentity(
+        context,
+        reason: 'Para sacar una copia de tu información.',
+      );
+      if (!ok || !mounted) return;
+      final w = widget;
+      await shareFile(
+        context,
+        ref,
+        w.content!(),
+        name: w.fileName,
+        mimeType: w.mimeType,
+        copied: w.copied,
+      );
+    },
+    failed: 'No pudimos preparar el archivo. Intenta de nuevo.',
+    limit: null,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    final c = context.colors;
+    return RowTile(
+      leading: LeadingIcon(w.icon),
+      title: w.title,
+      subtitle: w.subtitle,
+      enabled: w.content != null && !busy,
+      showChevron: false,
+      trailing: Icon(AppIcons.share, size: AppSize.iconSm, color: c.inkMuted),
+      onTap: () => unawaited(_share()),
     );
   }
 }

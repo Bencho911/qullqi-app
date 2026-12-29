@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
 import 'package:inti/core/money/currency.dart';
 import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 
@@ -23,14 +25,28 @@ abstract interface class AccountsRepository {
   /// `delta` negativo es plata que sale de la cuenta.
   Future<void> applyDelta(String accountId, int delta);
 
+  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
+  /// movimiento nunca se hubiera anotado.
+  Future<void> revertDelta(String accountId, int delta);
+
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
-  Future<Account> connect(Institution institution, {required bool payments});
+  /// [ownership] dice si la plata es personal o del negocio.
+  ///
+  /// Si se pierde la respuesta, no se sabe si quedó. Repetir la misma solicitud
+  /// con su [requestId] devuelve la cuenta que ya se creó en vez de otra igual.
+  Future<Account> connect(
+    Institution institution, {
+    required bool payments,
+    Ownership ownership = Ownership.personal,
+    String? requestId,
+  });
 
   /// Renueva el permiso de una cuenta cuyo acceso venció.
   Future<void> reconnect(String accountId);
 
-  /// Agrega una cuenta registrada a mano (efectivo, cooperativas…).
+  /// Agrega una cuenta registrada a mano (efectivo, cooperativas…). Con el
+  /// mismo [requestId] devuelve la que ya se agregó.
   Future<Account> addManual({
     required String name,
     required AccountKind kind,
@@ -38,6 +54,7 @@ abstract interface class AccountsRepository {
     required Ownership ownership,
     String last4,
     Currency currency,
+    String? requestId,
   });
 
   /// Quita la cuenta de Inti y revoca el permiso con el banco.
@@ -46,6 +63,10 @@ abstract interface class AccountsRepository {
   /// Activa o desactiva mover plata desde la cuenta (pide el permiso de
   /// pagos al banco al activarlo).
   Future<void> setPaymentsEnabled(String accountId, {required bool enabled});
+
+  /// Pasa la cuenta a Personal o a Negocio. Los movimientos que ya tiene
+  /// conservan la suya.
+  Future<void> setOwnership(String accountId, Ownership ownership);
 }
 
 /// El banco no completó la conexión.
@@ -63,6 +84,7 @@ final accountsRepositoryProvider = Provider<AccountsRepository>((ref) {
   final repo = MockAccountsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -73,10 +95,30 @@ final accountsProvider = StreamProvider<List<Account>>(
   (ref) => ref.watch(accountsRepositoryProvider).watch(),
 );
 
+/// Las cuentas que se pueden elegir. Con el negocio oculto, solo las
+/// personales: lo que se guardara en una del negocio no saldría en ninguna
+/// pantalla.
+final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
+  final business = ref.watch(currentUserProvider.select((u) => u.hasBusiness));
+  final accounts = ref.watch(accountsProvider);
+  if (business) return accounts;
+  // Conserva lo que ya se veía si una actualización falla.
+  return combineAsync(
+    [accounts],
+    () => [
+      for (final a in accounts.requireValue)
+        if (a.ownership == Ownership.personal) a,
+    ],
+  );
+});
+
 /// Datos de prueba en memoria, coherentes con el resto de la app.
 class MockAccountsRepository implements AccountsRepository {
-  MockAccountsRepository({required this.now, required this.latency})
-    : _items = _seed(now());
+  MockAccountsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _items = demo ? _seed(now()) : const [];
 
   final DateTime Function() now;
   final Duration latency;
@@ -113,19 +155,46 @@ class MockAccountsRepository implements AccountsRepository {
     _changes.add(_items);
   }
 
+  @override
+  Future<void> revertDelta(String accountId, int delta) async {
+    _items = [
+      for (final a in _items)
+        if (a.id == accountId) a.revertDelta(delta) else a,
+    ];
+    _changes.add(_items);
+  }
+
   int _seq = 0;
 
+  /// Lo que se creó con cada `requestId`: repetir el envío no crea otra igual.
+  final Map<String, String> _byRequest = {};
+
   void _emit() => _changes.add(List.unmodifiable(_items));
+
+  Account? _made(String? requestId) {
+    final id = _byRequest[requestId];
+    return _items.where((a) => a.id == id).firstOrNull;
+  }
+
+  Account _create(Account account, String? requestId) {
+    if (requestId != null) _byRequest[requestId] = account.id;
+    _items = [..._items, account];
+    _emit();
+    return account;
+  }
 
   @override
   Future<Account> connect(
     Institution institution, {
     required bool payments,
+    Ownership ownership = Ownership.personal,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency * 3);
+    if (_made(requestId) case final made?) return made;
     if (!institution.available) {
       throw ConnectionFailure(
-        '${institution.name} aún no tiene conexión automática.',
+        '${institution.name} todavía no se conecta a Inti.',
       );
     }
     // Simulación: Lulo Bank no responde (para ver el estado de error).
@@ -134,21 +203,21 @@ class MockAccountsRepository implements AccountsRepository {
         'Lulo Bank no respondió. Puede ser algo temporal de su lado.',
       );
     }
-    final account = Account(
-      id: '${institution.id}-${_seq++}',
-      institution: institution.name,
-      badge: institution.badge,
-      kind: institution.kind,
-      last4: (1000 + institution.name.length * 731 % 9000).toString(),
-      ownership: Ownership.personal,
-      balance: 640000 + institution.name.length * 15000,
-      status: ConnectionStatus.connected,
-      lastSync: now(),
-      paymentsEnabled: payments && institution.supportsPayments,
+    return _create(
+      Account(
+        id: '${institution.id}-${_seq++}',
+        institution: institution.name,
+        badge: institution.badge,
+        kind: institution.kind,
+        last4: (1000 + institution.name.length * 731 % 9000).toString(),
+        ownership: ownership,
+        balance: 640000 + institution.name.length * 15000,
+        status: ConnectionStatus.connected,
+        lastSync: now(),
+        paymentsEnabled: payments && institution.supportsPayments,
+      ),
+      requestId,
     );
-    _items = [..._items, account];
-    _emit();
-    return account;
   }
 
   @override
@@ -172,23 +241,25 @@ class MockAccountsRepository implements AccountsRepository {
     required Ownership ownership,
     String last4 = '',
     Currency currency = Currency.cop,
+    String? requestId,
   }) async {
     await Future<void>.delayed(latency);
-    final account = Account(
-      id: 'manual-${_seq++}',
-      institution: name.trim(),
-      kind: kind,
-      last4: last4.isEmpty ? '0000' : last4,
-      ownership: ownership,
-      balance: balance,
-      status: ConnectionStatus.manual,
-      lastSync: now(),
-      currency: currency,
-      rate: ExchangeRates.of(currency),
+    if (_made(requestId) case final made?) return made;
+    return _create(
+      Account(
+        id: 'manual-${_seq++}',
+        institution: name.trim(),
+        kind: kind,
+        last4: last4,
+        ownership: ownership,
+        balance: balance,
+        status: ConnectionStatus.manual,
+        lastSync: now(),
+        currency: currency,
+        rate: ExchangeRates.of(currency),
+      ),
+      requestId,
     );
-    _items = [..._items, account];
-    _emit();
-    return account;
   }
 
   @override
@@ -207,6 +278,16 @@ class MockAccountsRepository implements AccountsRepository {
     _items = [
       for (final a in _items)
         if (a.id == accountId) a.copyWith(paymentsEnabled: enabled) else a,
+    ];
+    _emit();
+  }
+
+  @override
+  Future<void> setOwnership(String accountId, Ownership ownership) async {
+    await Future<void>.delayed(latency);
+    _items = [
+      for (final a in _items)
+        if (a.id == accountId) a.copyWith(ownership: ownership) else a,
     ];
     _emit();
   }

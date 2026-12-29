@@ -1,35 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/app/freshness.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/domain/rates.dart';
 import 'package:inti/features/investments/domain/investment.dart';
+import 'package:inti/features/investments/presentation/widgets/growth_header.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/planning/domain/plans.dart';
 
-/// Plazos que se ofrecen (en años).
-const _yearOptions = <int>[1, 3, 5, 10];
+/// Plazos que se ofrecen, en años.
+const List<int> _yearOptions = [1, 3, 5, 10];
 
-/// Tasas efectivas anuales que se ofrecen (fracción). La persona elige: no
-/// es la rentabilidad de ninguna inversión en particular.
-const _rateOptions = <double>[0.04, 0.08, 0.12];
+/// Lo que puede rendir al año (fracción). La persona elige: no es la tasa de
+/// ninguna inversión en particular.
+const List<double> _rateOptions = [0.04, 0.08, 0.12];
 
-/// "8 %" o "9,8 %".
-String _ratePct(double rate) {
-  final pct = rate * 100;
-  return Cop.percent(pct, decimals: pct == pct.roundToDouble() ? 0 : 1);
-}
+/// Con cuánto al mes arranca, para que se vea el resultado desde el inicio.
+const int _firstMonthly = 100000;
 
-/// Simulador: cuánto podría crecer lo que aportas cada mes.
+/// Simular una inversión: cuánto podría crecer lo que pones.
 ///
-/// Es una estimación con una tasa que elige la persona; nunca una promesa
-/// de rentabilidad.
+/// El resultado va arriba y cambia mientras se ajusta. Es un ejercicio con la
+/// tasa que elige la persona, nunca una promesa ni un consejo.
 class SimulatorPage extends ConsumerStatefulWidget {
   const SimulatorPage({super.key, this.goalId, this.initial, this.rate});
 
@@ -47,283 +48,260 @@ class SimulatorPage extends ConsumerStatefulWidget {
 }
 
 class _SimulatorPageState extends ConsumerState<SimulatorPage> {
-  late final _initial = TextEditingController(
-    text: widget.initial == null || widget.initial == 0
-        ? ''
-        : '${widget.initial}',
-  );
-  final _monthly = TextEditingController();
+  late int _initial = widget.initial ?? 0;
+  late int _monthly = widget.initial == null && widget.goalId == null
+      ? _firstMonthly
+      : 0;
   int _years = 5;
   late double _rate = widget.rate ?? 0.08;
-  bool _seededFromGoal = false;
+
+  /// Ya se tomaron los datos de la meta.
+  bool _seeded = false;
+  final _monthlyFocus = FocusNode();
+
+  static const _name = 'Simular una inversión';
+
+  /// Se bajó a los campos: la cifra de arriba ya no se ve.
+  bool _down = false;
+
+  bool _onScroll(ScrollUpdateNotification n) {
+    // Los campos y las opciones también se desplazan, pero por dentro.
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final down = n.metrics.pixels > AppSpace.xs;
+    if (down != _down) setState(() => _down = down);
+    return false;
+  }
 
   @override
   void dispose() {
-    _initial.dispose();
-    _monthly.dispose();
+    _monthlyFocus.dispose();
     super.dispose();
   }
-
-  int get _initialAmount => AmountInput.value(_initial.text);
-  int get _monthlyAmount => AmountInput.value(_monthly.text);
 
   /// Tasas visibles: las de siempre y, si viene una, la de partida.
   List<double> get _rates {
     final extra = widget.rate;
-    final all = {
-      ..._rateOptions,
-      if (extra != null) double.parse(extra.toStringAsFixed(4)),
-    }.toList()..sort();
-    return all;
+    return {..._rateOptions, ?extra}.toList()..sort();
   }
 
-  /// Parte de la meta (una sola vez, cuando carga).
+  /// Parte de lo que ya tiene la meta y de lo que necesita (una sola vez).
   void _seed(Goal g, DateTime now) {
-    _seededFromGoal = true;
-    _initial.text = g.saved == 0 ? '' : '${g.saved}';
-    final needed = monthlyNeeded(g, now) ?? monthlyPace(g, now);
-    _monthly.text = needed <= 0 ? '' : '$needed';
+    _seeded = true;
+    _initial = g.saved;
+    _monthly = monthlyNeeded(g, now) ?? monthlyPace(g, now);
     final d = g.deadline;
-    if (d != null) {
-      final months = (d.year - now.year) * 12 + d.month - now.month;
-      _years = months <= 12
-          ? 1
-          : months <= 36
-          ? 3
-          : months <= 60
-          ? 5
-          : 10;
-    }
+    if (d == null) return;
+    final months = (d.year - now.year) * 12 + d.month - now.month;
+    _years = _yearOptions.firstWhere(
+      (y) => months <= y * 12,
+      orElse: () => _yearOptions.last,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final now = ref.watch(clockProvider)();
-    final goal = widget.goalId == null
-        ? null
-        : ref
-              .watch(goalsProvider)
-              .value
-              ?.where((g) => g.id == widget.goalId)
-              .firstOrNull;
-    if (goal != null && !_seededFromGoal) _seed(goal, now);
+    final now = ref.watch(nowProvider);
+    final goals = widget.goalId == null ? null : ref.watch(goalsProvider);
+    if (goals != null && !goals.hasValue && !goals.failed) {
+      return AppPage.sky(
+        title: _name,
+        header: const SkySkeleton(chart: AppSpace.xxl, ground: 160),
+        children: [
+          LoadingRows(
+            what: 'tu meta',
+            onRetry: () => ref.invalidate(goalsProvider),
+          ),
+        ],
+      );
+    }
+    final goal = goals?.value?.where((g) => g.id == widget.goalId).firstOrNull;
+    if (goal != null && !_seeded) _seed(goal, now);
 
-    final months = _years * 12;
-    final p = projectGrowth(
-      initial: _initialAmount,
-      monthly: _monthlyAmount,
-      months: months,
-      annualRate: _rate,
-    );
-    final yearly = yearlyValues(
-      initial: _initialAmount,
-      monthly: _monthlyAmount,
+    final growth = Growth(
+      initial: _initial,
+      monthly: _monthly,
       years: _years,
       annualRate: _rate,
     );
-    final hasInput = _initialAmount > 0 || _monthlyAmount > 0;
-    final digitsOnly = [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter(AmountInput.maxDigits),
-    ];
-    final yearsLabel = _years == 1 ? '1 año' : '$_years años';
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Simulador')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.xs,
-            AppSpace.gutter,
-            AppSpace.xxl,
-          ),
-          children: [
-            Text(
-              'Mira cuánto podría crecer lo que aportas. Tú eliges el plazo '
-              'y la tasa.',
-              style: AppTypography.body.copyWith(color: c.inkMuted),
-            ),
-            const SizedBox(height: AppSpace.lg),
-            // Formulario de varios campos: los montos usan el teclado del
-            // sistema (el teclado propio es para pantallas de solo monto).
-            TextField(
-              controller: _initial,
-              keyboardType: TextInputType.number,
-              inputFormatters: digitsOnly,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: '¿Con cuánto empiezas?',
-                prefixText: r'$ ',
-                helperText: _initialAmount == 0
-                    ? 'Puedes dejarlo vacío.'
-                    : Cop.format(_initialAmount),
-              ),
-            ),
-            const SizedBox(height: AppSpace.md),
-            TextField(
-              controller: _monthly,
-              keyboardType: TextInputType.number,
-              inputFormatters: digitsOnly,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: '¿Cuánto aportas cada mes?',
-                prefixText: r'$ ',
-                helperText: _monthlyAmount == 0
-                    ? null
-                    : Cop.format(_monthlyAmount),
-              ),
-            ),
-            const SizedBox(height: AppSpace.lg),
-            const SectionHeader('¿Por cuánto tiempo?'),
-            const SizedBox(height: AppSpace.xs),
-            Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: AppSpace.xs,
-              children: [
-                for (final y in _yearOptions)
-                  ChoiceChip(
-                    label: Text(y == 1 ? '1 año' : '$y años'),
-                    selected: _years == y,
-                    onSelected: (_) => setState(() => _years = y),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.lg),
-            const SectionHeader('¿A qué tasa efectiva anual?'),
-            const SizedBox(height: AppSpace.xs),
-            Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: AppSpace.xs,
-              children: [
-                for (final r in _rates)
-                  ChoiceChip(
-                    label: Text('${_ratePct(r)} e. a.'),
-                    selected: _rate == r,
-                    onSelected: (_) => setState(() => _rate = r),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.xl),
-            HeroBalance(
-              label: 'En $yearsLabel tendrías',
-              value: p.finalValue,
-              caption: hasInput
-                  ? 'Pondrías ${Cop.format(p.contributed)} y rendiría unos '
-                        '${Cop.format(p.earned)}'
-                  : 'Escribe cuánto aportas para ver el resultado',
-            ),
-            if (hasInput) ...[
-              const SizedBox(height: AppSpace.md),
-              QCard(
-                child: Column(
-                  children: [
-                    DetailLine('Empiezas con', Cop.format(_initialAmount)),
-                    DetailLine('Aportas al mes', Cop.format(_monthlyAmount)),
-                    DetailLine('Pondrías en total', Cop.format(p.contributed)),
-                    DetailLine(
-                      'Rendimiento estimado',
-                      Cop.format(p.earned, signed: true),
-                    ),
-                    DetailLine(
-                      'Total estimado',
-                      Cop.format(p.finalValue),
-                      emphasis: true,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpace.xl),
-              const SectionHeader('Cómo crece año a año'),
-              const SizedBox(height: AppSpace.xxs),
-              for (final (i, v) in yearly.indexed)
-                _YearRow(
-                  label: 'Año ${i + 1}',
-                  value: v,
-                  ratio: p.finalValue <= 0 ? 0 : v / p.finalValue,
-                ),
-            ],
-            if (goal != null) ...[
-              const SizedBox(height: AppSpace.xl),
-              SectionHeader('Tu meta: ${goal.name}'),
-              const SizedBox(height: AppSpace.xs),
-              _GoalCompare(
-                goal: goal,
-                now: now,
-                initial: _initialAmount,
-                monthly: _monthlyAmount,
-                rate: _rate,
-              ),
-            ],
-            const SizedBox(height: AppSpace.xl),
-            const QBanner(
-              tone: BannerTone.info,
-              title: 'Es una estimación',
-              message:
-                  'Usa la tasa que elegiste y no es una promesa de '
-                  'rentabilidad. Lo real puede ser menor, y al invertir '
-                  'puedes perder parte de lo que pones.',
-            ),
-          ],
+    final result = growth.at(growth.steps.length - 1).finalValue;
+    final when = 'En ${Dates.span(_years * 12)}';
+    // Con el teclado abierto, la cifra de arriba queda fuera de la vista.
+    final typing =
+        MediaQuery.viewInsetsOf(context).bottom > 0 && !growth.isEmpty;
+    final page = AppPage.sky(
+      // Al bajar a los campos, la barra sigue diciendo el resultado. Antes no:
+      // con este título el lector dice cómo se llama la pantalla.
+      title: _down && !growth.isEmpty ? '$when, ${Cop.format(result)}' : _name,
+      header: GrowthHeader(growth: growth, live: !typing),
+      footer: typing ? _LiveResult(when: when, value: result) : null,
+      children: [
+        if (goals != null) FreshnessNotice([goalsProvider]),
+        const SizedBox(height: AppSpace.lg),
+        MoneyField(
+          // Los datos de la meta llegan después de abrir.
+          key: ValueKey(('initial', _seeded)),
+          label: '¿Con cuánto empiezas?',
+          initial: _initial,
+          textInputAction: TextInputAction.next,
+          onChanged: (v) => setState(() => _initial = v ?? 0),
+          onSubmitted: (_) => _monthlyFocus.requestFocus(),
         ),
-      ),
+        const SizedBox(height: AppSpace.lg),
+        MoneyField(
+          key: ValueKey(('monthly', _seeded)),
+          label: '¿Cuánto pones cada mes?',
+          initial: _monthly,
+          focusNode: _monthlyFocus,
+          textInputAction: TextInputAction.done,
+          onChanged: (v) => setState(() => _monthly = v ?? 0),
+        ),
+        const SizedBox(height: AppSpace.lg),
+        const FieldLabel('¿Por cuánto tiempo?'),
+        ChoiceChips<int>(
+          label: '¿Por cuánto tiempo?',
+          options: [
+            for (final y in _yearOptions) Choice(y, Dates.span(y * 12)),
+          ],
+          selected: _years,
+          onSelected: (y) => setState(() => _years = y),
+        ),
+        const SizedBox(height: AppSpace.md),
+        const FieldLabel('¿Cuánto crees que rinda?'),
+        ChoiceChips<double>(
+          label: '¿Cuánto crees que rinda?',
+          options: [for (final r in _rates) Choice(r, perYear(r))],
+          selected: _rate,
+          onSelected: (r) => setState(() => _rate = r),
+        ),
+        if (goals != null && goal == null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.lg),
+            child: goals.failed
+                ? InlineNotice(
+                    icon: AppIcons.offline,
+                    title: 'No pudimos cargar tu meta',
+                    message: 'Puedes simular sin compararla.',
+                    actionLabel: 'Reintentar',
+                    busyLabel: goals.isLoading ? 'Cargando…' : null,
+                    onAction: () => ref.invalidate(goalsProvider),
+                  )
+                : const InlineNotice(
+                    icon: AppIcons.goal,
+                    title: 'Esa meta ya no está',
+                    message: 'Puedes simular sin compararla.',
+                  ),
+          ),
+        if (goal != null)
+          _GoalCompare(
+            goal: goal,
+            now: now,
+            initial: _initial,
+            monthly: _monthly,
+            rate: _rate,
+          ),
+        if (!growth.isEmpty && _years > 1)
+          Section(
+            title: 'Año por año',
+            children: [
+              FactList(
+                children: [
+                  for (final (i, v) in yearlyValues(
+                    initial: _initial,
+                    monthly: _monthly,
+                    years: _years,
+                    annualRate: _rate,
+                  ).indexed)
+                    FactRow.money('En ${Dates.span((i + 1) * 12)}', v),
+                ],
+              ),
+            ],
+          ),
+        const _Assumptions(),
+      ],
+    );
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onScroll,
+      child: page,
     );
   }
 }
 
-class _YearRow extends StatelessWidget {
-  const _YearRow({
-    required this.label,
-    required this.value,
-    required this.ratio,
-  });
+/// El resultado sobre el teclado: cambia con cada cifra que se escribe.
+class _LiveResult extends StatelessWidget {
+  const _LiveResult({required this.when, required this.value});
 
-  final String label;
+  /// "En 5 años".
+  final String when;
   final int value;
-  final double ratio;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final large = isLargeText(context);
-    final amount = MoneyText(
-      value,
-      animate: false,
-      style: AppTypography.body.copyWith(
-        color: c.ink,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-      child: Semantics(
-        label: '$label: ${Cop.spoken(value)}',
-        excludeSemantics: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(label, style: context.text.bodyMedium)),
-                if (!large) amount,
-              ],
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: '$when tendrías ${Cop.spoken(value)}',
+      excludeSemantics: true,
+      child: ColoredBox(
+        color: c.sky,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.gutter,
+              vertical: AppSpace.sm,
             ),
-            if (large) amount,
-            const SizedBox(height: AppSpace.xxs),
-            QProgressBar(
-              value: ratio,
-              height: AppSpace.xs - AppSpace.xxs,
-              semanticLabel: label,
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpace.md,
+                children: [
+                  Text(
+                    '$when tendrías',
+                    style: AppTypography.strong.copyWith(color: c.ink),
+                  ),
+                  Text(
+                    Cop.format(value),
+                    style: AppTypography.amount.copyWith(color: c.ink),
+                  ),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Cuándo llegas a la meta con y sin rendimiento, y cuánto aportar para
+/// Con qué se hizo la cuenta y qué no se cuenta.
+class _Assumptions extends StatelessWidget {
+  const _Assumptions();
+
+  @override
+  Widget build(BuildContext context) => const Section(
+    title: 'Con qué hacemos la cuenta',
+    children: [
+      SectionNote(
+        'Suponemos que rinde lo mismo todos los años, que pones la plata al '
+        'final de cada mes y que lo que ganas se vuelve a invertir. No '
+        'descontamos impuestos, comisiones ni lo que suben los precios.',
+      ),
+      SizedBox(height: AppSpace.xs),
+      InlineNotice(
+        title: 'Es un ejercicio, no una promesa',
+        message:
+            'Lo real puede ser menos. Al invertir puedes perder parte de lo '
+            'que pones.',
+      ),
+    ],
+  );
+}
+
+/// Cuándo llegas a la meta guardando o invirtiendo, y cuánto poner para
 /// llegar a tiempo.
 class _GoalCompare extends StatelessWidget {
   const _GoalCompare({
@@ -342,45 +320,43 @@ class _GoalCompare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plain = monthsToReach(
-      target: goal.target,
-      initial: initial,
-      monthly: monthly,
-      annualRate: 0,
-    );
-    final grown = monthsToReach(
-      target: goal.target,
-      initial: initial,
-      monthly: monthly,
-      annualRate: rate,
-    );
-    String when(int? m) =>
-        m == null ? 'No llegas con este aporte' : Dates.span(m);
+    String reach(double rate) {
+      final months = monthsToReach(
+        target: goal.target,
+        initial: initial,
+        monthly: monthly,
+        annualRate: rate,
+      );
+      if (months == 0) return 'Ya llegaste';
+      return months == null ? 'No llegas así' : 'En ${Dates.span(months)}';
+    }
+
     final d = goal.deadline;
-    final monthsToDeadline = d == null
-        ? null
-        : (d.year - now.year) * 12 + d.month - now.month;
-    final perMonth = monthsToDeadline == null || monthsToDeadline <= 0
+    final left = d == null ? 0 : (d.year - now.year) * 12 + d.month - now.month;
+    final perMonth = left <= 0
         ? null
         : monthlyForTarget(
             target: goal.target,
             initial: initial,
-            months: monthsToDeadline,
+            months: left,
             annualRate: rate,
           );
-    return QCard(
-      child: Column(
-        children: [
-          DetailLine('Meta', Cop.format(goal.target)),
-          DetailLine('Guardando, sin invertir', when(plain)),
-          DetailLine('Invirtiendo a ${_ratePct(rate)} e. a.', when(grown)),
-          if (perMonth != null)
-            DetailLine(
-              'Para llegar a tiempo aporta',
-              '${Cop.format(perMonth)} al mes',
-            ),
-        ],
-      ),
+    return Section(
+      title: 'Tu meta: ${goal.name}',
+      children: [
+        FactList(
+          children: [
+            FactRow.money('Quieres llegar a', goal.target),
+            FactRow('Guardando, sin invertir', reach(0)),
+            FactRow('Si rinde ${perYear(rate)}', reach(rate)),
+            if (perMonth != null)
+              FactRow.money(
+                'Al mes, para llegar en ${Dates.month(d!)} de ${d.year}',
+                perMonth,
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

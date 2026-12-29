@@ -2,22 +2,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show immutable;
 
-/// En qué orden se paga el dinero extra.
+/// A qué deuda va la plata extra.
 enum DebtStrategy {
-  avalanche(
-    'Avalancha',
-    'Pagas primero la que más interés cobra. Es la que menos te cuesta en '
-        'total.',
-  ),
-  snowball(
-    'Bola de nieve',
-    'Pagas primero la más pequeña. Cierras deudas rápido y ganas impulso.',
-  );
+  /// La que más interés cobra: es la que menos cuesta en total.
+  avalanche('La más cara primero'),
 
-  DebtStrategy(this.label, this.description);
+  /// La de menor saldo: se cierra una deuda antes.
+  snowball('La más pequeña primero');
+
+  DebtStrategy(this.label);
 
   final String label;
-  final String description;
 }
 
 /// Una deuda con lo necesario para planear su pago.
@@ -29,6 +24,8 @@ class DebtInput {
     required this.balance,
     required this.annualRate,
     required this.minimum,
+    this.rateAssumed = false,
+    this.minimumAssumed = false,
   });
 
   final String id;
@@ -37,11 +34,17 @@ class DebtInput {
   /// Lo que debes hoy.
   final int balance;
 
-  /// Tasa efectiva anual como fracción (0.27 = 27 % e. a.).
+  /// Tasa efectiva anual como fracción (0.27 = 27 % al año).
   final double annualRate;
+
+  /// La tarjeta no trae su tasa: [annualRate] es un supuesto y hay que decirlo.
+  final bool rateAssumed;
 
   /// Pago mínimo mensual.
   final int minimum;
+
+  /// La tarjeta no trae su mínimo: [minimum] es un supuesto y hay que decirlo.
+  final bool minimumAssumed;
 }
 
 /// En qué mes queda en cero cada deuda.
@@ -65,10 +68,14 @@ class DebtResult {
     required this.totalPaid,
     required this.payoffs,
     required this.completed,
+    this.balances = const [],
   });
 
   /// Meses hasta quedar sin deudas (o hasta el tope si [completed] es false).
   final int months;
+
+  /// Lo que se debe hoy y al final de cada mes, para dibujar cómo baja.
+  final List<int> balances;
   final int totalInterest;
   final int totalPaid;
   final List<DebtPayoff> payoffs;
@@ -115,6 +122,9 @@ DebtResult simulateDebtPlan({
   var interest = 0.0;
   var paid = 0.0;
 
+  int pending() => balance.values.fold<double>(0, (s, v) => s + v).round();
+  final balances = <int>[pending()];
+
   bool open(DebtInput d) => balance[d.id]! > 0.5;
 
   for (var month = 1; month <= debtMaxMonths; month++) {
@@ -157,6 +167,7 @@ DebtResult simulateDebtPlan({
         payoffs.add(DebtPayoff(id: d.id, name: d.name, month: month));
       }
     }
+    balances.add(pending());
     if (active.every((d) => !open(d))) {
       return DebtResult(
         months: month,
@@ -164,6 +175,7 @@ DebtResult simulateDebtPlan({
         totalPaid: paid.round(),
         payoffs: payoffs,
         completed: true,
+        balances: balances,
       );
     }
   }
@@ -173,5 +185,6 @@ DebtResult simulateDebtPlan({
     totalPaid: paid.round(),
     payoffs: payoffs,
     completed: false,
+    balances: balances,
   );
 }

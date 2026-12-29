@@ -3,8 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 
-export 'package:inti/features/notifications/domain/notice.dart'
-    show NoticeKind;
+export 'package:inti/features/notifications/domain/notice.dart' show NoticeKind;
 
 /// Avisos encendidos. Por defecto todos; se recuerda en el teléfono.
 /// Los avisos de seguridad no se pueden apagar.
@@ -12,6 +11,13 @@ final noticePrefsProvider =
     NotifierProvider<NoticePrefsNotifier, Set<NoticeKind>>(
       NoticePrefsNotifier.new,
     );
+
+/// Los tipos de aviso que aplican: sin negocio, los de facturas no existen.
+List<NoticeKind> noticeKindsFor({required bool hasBusiness}) => [
+  for (final k in NoticeKind.values)
+    if (hasBusiness || (k != NoticeKind.invoices && k != NoticeKind.reconcile))
+      k,
+];
 
 class NoticePrefsNotifier extends Notifier<Set<NoticeKind>> {
   static const _key = 'notices_off';

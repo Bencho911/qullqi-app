@@ -2,23 +2,21 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/bill.dart';
-import 'package:inti/features/business/domain/business.dart';
-import 'package:inti/features/commitments/data/commitments_repository.dart';
-import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/notifications/data/dismissed_notices.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
-import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
@@ -34,6 +32,9 @@ abstract interface class LocalNotifier {
 
   /// Pide permiso para mostrar avisos. `true` si lo concedió.
   Future<bool> requestPermission();
+
+  /// Si el teléfono los deja ahora mismo. No le pregunta nada a la persona.
+  Future<bool> allowed();
 
   /// Deja programados exactamente [reminders] (con lista vacía, ninguno).
   Future<void> replaceAll(List<Reminder> reminders);
@@ -53,6 +54,9 @@ class NoopLocalNotifier implements LocalNotifier {
   Future<bool> requestPermission() async => true;
 
   @override
+  Future<bool> allowed() async => true;
+
+  @override
   Future<void> replaceAll(List<Reminder> reminders) async {}
 
   @override
@@ -64,16 +68,51 @@ final localNotifierProvider = Provider<LocalNotifier>(
   (ref) => const NoopLocalNotifier(),
 );
 
+/// Si el teléfono deja que Inti avise. El permiso se da y se quita en los
+/// ajustes del teléfono, afuera: se vuelve a mirar cada vez que se regresa.
+final phoneAllowsNoticesProvider = FutureProvider<bool>((ref) {
+  final life = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(life.dispose);
+  return ref.watch(localNotifierProvider).allowed();
+});
+
+/// Si la persona los quiere en este teléfono pero el teléfono no los deja.
+final noticesBlockedProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(pushPrefsProvider.select((p) => p.enabled)) &&
+      ref.watch(phoneAllowsNoticesProvider).value == false,
+);
+
+/// Si los avisos llegan de verdad a este teléfono: la persona los encendió y el
+/// teléfono los deja. Es lo que se muestra; nunca solo lo que se eligió.
+final noticesReachPhoneProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(pushPrefsProvider.select((p) => p.enabled)) &&
+      !ref.watch(noticesBlockedProvider),
+);
+
 /// Los recordatorios que deben estar programados; `null` mientras carga lo
 /// necesario para calcularlos (así no se borra lo programado sin motivo).
 final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
   final prefs = ref.watch(pushPrefsProvider);
   if (!prefs.enabled) return const [];
-  if (ref.watch(sessionProvider).status != SessionStatus.unlocked) {
-    return const [];
+  // Sin sesión no queda nada programado. Bloqueada, todo sigue como estaba:
+  // justo cuando no se mira la app es cuando los avisos hacen falta.
+  switch (ref.watch(sessionProvider.select((s) => s.status))) {
+    case SessionStatus.signedOut:
+      return const [];
+    case SessionStatus.locked:
+      return null;
+    case SessionStatus.unlocked:
+      break;
   }
+  // Con el permiso negado, programar falla y no se repite. Sin nada programado,
+  // al volver a darlo el plan cambia y se programa completo.
+  final phone = ref.watch(phoneAllowsNoticesProvider);
+  if (phone.value == false) return const [];
+  if (!phone.hasValue && !phone.hasError) return null;
   final accounts = ref.watch(accountsProvider).value;
-  final commitments = ref.watch(commitmentsProvider).value;
+  final commitments = ref.watch(openCommitmentsProvider).value;
   final transactions = ref.watch(transactionsProvider).value;
   final invoices = ref.watch(invoicesProvider).value;
   if (accounts == null ||
@@ -82,26 +121,21 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
       invoices == null) {
     return null;
   }
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
   final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
   final investments = ref.watch(investmentsProvider).value ?? const [];
-  final bills = ref.watch(billsProvider).value ?? const <Bill>[];
   final document = ref.watch(taxDocumentProvider);
-  final business = BusinessMonth.of(invoices, transactions, now);
-  final fixed = withBillCommitments(
-    withIvaCommitment(commitments, business),
-    bills,
-  );
   final plan = buildReminders(
     now: now,
     payments: upcomingPayments(
       accounts: accounts,
-      commitments: fixed,
+      commitments: commitments,
       scope: Scope.all,
+      now: now,
     ),
     invoices: invoices,
     investments: investments,
-    recurring: detectRecurring(transactions, now),
+    recurring: ref.watch(recurringProvider).value ?? const [],
     obligations: document == null
         ? const []
         : buildTaxCalendar(
@@ -111,6 +145,8 @@ final reminderPlanProvider = Provider<List<Reminder>?>((ref) {
           ),
     enabled: ref.watch(noticePrefsProvider),
     hasBusiness: hasBusiness,
+    // Lo que se cerró en los avisos tampoco suena en el teléfono.
+    dismissed: ref.watch(dismissedNoticesProvider),
   );
   return applyQuietHours(plan, prefs.quiet);
 });
@@ -124,6 +160,9 @@ class FlutterLocalNotifier implements LocalNotifier {
   void Function(String route)? _onOpen;
 
   static const _category = 'inti.reminder';
+
+  /// El canal de Android con todos los avisos: "Avisos de Inti".
+  static const _channel = 'avisos';
   static const _openAction = 'open';
   static const _snoozeAction = 'snooze';
 
@@ -135,7 +174,8 @@ class FlutterLocalNotifier implements LocalNotifier {
     tz.setLocalLocation(tz.getLocation('America/Bogota'));
     await _plugin.initialize(
       settings: InitializationSettings(
-        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        // Silueta: Android pinta de blanco cualquier ícono a color.
+        android: const AndroidInitializationSettings('ic_stat_inti'),
         iOS: DarwinInitializationSettings(
           // El permiso se pide cuando la persona activa los avisos.
           requestAlertPermission: false,
@@ -150,9 +190,12 @@ class FlutterLocalNotifier implements LocalNotifier {
                   'Ver',
                   options: {DarwinNotificationActionOption.foreground},
                 ),
+                // Abre la app: en segundo plano no hay quien lo programe, y
+                // el aviso se perdería.
                 DarwinNotificationAction.plain(
                   _snoozeAction,
                   'Recordármelo mañana',
+                  options: {DarwinNotificationActionOption.foreground},
                 ),
               ],
             ),
@@ -201,9 +244,13 @@ class FlutterLocalNotifier implements LocalNotifier {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       title: '${data['title'] ?? 'Inti'}',
       body: '${data['body'] ?? ''}',
-      payload: jsonEncode(data),
+      payload: jsonEncode({...data, _snoozedKey: true}),
     );
   }
+
+  /// Marca lo que la persona pospuso: no sale del plan, así que rehacerlo no
+  /// lo puede borrar.
+  static const _snoozedKey = 'pospuesto';
 
   NotificationDetails _details({
     required String subtitle,
@@ -220,7 +267,7 @@ class FlutterLocalNotifier implements LocalNotifier {
       presentSound: true,
     ),
     android: AndroidNotificationDetails(
-      'avisos',
+      _channel,
       'Avisos de Inti',
       channelDescription: 'Pagos, cobros y cosas por revisar.',
       importance: Importance.high,
@@ -229,7 +276,13 @@ class FlutterLocalNotifier implements LocalNotifier {
       subText: subtitle,
       groupKey: thread,
       styleInformation: BigTextStyleInformation(body),
-      actions: [const AndroidNotificationAction(_snoozeAction, 'Mañana')],
+      actions: [
+        const AndroidNotificationAction(
+          _snoozeAction,
+          'Mañana',
+          showsUserInterface: true,
+        ),
+      ],
     ),
   );
 
@@ -255,6 +308,38 @@ class FlutterLocalNotifier implements LocalNotifier {
   }
 
   @override
+  Future<bool> allowed() async {
+    final ios = _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    if (ios != null) {
+      final now = await ios.checkPermissions();
+      return now != null && (now.isEnabled || now.isProvisionalEnabled);
+    }
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return false;
+    return (await android.areNotificationsEnabled() ?? false) &&
+        !await _muted(android);
+  }
+
+  /// Android también deja callar solo «Avisos de Inti» y no la app entera.
+  Future<bool> _muted(AndroidFlutterLocalNotificationsPlugin android) async {
+    try {
+      final channels = await android.getNotificationChannels() ?? const [];
+      return channels.any(
+        (c) => c.id == _channel && c.importance == Importance.none,
+      );
+    } on Object {
+      // Si no se puede saber, manda el permiso de la app.
+      return false;
+    }
+  }
+
+  @override
   Future<void> showNow(Reminder reminder) async {
     await _plugin.show(
       id: stableId('prueba:${reminder.id}'),
@@ -271,7 +356,14 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async {
-    await _plugin.cancelAllPendingNotifications();
+    if (reminders.isEmpty) {
+      await _plugin.cancelAllPendingNotifications();
+      return;
+    }
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      if (decodePayload(p.payload)?[_snoozedKey] == true) continue;
+      await _plugin.cancel(id: p.id);
+    }
     for (final r in reminders) {
       await _plugin.zonedSchedule(
         id: r.id,

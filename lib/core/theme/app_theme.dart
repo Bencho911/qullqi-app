@@ -2,9 +2,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:inti/core/feel/motion_scope.dart';
 import 'package:inti/core/theme/app_colors.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/widgets/focus_ring.dart';
 
 /// Construye el [ThemeData] a partir de los tokens. Es el único lugar donde
 /// se decide cómo se ven los widgets de Material.
@@ -12,225 +15,207 @@ abstract final class AppTheme {
   static ThemeData light() => _build(AppColors.light, Brightness.light);
   static ThemeData dark() => _build(AppColors.dark, Brightness.dark);
 
+  /// Color de los íconos del sistema (hora, batería) sobre el fondo de la app.
+  static SystemUiOverlayStyle overlay(Brightness b) =>
+      (b == Brightness.light
+              ? SystemUiOverlayStyle.dark
+              : SystemUiOverlayStyle.light)
+          .copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+            // Con los tres botones de Android, el sistema pone su velo detrás
+            // de ellos: lo que pasa por debajo no se confunde. Con gestos no
+            // cambia nada.
+            systemNavigationBarContrastEnforced: true,
+            // El estilo de Flutter solo oscurece la hora y la batería: los tres
+            // botones de Android quedaban blancos sobre blanco.
+            systemNavigationBarIconBrightness: b == Brightness.light
+                ? Brightness.dark
+                : Brightness.light,
+          );
+
+  /// Aro del foco del teclado, solo cuando lo hay.
+  static WidgetStateProperty<BorderSide?> _focusSide(Color color) =>
+      WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.focused) ? focusRing(color) : null,
+      );
+
   static ThemeData _build(AppColors c, Brightness b) {
     final scheme = ColorScheme(
       brightness: b,
-      primary: c.primary,
-      onPrimary: c.onPrimary,
-      primaryContainer: c.primaryContainer,
-      onPrimaryContainer: c.onPrimaryContainer,
+      primary: c.action,
+      onPrimary: c.onAction,
+      primaryContainer: c.soft,
+      onPrimaryContainer: c.ink,
       secondary: c.business,
       onSecondary: c.surface,
-      secondaryContainer: c.businessContainer,
+      secondaryContainer: c.businessSoft,
       onSecondaryContainer: c.ink,
-      tertiary: c.transfer,
-      onTertiary: c.surface,
-      tertiaryContainer: c.transferContainer,
+      tertiary: c.sun,
+      onTertiary: c.onSun,
+      tertiaryContainer: c.warningSoft,
       onTertiaryContainer: c.ink,
       error: c.danger,
       onError: c.onDanger,
-      errorContainer: c.dangerContainer,
-      onErrorContainer: c.onDangerContainer,
+      errorContainer: c.dangerSoft,
+      onErrorContainer: c.dangerInk,
       surface: c.surface,
       onSurface: c.ink,
       onSurfaceVariant: c.inkMuted,
-      surfaceContainerLowest: c.surface,
-      surfaceContainerLow: c.background,
-      surfaceContainer: c.surfaceMuted,
-      surfaceContainerHigh: c.surfaceMuted,
-      surfaceContainerHighest: c.surfaceSunken,
-      outline: c.outlineStrong,
-      outlineVariant: c.outline,
+      surfaceContainerLowest: c.page,
+      surfaceContainerLow: c.group,
+      surfaceContainer: c.soft,
+      surfaceContainerHigh: c.soft,
+      surfaceContainerHighest: c.softPressed,
+      outline: c.lineStrong,
+      outlineVariant: c.line,
       shadow: c.shadow,
       scrim: c.scrim,
       inverseSurface: c.ink,
-      onInverseSurface: c.surface,
-      inversePrimary: c.heroAccent,
+      onInverseSurface: c.page,
+      inversePrimary: c.sky,
     );
-    final text = AppTypography.textTheme(c.ink, c.inkMuted, c.inkSubtle);
-    const controlShape = RoundedRectangleBorder(
-      borderRadius: AppRadius.controlAll,
+    const shape = StadiumBorder();
+    const minButton = Size(AppSize.touch, AppSize.button);
+    const buttonPadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
+
+    /// Subrayado de un campo: el campo es una línea donde se escribe.
+    InputBorder underline(Color color, double width) => UnderlineInputBorder(
+      borderSide: BorderSide(color: color, width: width),
+      borderRadius: BorderRadius.zero,
     );
-    const minButton = Size(AppSize.touch, AppSize.control);
-    final overlay = b == Brightness.light
-        ? SystemUiOverlayStyle.dark
-        : SystemUiOverlayStyle.light;
 
     return ThemeData(
       useMaterial3: true,
       brightness: b,
       colorScheme: scheme,
       fontFamily: AppTypography.family,
-      textTheme: text,
-      scaffoldBackgroundColor: c.background,
-      canvasColor: c.background,
-      dividerColor: c.outline,
-      splashFactory: InkSparkle.splashFactory,
+      textTheme: AppTypography.textTheme(c.ink, c.inkMuted),
+      scaffoldBackgroundColor: c.page,
+      canvasColor: c.page,
+      dividerColor: c.line,
+      // El toque se ve como un cambio de tono, no como una onda decorativa.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: c.softPressed.withValues(alpha: 0.7),
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
       extensions: [c],
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.android: AppPageTransitionsBuilder(
+            PredictiveBackPageTransitionsBuilder(),
+          ),
+          TargetPlatform.iOS: AppPageTransitionsBuilder(
+            CupertinoPageTransitionsBuilder(),
+          ),
+          TargetPlatform.macOS: AppPageTransitionsBuilder(
+            CupertinoPageTransitionsBuilder(),
+          ),
         },
       ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (context) => Icon(
+          context.isApple ? AppIcons.backApple : AppIcons.backAndroid,
+          size: context.isApple ? AppSize.iconLg : AppSize.icon,
+        ),
+        closeButtonIconBuilder: (_) =>
+            const Icon(AppIcons.close, size: AppSize.icon),
+      ),
       appBarTheme: AppBarTheme(
-        backgroundColor: c.background,
+        backgroundColor: c.page,
         surfaceTintColor: Colors.transparent,
         foregroundColor: c.ink,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleSpacing: AppSpace.gutter,
-        // Sin titleTextStyle: la barra toma titleLarge (17) y el título
-        // expandido de las pestañas, headlineSmall (22).
-        systemOverlayStyle: overlay.copyWith(
-          statusBarColor: Colors.transparent,
-        ),
+        titleSpacing: AppSpace.xxs,
+        titleTextStyle: AppTypography.strong.copyWith(color: c.ink),
+        systemOverlayStyle: overlay(b),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: minButton,
-          shape: controlShape,
-          backgroundColor: c.primary,
-          foregroundColor: c.onPrimary,
-          disabledBackgroundColor: c.surfaceSunken,
-          disabledForegroundColor: c.inkSubtle,
-          textStyle: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-        ),
+          shape: shape,
+          elevation: 0,
+          backgroundColor: c.action,
+          foregroundColor: c.onAction,
+          disabledBackgroundColor: c.softPressed,
+          disabledForegroundColor: c.inkMuted,
+          textStyle: AppTypography.strong,
+          padding: buttonPadding,
+        ).copyWith(side: _focusSide(c.onAction)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: minButton,
-          shape: controlShape,
+          shape: shape,
           foregroundColor: c.ink,
-          backgroundColor: c.surface,
-          side: BorderSide(color: c.outlineStrong),
-          textStyle: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+          side: BorderSide(color: c.lineStrong),
+          textStyle: AppTypography.strong,
+          padding: buttonPadding,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(AppSize.touch, AppSize.touch),
-          shape: controlShape,
-          foregroundColor: c.primary,
-          textStyle: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
+          shape: shape,
+          foregroundColor: c.action,
+          textStyle: AppTypography.strong,
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-        ),
+        ).copyWith(side: _focusSide(c.ink)),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           minimumSize: const Size(AppSize.touch, AppSize.touch),
           foregroundColor: c.ink,
           iconSize: AppSize.icon,
-        ),
+        ).copyWith(side: _focusSide(c.ink)),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: c.surface,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
-          vertical: AppSpace.md,
+      iconTheme: IconThemeData(color: c.ink, size: AppSize.icon),
+      inputDecorationTheme: InputDecorationThemeData(
+        contentPadding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+        hintStyle: AppTypography.heading.copyWith(
+          color: c.inkMuted,
+          fontWeight: FontWeight.w400,
         ),
-        hintStyle: AppTypography.body.copyWith(color: c.inkSubtle),
-        helperStyle: AppTypography.caption.copyWith(color: c.inkMuted),
-        // Errores en semibold: deben verse antes que cualquier ayuda.
-        errorStyle: AppTypography.label.copyWith(color: c.onDangerContainer),
-        helperMaxLines: 3,
-        errorMaxLines: 3,
-        border: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.outlineStrong),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.outlineStrong),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.danger),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.danger, width: 2),
-        ),
-        disabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.controlAll,
-          borderSide: BorderSide(color: c.outline),
-        ),
+        helperStyle: AppTypography.small.copyWith(color: c.inkMuted),
+        errorStyle: AppTypography.label.copyWith(color: c.danger),
+        helperMaxLines: 4,
+        errorMaxLines: 4,
+        border: underline(c.lineStrong, 1.5),
+        enabledBorder: underline(c.lineStrong, 1.5),
+        focusedBorder: underline(c.action, 2.5),
+        errorBorder: underline(c.danger, 1.5),
+        focusedErrorBorder: underline(c.danger, 2.5),
+        disabledBorder: underline(c.line, 1.5),
       ),
-      chipTheme: ChipThemeData(
-        backgroundColor: c.surfaceMuted,
-        // Igual que ScopeSwitcher y SegmentedButton: verde suave al elegir.
-        selectedColor: c.primaryContainer,
-        disabledColor: c.surfaceMuted,
-        side: BorderSide.none,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.pill),
-        labelStyle: AppTypography.label.copyWith(color: c.inkMuted),
-        secondaryLabelStyle: AppTypography.label.copyWith(
-          color: c.onPrimaryContainer,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: c.action,
+        selectionColor: c.sun.withValues(alpha: 0.35),
+        selectionHandleColor: c.action,
+      ),
+      checkboxTheme: CheckboxThemeData(
+        side: BorderSide(color: c.lineStrong, width: 1.5),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(6)),
         ),
-        checkmarkColor: c.onPrimaryContainer,
-        showCheckmark: false,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.sm,
-          vertical: AppSpace.xs,
+        fillColor: WidgetStateProperty.resolveWith(
+          (s) =>
+              s.contains(WidgetState.selected) ? c.action : Colors.transparent,
         ),
+        checkColor: WidgetStatePropertyAll(c.onAction),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (s) =>
-              s.contains(WidgetState.selected) ? c.onPrimary : c.outlineStrong,
+          (s) => s.contains(WidgetState.selected) ? c.onAction : c.lineStrong,
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? c.primary : c.surfaceMuted,
+          (s) => s.contains(WidgetState.selected) ? c.action : c.soft,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected)
               ? Colors.transparent
-              : c.outlineStrong,
-        ),
-      ),
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: SegmentedButton.styleFrom(
-          minimumSize: const Size(AppSize.touch, AppSize.touch),
-          backgroundColor: c.surfaceMuted,
-          foregroundColor: c.inkMuted,
-          // Igual que ScopeSwitcher: la opción elegida en verde suave.
-          selectedBackgroundColor: c.primaryContainer,
-          selectedForegroundColor: c.onPrimaryContainer,
-          side: BorderSide(color: c.outline),
-          textStyle: AppTypography.label,
-          // Píldora, como ScopeSwitcher.
-          shape: const StadiumBorder(),
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        height: 68,
-        backgroundColor: c.surface,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: c.primaryContainer,
-        elevation: 0,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (s) => AppTypography.label.copyWith(
-            color: s.contains(WidgetState.selected) ? c.ink : c.inkMuted,
-          ),
-        ),
-        iconTheme: WidgetStateProperty.resolveWith(
-          (s) => IconThemeData(
-            size: AppSize.icon,
-            color: s.contains(WidgetState.selected)
-                ? c.onPrimaryContainer
-                : c.inkMuted,
-          ),
+              : c.lineStrong,
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -238,41 +223,49 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: c.surface,
         modalBarrierColor: c.scrim,
-        showDragHandle: true,
-        dragHandleColor: c.outlineStrong,
+        dragHandleColor: c.lineStrong,
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheetTop),
         clipBehavior: Clip.antiAlias,
+        constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.cardAll),
-        titleTextStyle: AppTypography.subtitle.copyWith(color: c.ink),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.objectAll),
+        titleTextStyle: AppTypography.heading.copyWith(color: c.ink),
         contentTextStyle: AppTypography.body.copyWith(color: c.inkMuted),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        subHeaderForegroundColor: c.inkMuted,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: c.ink,
-        contentTextStyle: AppTypography.body.copyWith(color: c.surface),
-        actionTextColor: c.heroAccent,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.controlAll),
+        contentTextStyle: AppTypography.strong.copyWith(color: c.page),
+        actionTextColor: c.page,
+        closeIconColor: c.page,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.objectAll),
         insetPadding: const EdgeInsets.all(AppSpace.md),
+        elevation: 0,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: c.primary,
-        linearTrackColor: c.surfaceSunken,
-        circularTrackColor: c.surfaceSunken,
+        color: c.action,
+        linearTrackColor: c.softPressed,
+        circularTrackColor: Colors.transparent,
       ),
-      dividerTheme: DividerThemeData(color: c.outline, thickness: 1, space: 1),
-      listTileTheme: ListTileThemeData(
-        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-        minVerticalPadding: AppSpace.sm,
-        iconColor: c.inkMuted,
-        titleTextStyle: AppTypography.body.copyWith(
-          color: c.ink,
-          fontWeight: FontWeight.w600,
+      dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(color: c.ink, borderRadius: AppRadius.pill),
+        textStyle: AppTypography.small.copyWith(color: c.page),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.sm,
+          vertical: AppSpace.xs,
         ),
-        subtitleTextStyle: AppTypography.caption.copyWith(color: c.inkSubtle),
+      ),
+      badgeTheme: BadgeThemeData(
+        backgroundColor: c.danger,
+        textColor: c.onDanger,
+        textStyle: AppTypography.micro,
       ),
     );
   }

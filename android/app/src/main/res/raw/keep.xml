@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La versión de tienda quita los recursos que nadie nombra en Android. El
+     ícono de los avisos solo se nombra en Dart (local_notifier.dart): sin esta
+     línea desaparece, y con él los recordatorios. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_inti" />

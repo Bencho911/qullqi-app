@@ -1,10 +1,23 @@
+import 'package:inti/core/widgets/busy.dart';
+
 /// Rutas de la app en un solo lugar.
 abstract final class Routes {
   // Pestañas (cada una conserva su propio historial).
-  static const home = '/inicio';
+  static const String home = homeLocation;
   static const transactions = '/movimientos';
   static const planning = '/planes';
   static const accounts = '/cuentas';
+
+  static const Set<String> tabs = {home, transactions, planning, accounts};
+
+  /// Si [route] es una pestaña (aunque traiga parámetros): se abre con `go`;
+  /// lo demás se apila encima.
+  static bool isTab(String route) => tabs.contains(Uri.parse(route).path);
+
+  /// Los pagos que vienen, en Planes.
+  static const payments = '$planning?seccion=pagos';
+  static const budgets = '$planning?seccion=presupuestos';
+  static const goals = '$planning?seccion=metas';
 
   // Acceso (sin sesión).
   static const welcome = '/bienvenida';
@@ -14,7 +27,6 @@ abstract final class Routes {
   static const createPin = '/registro/pin';
   static const signIn = '/ingresar';
   static const resetPassword = '/recuperar';
-  static const lock = '/desbloquear';
 
   /// Rutas que se ven sin sesión.
   static const Set<String> public = {
@@ -36,6 +48,9 @@ abstract final class Routes {
   static const notifications = '/notificaciones';
   static const addExpense = '/agregar/gasto';
   static const addIncome = '/agregar/ingreso';
+
+  /// Registrar un ingreso con la cuenta ya elegida.
+  static String addIncomeTo(String accountId) => '$addIncome?cuenta=$accountId';
   static const moveMoney = '/mover-plata';
   static const scanReceipt = '/escanear';
   static const connectAccount = '/conectar-cuenta';
@@ -53,6 +68,9 @@ abstract final class Routes {
   static const invoicePattern = '/cobro/:id';
   static String invoice(String id) => '/cobro/$id';
   static const iva = '/iva';
+
+  /// El IVA de un bimestre: `/iva?bimestre=2026-9`.
+  static String ivaOf(String period) => '$iva?bimestre=$period';
 
   // Planes.
   static const budgetPattern = '/presupuesto/:id';
@@ -84,6 +102,18 @@ abstract final class Routes {
 
   /// Resumen semanal y cierre mensual.
   static const summaries = '/resumenes';
+
+  /// El resumen de un mes: `/resumenes?mes=2026-09`.
+  static String summariesOf(DateTime month) =>
+      '$summaries?mes=${month.year}-${'${month.month}'.padLeft(2, '0')}';
+
+  /// Los gastos de una categoría entre dos días, ambos incluidos.
+  static const categoryExpensesPattern = '/resumenes/categoria/:id';
+  static String categoryExpenses(String id, DateTime from, DateTime to) =>
+      '/resumenes/categoria/$id?desde=${_day(from)}&hasta=${_day(to)}';
+
+  /// "2026-10-24".
+  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 
   /// Qué guardamos, copia y borrado de los datos.
   static const myData = '/mis-datos';
@@ -149,6 +179,10 @@ abstract final class Routes {
   /// Detalle de una cuenta o tarjeta (encima de las pestañas).
   static const accountPattern = '/cuenta/:id';
   static String account(String id) => '/cuenta/$id';
+
+  /// Los movimientos de una sola cuenta, sin tocar los filtros de la pestaña.
+  static const accountTransactionsPattern = '/cuenta/:id/movimientos';
+  static String accountTransactions(String id) => '/cuenta/$id/movimientos';
 
   /// Reconectar una cuenta cuyo permiso venció.
   static String reconnect(String accountId) =>

@@ -4,9 +4,18 @@ import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/commitments/domain/commitment.dart';
 
+/// Id del gasto que se anota al decir "ya le pagué". Sale de la compra:
+/// repetirlo no lo duplica, y con él se llega de uno a la otra.
+String billPaymentId(String billId) => '$_paidBill$billId';
+
+const _paidBill = 'pago-proveedor-';
+
+/// Si un movimiento con ese [id] salió de "ya le pagué".
+bool isBillPayment(String id) => id.startsWith(_paidBill);
+
 enum BillStatus { pending, overdue, paid }
 
-/// Una cuenta por pagar a un proveedor del negocio.
+/// Pago pendiente: lo que el negocio le debe a un proveedor.
 @immutable
 class Bill {
   const Bill({
@@ -16,6 +25,7 @@ class Bill {
     required this.amount,
     required this.due,
     required this.categoryId,
+    this.boughtOn,
     this.paidOn,
   });
 
@@ -27,7 +37,13 @@ class Bill {
   final int amount;
   final DateTime due;
   final String categoryId;
+
+  /// Cuándo se compró, si se sabe.
+  final DateTime? boughtOn;
   final DateTime? paidOn;
+
+  /// La fecha de la compra, para las cuentas del contador.
+  DateTime get date => boughtOn ?? due;
 
   BillStatus statusAt(DateTime now) => paidOn != null
       ? BillStatus.paid
@@ -35,19 +51,25 @@ class Bill {
       ? BillStatus.overdue
       : BillStatus.pending;
 
-  Bill paid(DateTime when) => Bill(
+  Bill paid(DateTime when) => _with(paidOn: when);
+
+  /// El mismo, otra vez sin pagar.
+  Bill reopened() => _with();
+
+  Bill _with({DateTime? paidOn}) => Bill(
     id: id,
     supplier: supplier,
     concept: concept,
     amount: amount,
     due: due,
     categoryId: categoryId,
-    paidOn: when,
+    boughtOn: boughtOn,
+    paidOn: paidOn,
   );
 }
 
-/// Las cuentas por pagar abiertas cuentan como pagos próximos del negocio, y
-/// por eso bajan lo que puedes gastar y llegan a los avisos.
+/// Los pagos pendientes cuentan como pagos próximos del negocio, y por eso
+/// bajan lo que puedes gastar y llegan a los avisos.
 List<Commitment> withBillCommitments(
   List<Commitment> commitments,
   List<Bill> bills,

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:inti/features/accounts/domain/account.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart'
+    show normalizeForSearch;
 
 /// Banco o billetera con la que se puede conectar una cuenta.
 @immutable
@@ -31,6 +33,12 @@ class Institution {
   /// Si permite iniciar pagos (mover plata) desde Inti.
   final bool supportsPayments;
 }
+
+/// Si lo que escribió la persona nombra a [bank]: "Mi Nequi" es Nequi, y
+/// "Nuestra cooperativa" no es Nu.
+bool namesBank(String written, String bank) =>
+    RegExp('\\b${RegExp.escape(normalizeForSearch(bank))}\\b')
+        .hasMatch(normalizeForSearch(written));
 
 /// Entidades disponibles. El backend real traerá la lista del agregador.
 abstract final class Institutions {
@@ -112,7 +120,7 @@ abstract final class Institutions {
       name: 'Banco Caja Social',
       badge: 'CS',
       kind: AccountKind.savings,
-      description: 'Aún sin conexión automática',
+      description: 'Todavía no se conecta',
       available: false,
     ),
     Institution(
@@ -120,7 +128,7 @@ abstract final class Institutions {
       name: 'RappiPay',
       badge: 'RP',
       kind: AccountKind.wallet,
-      description: 'Aún sin conexión automática',
+      description: 'Todavía no se conecta',
       available: false,
     ),
   ];

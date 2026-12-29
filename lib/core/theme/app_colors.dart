@@ -1,208 +1,310 @@
 import 'package:flutter/material.dart';
 
-/// Tokens de color de Inti (dirección "Calma verde").
+import 'package:inti/core/theme/palette.dart';
+
+/// Tonos para categorías. Son los colores de los billetes colombianos: todo
+/// el mundo en Colombia los distingue sin leer.
+enum Hue { neutral, blue, ochre, red, orange, violet, green }
+
+/// Un color con su fondo suave.
+@immutable
+class Tint {
+  const Tint(this.ink, this.fill);
+
+  Tint.lerp(Tint a, Tint b, double t)
+    : ink = Color.lerp(a.ink, b.ink, t)!,
+      fill = Color.lerp(a.fill, b.fill, t)!;
+
+  /// Ícono o texto. Cumple 4,5:1 sobre [fill].
+  final Color ink;
+  final Color fill;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Tint && other.ink == ink && other.fill == fill;
+
+  @override
+  int get hashCode => Object.hash(ink, fill);
+}
+
+/// Roles de color de Inti (dirección "Terrazas").
 ///
-/// Regla 60/30/10: fondo y superficies neutras, tinta para el contenido y el
-/// verde solo para acciones e indicadores clave. Cada par texto/fondo cumple
-/// 4,5:1 y cada borde de control 3:1 (ver `test/core/theme/contrast_test.dart`).
+/// El tema claro es el día y el oscuro es la noche del mismo paisaje: cielo,
+/// tierra y un solo sol. Reglas de uso:
+///
+/// - [sky] es el fondo de la cifra más importante de la pantalla.
+/// - [sun] aparece una vez por pantalla y marca dónde estás: nunca es un
+///   botón ni una alerta.
+/// - [action] es lo que se toca.
+/// - Un estado (vencido, por revisar, del negocio) siempre lleva texto o
+///   ícono además del color.
+///
+/// Los contrastes se comprueban en `test/core/theme/contrast_test.dart`.
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
-    required this.background,
+    required this.page,
+    required this.group,
     required this.surface,
-    required this.surfaceMuted,
-    required this.surfaceSunken,
-    required this.outline,
-    required this.outlineStrong,
+    required this.soft,
+    required this.softPressed,
+    required this.line,
+    required this.lineStrong,
     required this.ink,
     required this.inkMuted,
-    required this.inkSubtle,
-    required this.primary,
-    required this.onPrimary,
-    required this.primaryContainer,
-    required this.onPrimaryContainer,
-    required this.hero,
-    required this.onHero,
-    required this.onHeroMuted,
-    required this.heroAccent,
+    required this.sky,
+    required this.skySoft,
+    required this.onSkyMuted,
+    required this.action,
+    required this.onAction,
+    required this.sun,
+    required this.onSun,
+    required this.sunInk,
+    required this.ground,
+    required this.onGround,
+    required this.terraces,
     required this.income,
+    required this.incomeSoft,
     required this.transfer,
-    required this.transferContainer,
+    required this.transferSoft,
     required this.warning,
-    required this.warningContainer,
+    required this.warningSoft,
+    required this.warningFill,
     required this.danger,
     required this.onDanger,
-    required this.dangerContainer,
-    required this.onDangerContainer,
+    required this.dangerInk,
+    required this.dangerSoft,
+    required this.deficit,
     required this.business,
-    required this.businessContainer,
+    required this.businessSoft,
+    required this.hues,
     required this.scrim,
     required this.shadow,
   });
 
   /// Fondo de las pantallas.
-  final Color background;
+  final Color page;
 
-  /// Tarjetas, hojas y campos.
+  /// Fondo agrupado: separa bloques de ajustes sin usar tarjetas.
+  final Color group;
+
+  /// Hojas, menús y tarjetas de objeto (una cuenta, una tarjeta).
   final Color surface;
 
-  /// Relleno de chips, segmentados y botones secundarios.
-  final Color surfaceMuted;
+  /// Relleno suave de lo que se toca sin ser la acción principal.
+  final Color soft;
 
-  /// Estado presionado y esqueletos.
-  final Color surfaceSunken;
+  /// [soft] presionado, esqueletos y rieles.
+  final Color softPressed;
 
-  /// Bordes decorativos y separadores.
-  final Color outline;
+  /// Separadores.
+  final Color line;
 
-  /// Bordes de controles (campos, interruptor apagado).
-  /// Cumplen 3:1 sobre la superficie.
-  final Color outlineStrong;
+  /// Borde de controles (campos, casillas). Cumple 3:1.
+  final Color lineStrong;
 
-  /// Texto principal.
   final Color ink;
-
-  /// Texto secundario.
   final Color inkMuted;
 
-  /// Texto terciario (fechas, metadatos). Sigue cumpliendo 4,5:1.
-  final Color inkSubtle;
+  /// Fondo de la cifra que importa.
+  final Color sky;
 
-  final Color primary;
-  final Color onPrimary;
-  final Color primaryContainer;
-  final Color onPrimaryContainer;
+  /// Relleno suave sobre [sky].
+  final Color skySoft;
 
-  /// Fondo del único bloque destacado de cada pantalla (el disponible).
-  final Color hero;
-  final Color onHero;
-  final Color onHeroMuted;
-  final Color heroAccent;
+  /// Texto secundario sobre [sky].
+  final Color onSkyMuted;
 
-  /// Montos que entran. Los gastos van en tinta: el rojo queda para lo urgente.
+  /// Botones, selección y enlaces.
+  final Color action;
+  final Color onAction;
+
+  /// El sol: un solo punto de luz por pantalla.
+  final Color sun;
+  final Color onSun;
+
+  /// El sol cuando tiene que ser texto.
+  final Color sunInk;
+
+  /// La tierra: lo que es tuyo después de pagar.
+  final Color ground;
+  final Color onGround;
+
+  /// Terrazas: la plata que ya tiene destino. Se alternan para que cada
+  /// pago se distinga del vecino.
+  final List<Color> terraces;
+
+  /// Plata que entra. Los gastos van en tinta: el rojo queda para lo vencido.
   final Color income;
+  final Color incomeSoft;
 
   /// Traslados entre cuentas propias.
   final Color transfer;
-  final Color transferContainer;
+  final Color transferSoft;
 
-  /// Texto de alerta (ámbar oscuro legible) y su fondo.
   final Color warning;
-  final Color warningContainer;
+  final Color warningSoft;
+
+  /// Barras que se acercan a su límite.
+  final Color warningFill;
 
   final Color danger;
   final Color onDanger;
-  final Color dangerContainer;
-  final Color onDangerContainer;
 
-  /// Identifica lo del negocio sin parecer una alerta.
+  /// Texto sobre [dangerSoft].
+  final Color dangerInk;
+  final Color dangerSoft;
+
+  /// Lo que falta, dibujado. Más suave que [danger]: informa, no regaña.
+  final Color deficit;
+
+  /// Lo del negocio.
   final Color business;
-  final Color businessContainer;
+  final Color businessSoft;
+
+  /// Tintas de categoría, en el orden de [Hue].
+  final List<Tint> hues;
 
   final Color scrim;
-
-  /// Sombras teñidas del verde del fondo, nunca negro puro.
   final Color shadow;
 
+  Tint hue(Hue h) => hues[h.index];
+
+  /// Día.
   static const light = AppColors(
-    background: Color(0xFFF7F8F6),
-    surface: Color(0xFFFFFFFF),
-    surfaceMuted: Color(0xFFEFF2EF),
-    surfaceSunken: Color(0xFFE4E9E5),
-    outline: Color(0xFFDDE3DF),
-    outlineStrong: Color(0xFF85928B),
-    ink: Color(0xFF12201A),
-    inkMuted: Color(0xFF43524B),
-    inkSubtle: Color(0xFF5B6862),
-    primary: Color(0xFF0B7554),
-    onPrimary: Color(0xFFFFFFFF),
-    primaryContainer: Color(0xFFDCF1E6),
-    onPrimaryContainer: Color(0xFF063D2B),
-    hero: Color(0xFF0B2A1F),
-    onHero: Color(0xFFFFFFFF),
-    onHeroMuted: Color(0xFFB7CBC1),
-    heroAccent: Color(0xFF7FE3B8),
-    income: Color(0xFF0A7050),
-    transfer: Color(0xFF4A45B8),
-    transferContainer: Color(0xFFECEBFA),
-    warning: Color(0xFF7D500A),
-    warningContainer: Color(0xFFFBEBCB),
-    danger: Color(0xFFB83A33),
-    onDanger: Color(0xFFFFFFFF),
-    dangerContainer: Color(0xFFFBE4E1),
-    onDangerContainer: Color(0xFF8A2621),
-    business: Color(0xFF1F5E7A),
-    businessContainer: Color(0xFFDDEBF1),
-    scrim: Color(0x8008100C),
-    shadow: Color(0x1F0B2A1F),
+    page: Palette.white,
+    group: Palette.cielo96,
+    surface: Palette.white,
+    soft: Palette.cielo94,
+    softPressed: Palette.cielo89,
+    line: Palette.cielo91,
+    lineStrong: Palette.laguna54,
+    ink: Palette.laguna17,
+    inkMuted: Palette.laguna39,
+    sky: Palette.cielo90,
+    skySoft: Palette.cielo86,
+    onSkyMuted: Palette.laguna34,
+    action: Palette.laguna26,
+    onAction: Palette.white,
+    sun: Palette.sol70,
+    onSun: Palette.laguna17,
+    sunInk: Palette.sol35,
+    ground: Palette.laguna26,
+    onGround: Palette.white,
+    terraces: [Palette.laguna49, Palette.laguna58, Palette.laguna69],
+    income: Palette.verde40,
+    incomeSoft: Palette.verde94,
+    transfer: Palette.azul37,
+    transferSoft: Palette.azul93,
+    warning: Palette.mandarina36,
+    warningSoft: Palette.mandarina94,
+    warningFill: Palette.mandarina50,
+    danger: Palette.achiote41,
+    onDanger: Palette.white,
+    dangerInk: Palette.achiote34,
+    dangerSoft: Palette.achiote92,
+    deficit: Palette.achiote65,
+    business: Palette.morado35,
+    businessSoft: Palette.morado93,
+    hues: [
+      Tint(Palette.laguna39, Palette.cielo94),
+      Tint(Palette.azul38, Palette.azul94),
+      Tint(Palette.panela36, Palette.panela94),
+      Tint(Palette.guayaba40, Palette.guayaba92),
+      Tint(Palette.mandarina38, Palette.mandarina93),
+      Tint(Palette.morado35, Palette.morado93),
+      Tint(Palette.verde41, Palette.verde95),
+    ],
+    scrim: Color(0x8007151A),
+    shadow: Color(0x290B2E36),
   );
 
-  /// Grafito casi neutro: las capas se separan por claridad (más alto, más
-  /// claro) y el verde queda solo en la marca y las acciones, sin teñir el
-  /// fondo ni las tarjetas.
+  /// Noche.
   static const dark = AppColors(
-    background: Color(0xFF121413),
-    surface: Color(0xFF1C1F1E),
-    surfaceMuted: Color(0xFF262A29),
-    surfaceSunken: Color(0xFF303533),
-    outline: Color(0xFF323836),
-    outlineStrong: Color(0xFF88928E),
-    ink: Color(0xFFF3F5F4),
-    inkMuted: Color(0xFFBFC7C3),
-    inkSubtle: Color(0xFFA0AAA6),
-    primary: Color(0xFF56BE94),
-    onPrimary: Color(0xFF06231A),
-    primaryContainer: Color(0xFF213B32),
-    onPrimaryContainer: Color(0xFFD2EEE2),
-    hero: Color(0xFF17372C),
-    onHero: Color(0xFFFFFFFF),
-    onHeroMuted: Color(0xFFC3D3CB),
-    heroAccent: Color(0xFF9BDDBE),
-    income: Color(0xFF62C79F),
-    transfer: Color(0xFFA4A8F2),
-    transferContainer: Color(0xFF2B2C48),
-    warning: Color(0xFFEBC070),
-    warningContainer: Color(0xFF3B3018),
-    danger: Color(0xFFEE8F88),
-    onDanger: Color(0xFF3A0B08),
-    dangerContainer: Color(0xFF3C2523),
-    onDangerContainer: Color(0xFFFFB8B2),
-    business: Color(0xFF8CC4DD),
-    businessContainer: Color(0xFF1B323C),
-    scrim: Color(0x99000000),
-    shadow: Color(0x66000000),
+    page: Palette.laguna09,
+    group: Palette.laguna05,
+    surface: Palette.laguna14,
+    soft: Palette.laguna19,
+    softPressed: Palette.laguna27,
+    line: Palette.laguna23,
+    lineStrong: Palette.laguna61,
+    ink: Palette.cielo97,
+    inkMuted: Palette.laguna75,
+    sky: Palette.laguna15,
+    skySoft: Palette.laguna21,
+    onSkyMuted: Palette.laguna76,
+    action: Palette.cielo90,
+    onAction: Palette.laguna17,
+    sun: Palette.sol73,
+    onSun: Palette.laguna17,
+    sunInk: Palette.sol80,
+    ground: Palette.cielo90,
+    onGround: Palette.laguna17,
+    terraces: [Palette.laguna66, Palette.laguna50, Palette.laguna37],
+    income: Palette.verde78,
+    incomeSoft: Palette.verde22,
+    transfer: Palette.azul76,
+    transferSoft: Palette.azul20,
+    warning: Palette.mandarina83,
+    warningSoft: Palette.mandarina18,
+    warningFill: Palette.mandarina83,
+    danger: Palette.achiote72,
+    onDanger: Palette.achiote12,
+    dangerInk: Palette.achiote81,
+    dangerSoft: Palette.achiote19,
+    deficit: Palette.achiote50,
+    business: Palette.morado78,
+    businessSoft: Palette.morado19,
+    hues: [
+      Tint(Palette.laguna75, Palette.laguna19),
+      Tint(Palette.azul78, Palette.azul21),
+      Tint(Palette.panela81, Palette.panela20),
+      Tint(Palette.guayaba79, Palette.guayaba20),
+      Tint(Palette.mandarina81, Palette.mandarina20),
+      Tint(Palette.morado78, Palette.morado19),
+      Tint(Palette.verde81, Palette.verde23),
+    ],
+    scrim: Color(0xA6000000),
+    shadow: Color(0x80000000),
   );
 
   @override
-  AppColors copyWith({Color? primary, Color? background}) => AppColors(
-    background: background ?? this.background,
+  AppColors copyWith({Color? page, Color? action}) => AppColors(
+    page: page ?? this.page,
+    group: group,
     surface: surface,
-    surfaceMuted: surfaceMuted,
-    surfaceSunken: surfaceSunken,
-    outline: outline,
-    outlineStrong: outlineStrong,
+    soft: soft,
+    softPressed: softPressed,
+    line: line,
+    lineStrong: lineStrong,
     ink: ink,
     inkMuted: inkMuted,
-    inkSubtle: inkSubtle,
-    primary: primary ?? this.primary,
-    onPrimary: onPrimary,
-    primaryContainer: primaryContainer,
-    onPrimaryContainer: onPrimaryContainer,
-    hero: hero,
-    onHero: onHero,
-    onHeroMuted: onHeroMuted,
-    heroAccent: heroAccent,
+    sky: sky,
+    skySoft: skySoft,
+    onSkyMuted: onSkyMuted,
+    action: action ?? this.action,
+    onAction: onAction,
+    sun: sun,
+    onSun: onSun,
+    sunInk: sunInk,
+    ground: ground,
+    onGround: onGround,
+    terraces: terraces,
     income: income,
+    incomeSoft: incomeSoft,
     transfer: transfer,
-    transferContainer: transferContainer,
+    transferSoft: transferSoft,
     warning: warning,
-    warningContainer: warningContainer,
+    warningSoft: warningSoft,
+    warningFill: warningFill,
     danger: danger,
     onDanger: onDanger,
-    dangerContainer: dangerContainer,
-    onDangerContainer: onDangerContainer,
+    dangerInk: dangerInk,
+    dangerSoft: dangerSoft,
+    deficit: deficit,
     business: business,
-    businessContainer: businessContainer,
+    businessSoft: businessSoft,
+    hues: hues,
     scrim: scrim,
     shadow: shadow,
   );
@@ -212,34 +314,43 @@ class AppColors extends ThemeExtension<AppColors> {
     if (other == null) return this;
     Color l(Color a, Color b) => Color.lerp(a, b, t)!;
     return AppColors(
-      background: l(background, other.background),
+      page: l(page, other.page),
+      group: l(group, other.group),
       surface: l(surface, other.surface),
-      surfaceMuted: l(surfaceMuted, other.surfaceMuted),
-      surfaceSunken: l(surfaceSunken, other.surfaceSunken),
-      outline: l(outline, other.outline),
-      outlineStrong: l(outlineStrong, other.outlineStrong),
+      soft: l(soft, other.soft),
+      softPressed: l(softPressed, other.softPressed),
+      line: l(line, other.line),
+      lineStrong: l(lineStrong, other.lineStrong),
       ink: l(ink, other.ink),
       inkMuted: l(inkMuted, other.inkMuted),
-      inkSubtle: l(inkSubtle, other.inkSubtle),
-      primary: l(primary, other.primary),
-      onPrimary: l(onPrimary, other.onPrimary),
-      primaryContainer: l(primaryContainer, other.primaryContainer),
-      onPrimaryContainer: l(onPrimaryContainer, other.onPrimaryContainer),
-      hero: l(hero, other.hero),
-      onHero: l(onHero, other.onHero),
-      onHeroMuted: l(onHeroMuted, other.onHeroMuted),
-      heroAccent: l(heroAccent, other.heroAccent),
+      sky: l(sky, other.sky),
+      skySoft: l(skySoft, other.skySoft),
+      onSkyMuted: l(onSkyMuted, other.onSkyMuted),
+      action: l(action, other.action),
+      onAction: l(onAction, other.onAction),
+      sun: l(sun, other.sun),
+      onSun: l(onSun, other.onSun),
+      sunInk: l(sunInk, other.sunInk),
+      ground: l(ground, other.ground),
+      onGround: l(onGround, other.onGround),
+      terraces: [
+        for (final (i, c) in terraces.indexed) l(c, other.terraces[i]),
+      ],
       income: l(income, other.income),
+      incomeSoft: l(incomeSoft, other.incomeSoft),
       transfer: l(transfer, other.transfer),
-      transferContainer: l(transferContainer, other.transferContainer),
+      transferSoft: l(transferSoft, other.transferSoft),
       warning: l(warning, other.warning),
-      warningContainer: l(warningContainer, other.warningContainer),
+      warningSoft: l(warningSoft, other.warningSoft),
+      warningFill: l(warningFill, other.warningFill),
       danger: l(danger, other.danger),
       onDanger: l(onDanger, other.onDanger),
-      dangerContainer: l(dangerContainer, other.dangerContainer),
-      onDangerContainer: l(onDangerContainer, other.onDangerContainer),
+      dangerInk: l(dangerInk, other.dangerInk),
+      dangerSoft: l(dangerSoft, other.dangerSoft),
+      deficit: l(deficit, other.deficit),
       business: l(business, other.business),
-      businessContainer: l(businessContainer, other.businessContainer),
+      businessSoft: l(businessSoft, other.businessSoft),
+      hues: [for (final (i, h) in hues.indexed) Tint.lerp(h, other.hues[i], t)],
       scrim: l(scrim, other.scrim),
       shadow: l(shadow, other.shadow),
     );

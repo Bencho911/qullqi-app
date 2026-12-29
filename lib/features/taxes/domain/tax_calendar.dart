@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -44,11 +45,54 @@ class TaxDocument {
     return two == 0 ? 100 : two;
   }
 
+  String get _last4 => number.substring(number.length - 4);
+
   /// "Cédula •••• 4821".
-  String get masked =>
-      '${type.label} •••• ${number.substring(number.length - 4)}';
+  String get masked => '${type.label} •••• $_last4';
+
+  /// Lo mismo para el lector de pantalla: "Cédula terminada en 4821".
+  String get spoken => type == TaxDocumentType.cedula
+      ? '${type.label} terminada en $_last4'
+      : '${type.label} terminado en $_last4';
 
   Map<String, dynamic> toJson() => {'type': type.name, 'number': number};
+}
+
+/// Números que tiene un NIT sin el dígito de verificación.
+const int nitLength = 9;
+
+/// El dígito de verificación de un NIT: el que va después del guion. Sirve
+/// para que la persona lo compare con el de su RUT y sepa que escribió bien.
+int verificationDigit(String nit) {
+  // Los pesos que fija la DIAN, de derecha a izquierda.
+  const weights = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+  var sum = 0;
+  for (var i = 0; i < nit.length && i < weights.length; i++) {
+    sum += int.parse(nit[nit.length - 1 - i]) * weights[i];
+  }
+  final rest = sum % 11;
+  return rest < 2 ? rest : 11 - rest;
+}
+
+/// Si parece que se escribió el NIT con el dígito de verificación pegado.
+///
+/// El de una persona es su cédula, que puede tener un número más: por eso no es
+/// seguro, y se pregunta.
+bool includesVerificationDigit(String nit) {
+  final last = nit.length - 1;
+  return (last == nitLength || last == nitLength + 1) &&
+      verificationDigit(nit.substring(0, last)) == int.parse(nit[last]);
+}
+
+/// Un NIT como se escribió ("900123456-8"): sus números y, si venía después de
+/// un guion, el dígito de verificación.
+({String number, int? check}) readNit(String text) {
+  final after = RegExp(r'-(\d?)$').firstMatch(text);
+  final number = after == null ? text : text.substring(0, after.start);
+  return (
+    number: number.replaceAll(RegExp(r'\D'), ''),
+    check: int.tryParse(after?.group(1) ?? ''),
+  );
 }
 
 enum ObligationKind { renta, retencion, pila, prima, cesantias, intereses }
@@ -99,6 +143,16 @@ DateTime _addBusinessDays(DateTime from, int n) {
   return d;
 }
 
+/// Hasta cuándo se declara la renta en [year], según los dos últimos dígitos
+/// ([TaxDocument.order]): de agosto a octubre, de a dos por día.
+DateTime _incomeTaxDue(int year, int order) =>
+    _addBusinessDays(nthBusinessDay(year, 8, 8), (order - 1) ~/ 2);
+
+/// Si en [now] se declara la renta del año pasado: hasta que se le vence a la
+/// última cédula. Después, la que sigue es la de este año.
+bool declaresLastYear(DateTime now) =>
+    !dateOnly(now).isAfter(_incomeTaxDue(now.year, 100));
+
 /// Calendario de referencia según tu documento.
 ///
 /// Sigue la mecánica de la DIAN (el día lo decide el último dígito o los dos
@@ -113,10 +167,9 @@ List<Obligation> buildTaxCalendar({
   final today = dateOnly(now);
   final out = <Obligation>[];
 
-  // Renta de personas naturales: agosto a octubre, de a dos dígitos por día.
+  // Renta de personas naturales.
   for (final year in [now.year, now.year + 1]) {
-    final start = nthBusinessDay(year, 8, 8);
-    final due = _addBusinessDays(start, (document.order - 1) ~/ 2);
+    final due = _incomeTaxDue(year, document.order);
     if (!due.isBefore(today)) {
       out.add(
         Obligation(
@@ -144,7 +197,8 @@ List<Obligation> buildTaxCalendar({
           Obligation(
             kind: ObligationKind.retencion,
             title: 'Retención en la fuente',
-            detail: 'Mes anterior',
+            detail:
+                'Lo retenido en ${Dates.month(DateTime(m.year, m.month - 1))}',
             due: retention,
           ),
         );
@@ -222,9 +276,19 @@ List<Obligation> buildTaxCalendar({
 /// Tarifa del gravamen a los movimientos financieros: 4 por mil.
 const int gmfPerThousand = 4;
 
+/// Unidad de Valor Tributario en pesos (Resolución DIAN 000238 de 2025). Cambia
+/// cada enero: hay que agregar la del año nuevo.
+const Map<int, int> uvtByYear = {2026: 52374};
+
+/// Lo que una cuenta marcada como exenta puede mover al mes sin 4x1000, en
+/// millones de pesos. En UVT (son 350) no le dice nada a nadie.
+int gmfExemptMillions(int year) {
+  final uvt = uvtByYear[year] ?? uvtByYear.values.last;
+  return 350 * uvt ~/ 1000000;
+}
+
 /// Cuánto se estima que pagaste del 4x1000 en el mes. Sin descontar la cuenta
-/// exenta (hasta 350 UVT al mes), que depende de que la hayas marcado en tu
-/// banco.
+/// exenta, que depende de que la hayas marcado en tu banco.
 @immutable
 class GmfEstimate {
   const GmfEstimate({required this.base, required this.estimated});
@@ -238,7 +302,7 @@ class GmfEstimate {
     final base = all
         .where(
           (t) =>
-              t.kind == TransactionKind.expense &&
+              t.isExpense &&
               debitAccountIds.contains(t.accountId) &&
               t.ownership.visibleIn(scope) &&
               t.date.year == now.year &&
@@ -248,7 +312,8 @@ class GmfEstimate {
     return GmfEstimate(base: base, estimated: base * gmfPerThousand ~/ 1000);
   }
 
-  /// Lo que salió de tus cuentas (no de tarjetas) en el mes.
+  /// Lo que salió de bancos y billeteras (no de tarjetas ni en efectivo) en el
+  /// mes.
   final int base;
   final int estimated;
 }
@@ -267,18 +332,18 @@ class YearSummary {
     required this.health,
   });
 
+  /// El de [year] o, si no se dice, el del año en curso.
   factory YearSummary.of(
     List<Transaction> all, {
     required Scope scope,
     required DateTime now,
+    int? year,
   }) {
+    final wanted = year ?? now.year;
     final inYear = all.where(
-      (t) =>
-          t.date.year == now.year &&
-          t.ownership.visibleIn(scope) &&
-          !t.needsReview,
+      (t) => t.date.year == wanted && t.ownership.visibleIn(scope),
     );
-    final incomes = inYear.where((t) => t.kind == TransactionKind.income);
+    final incomes = inYear.where((t) => t.isIncome);
     final byCat = <String, int>{};
     for (final t in incomes) {
       byCat[t.categoryId] = (byCat[t.categoryId] ?? 0) + t.amount;
@@ -286,17 +351,13 @@ class YearSummary {
     final ranked = byCat.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return YearSummary(
-      year: now.year,
+      year: wanted,
       income: incomes.fold(0, (s, t) => s + t.amount),
       incomeByCategory: [
         for (final e in ranked) (Categories.byId(e.key), e.value),
       ],
       health: inYear
-          .where(
-            (t) =>
-                t.kind == TransactionKind.expense &&
-                t.categoryId == Categories.health.id,
-          )
+          .where((t) => t.isExpense && t.categoryId == Categories.health.id)
           .fold(0, (s, t) => s + t.amount),
     );
   }
@@ -307,4 +368,7 @@ class YearSummary {
   /// De mayor a menor.
   final List<(Category, int)> incomeByCategory;
   final int health;
+
+  /// No hay nada que sirva para declararlo.
+  bool get isEmpty => income == 0 && health == 0;
 }

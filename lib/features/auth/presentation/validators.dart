@@ -3,6 +3,9 @@
 abstract final class Validate {
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
 
+  /// Largo mínimo de la contraseña.
+  static const int minPassword = 8;
+
   static String? name(String v) => v.trim().split(RegExp(r'\s+')).length < 2
       ? 'Escribe tu nombre y tu apellido.'
       : null;
@@ -16,22 +19,33 @@ abstract final class Validate {
   }
 
   static String? password(String v) =>
-      v.length < 8 ? 'Usa al menos 8 caracteres.' : null;
+      v.length < minPassword ? 'Usa al menos $minPassword caracteres.' : null;
 
   /// Celular colombiano: 10 dígitos que empiezan por 3.
   static String? phone(String v) {
-    final digits = v.replaceAll(RegExp(r'\D'), '');
+    final digits = phoneDigits(v);
+    if (digits.isEmpty) return 'Escribe tu celular.';
     if (digits.length != 10 || !digits.startsWith('3')) {
       return 'Son 10 dígitos y empiezan por 3.';
     }
     return null;
   }
 
-  /// "3105550142" → "310 555 0142".
-  static String formatPhone(String v) {
+  /// Los dígitos del celular, sin el 57 si se pegó con él: "+57 310 555 0142"
+  /// → "3105550142".
+  static String phoneDigits(String v) {
     final d = v.replaceAll(RegExp(r'\D'), '');
-    if (d.length != 10) return v;
-    return '${d.substring(0, 3)} ${d.substring(3, 6)} ${d.substring(6)}';
+    return d.length > 10 && d.startsWith('57') ? d.substring(2) : d;
+  }
+
+  /// "3105550142" → "310 555 0142". También sirve a medio escribir.
+  static String formatPhone(String v) {
+    final d = phoneDigits(v);
+    if (d.length > 10) return v;
+    return [
+      for (final (from, to) in const [(0, 3), (3, 6), (6, 10)])
+        if (d.length > from) d.substring(from, d.length < to ? d.length : to),
+    ].join(' ');
   }
 }
 

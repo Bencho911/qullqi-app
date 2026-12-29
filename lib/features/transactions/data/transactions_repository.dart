@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/data/live_stream.dart';
+import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -15,17 +17,35 @@ abstract interface class TransactionsRepository {
   /// Guarda cambios de clasificación (categoría, ámbito, nota, tipo).
   Future<void> update(Transaction transaction);
 
+  /// Guarda muchos cambios en un solo envío (una regla, una cuenta que pasa al
+  /// negocio). Quedan todos o ninguno.
+  Future<void> updateAll(List<Transaction> changed);
+
   /// Borra un movimiento registrado a mano.
   Future<void> delete(String id);
 
-  /// Agrega un movimiento nuevo (manual o de un traslado).
+  /// Borra muchos en un solo envío (lo que trajo un extracto). Se borran todos
+  /// o ninguno.
+  Future<void> deleteAll(Set<String> ids);
+
+  /// Agrega un movimiento nuevo (manual o de un traslado). Con un id que ya
+  /// está, lo reemplaza: repetir el envío no lo duplica.
   Future<void> add(Transaction transaction);
+
+  /// Agrega muchos de una vez (un extracto). Entran todos o ninguno y, como en
+  /// [add], con un id que ya está lo reemplaza: reintentar no los repite.
+  /// [onProgress] dice cuántos van.
+  Future<void> addAll(
+    List<Transaction> transactions, {
+    void Function(int done)? onProgress,
+  });
 }
 
 final transactionsRepositoryProvider = Provider<TransactionsRepository>((ref) {
   final repo = MockTransactionsRepository(
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
+    demo: ref.watch(demoDataProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -36,8 +56,11 @@ final transactionsProvider = StreamProvider<List<Transaction>>(
 );
 
 class MockTransactionsRepository implements TransactionsRepository {
-  MockTransactionsRepository({required this.now, required this.latency})
-    : _items = _seed(now());
+  MockTransactionsRepository({
+    required this.now,
+    required this.latency,
+    bool demo = true,
+  }) : _items = demo ? _seed(now()) : const [];
 
   final DateTime Function() now;
   final Duration latency;
@@ -62,6 +85,16 @@ class MockTransactionsRepository implements TransactionsRepository {
   }
 
   @override
+  Future<void> updateAll(List<Transaction> changed) async {
+    if (changed.isEmpty) return;
+    await Future<void>.delayed(latency ~/ 2);
+    final byId = {for (final t in changed) t.id: t};
+    // Un solo cambio: la app se recalcula una vez, no una por movimiento.
+    _items = [for (final t in _items) byId[t.id] ?? t];
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  @override
   Future<void> delete(String id) async {
     final target = _items.where((t) => t.id == id).firstOrNull;
     if (target == null) return;
@@ -74,9 +107,48 @@ class MockTransactionsRepository implements TransactionsRepository {
   }
 
   @override
+  Future<void> deleteAll(Set<String> ids) async {
+    final targets = _items.where((t) => ids.contains(t.id));
+    if (targets.isEmpty) return;
+    if (targets.any((t) => !t.canDelete)) {
+      throw StateError('Los movimientos del banco no se pueden borrar.');
+    }
+    await Future<void>.delayed(latency ~/ 2);
+    _items = _items.where((t) => !ids.contains(t.id)).toList();
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  @override
   Future<void> add(Transaction transaction) async {
     await Future<void>.delayed(latency ~/ 2);
-    _items = [transaction, ..._items]..sort((a, b) => b.date.compareTo(a.date));
+    _items = [
+      transaction,
+      for (final t in _items)
+        if (t.id != transaction.id) t,
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    _changes.add(List.unmodifiable(_items));
+  }
+
+  /// Cuántos viajan en cada envío al servidor.
+  static const int _batch = 50;
+
+  @override
+  Future<void> addAll(
+    List<Transaction> transactions, {
+    void Function(int done)? onProgress,
+  }) async {
+    for (var sent = 0; sent < transactions.length; sent += _batch) {
+      await Future<void>.delayed(latency ~/ 2);
+      onProgress?.call(math.min(sent + _batch, transactions.length));
+    }
+    // Un solo cambio al final: la app se recalcula una vez, no una por
+    // renglón.
+    final ids = {for (final t in transactions) t.id};
+    _items = [
+      ...transactions,
+      for (final t in _items)
+        if (!ids.contains(t.id)) t,
+    ]..sort((a, b) => b.date.compareTo(a.date));
     _changes.add(List.unmodifiable(_items));
   }
 
@@ -84,9 +156,14 @@ class MockTransactionsRepository implements TransactionsRepository {
 
   static List<Transaction> _seed(DateTime now) {
     final today = dateOnly(now);
-    DateTime at(int daysAgo, int h, int m) => today
-        .subtract(Duration(days: daysAgo))
-        .add(Duration(hours: h, minutes: m));
+    // Abierta por la mañana, lo que sería de esta tarde es de ayer.
+    DateTime at(int daysAgo, int h, int m) {
+      final date = DateTime(today.year, today.month, today.day - daysAgo, h, m);
+      return date.isAfter(now)
+          ? DateTime(date.year, date.month, date.day - 1, h, m)
+          : date;
+    }
+
     Transaction t(
       String id,
       String title,
@@ -218,13 +295,14 @@ class MockTransactionsRepository implements TransactionsRepository {
       ),
       t(
         't12',
-        'Arriendo septiembre',
+        'Arriendo ${Dates.month(DateTime(now.year, now.month - 1))}',
         1200000,
         e,
         'bancolombia',
         Categories.home,
         p,
-        DateTime(now.year, now.month - 1, 28, 8, 30),
+        // Lejos del que vence en unos días: parecería que ya se pagó.
+        DateTime(now.year, now.month - 1, now.day < 8 ? 20 : 28, 8, 30),
       ),
       t(
         't13',
@@ -234,7 +312,13 @@ class MockTransactionsRepository implements TransactionsRepository {
         'bancolombia',
         Categories.fees,
         p,
-        DateTime(now.year, now.month - 1, 30, 11),
+        // El 30, o el último en febrero.
+        DateTime(
+          now.year,
+          now.month - 1,
+          math.min(30, DateTime(now.year, now.month, 0).day),
+          11,
+        ),
       ),
       t(
         't10',

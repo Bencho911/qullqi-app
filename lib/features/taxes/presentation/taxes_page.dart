@@ -1,297 +1,261 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'dart:async';
 
-import 'package:inti/app/routes.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:inti/app/freshness.dart';
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/format/dates.dart';
-import 'package:inti/core/money/money.dart';
-import 'package:inti/core/scope/scope_provider.dart';
+import 'package:inti/core/format/sentences.dart';
 import 'package:inti/core/session/session.dart';
-import 'package:inti/core/theme/app_theme.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
 import 'package:inti/core/widgets/widgets.dart';
-import 'package:inti/features/accounts/data/accounts_repository.dart';
-import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
+import 'package:inti/features/taxes/data/taxes_view.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
-import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/taxes/presentation/tax_document_sheet.dart';
+import 'package:inti/features/taxes/presentation/widgets/tax_dates.dart';
 
-/// Días antes de la fecha en que se marca como cercana.
-const int _soonDays = 7;
-
-IconData _iconOf(ObligationKind k) => switch (k) {
-  ObligationKind.renta => Icons.description_outlined,
-  ObligationKind.retencion => Icons.receipt_long_outlined,
-  ObligationKind.pila => Icons.health_and_safety_outlined,
-  ObligationKind.prima => Icons.card_giftcard_outlined,
-  ObligationKind.cesantias => Icons.savings_outlined,
-  ObligationKind.intereses => Icons.percent_rounded,
-};
-
-/// Impuestos y obligaciones: tus fechas, el 4x1000 y el resumen para la renta.
-class TaxesPage extends ConsumerStatefulWidget {
+/// Impuestos: qué fecha sigue, el calendario, el 4x1000 y lo que sirve para la
+/// renta. Todo son referencias, y la pantalla lo dice.
+class TaxesPage extends ConsumerWidget {
   const TaxesPage({super.key});
 
-  @override
-  ConsumerState<TaxesPage> createState() => _TaxesPageState();
-}
-
-class _TaxesPageState extends ConsumerState<TaxesPage> {
-  final _number = TextEditingController();
-  TaxDocumentType _type = TaxDocumentType.cedula;
-  bool _tried = false;
+  static const String _title = 'Impuestos';
 
   @override
-  void dispose() {
-    _number.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    setState(() => _tried = true);
-    final doc = TaxDocument(type: _type, number: _number.text);
-    if (!doc.isValid) return;
-    await ref.read(taxDocumentProvider.notifier).save(doc);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final doc = ref.watch(taxDocumentProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final document = ref.watch(taxDocumentProvider);
+    final view = ref.watch(taxesViewProvider);
+    final now = ref.watch(nowProvider);
     final hasBusiness = ref.watch(currentUserProvider).hasBusiness;
-    final now = ref.watch(clockProvider)();
-    final scope = ref.watch(scopeProvider);
-    final txs = ref.watch(transactionsProvider).value ?? const [];
-    final accounts = ref.watch(accountsProvider).value ?? const [];
-    final invoices = ref.watch(invoicesProvider).value;
-    final iva = invoices == null || !hasBusiness
-        ? null
-        : BusinessMonth.of(invoices, txs, now).iva;
-    final obligations = doc == null
-        ? const <Obligation>[]
-        : buildTaxCalendar(document: doc, now: now, hasBusiness: hasBusiness);
-    final gmf = GmfEstimate.of(
-      txs,
-      debitAccountIds: {
-        for (final a in accounts)
-          if (!a.isCard) a.id,
-      },
-      scope: scope,
+
+    // Las fechas se saben sin esperar a nadie; solo los montos dependen de las
+    // cuentas, los movimientos y las facturas.
+    final dates = taxDates(
+      obligations: document == null
+          ? const []
+          : buildTaxCalendar(
+              document: document,
+              now: now,
+              hasBusiness: hasBusiness,
+            ),
+      hasBusiness: hasBusiness,
       now: now,
+      iva: view.value?.iva,
     );
-    final year = YearSummary.of(txs, scope: scope, now: now);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Impuestos y obligaciones')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.xs,
-            AppSpace.gutter,
-            AppSpace.xxl,
-          ),
-          children: [
-            const QBanner(
-              tone: BannerTone.info,
-              title: 'Fechas de referencia',
-              message:
-                  'La DIAN publica las fechas exactas cada año. Confírmalas en '
-                  'dian.gov.co antes de actuar.',
-            ),
-            const SizedBox(height: AppSpace.lg),
-            if (doc == null) _documentForm(context) else _documentRow(doc),
-            const SizedBox(height: AppSpace.xl),
-            const SectionHeader('Lo que viene'),
-            const SizedBox(height: AppSpace.xs),
-            if (doc == null)
-              const SectionNote('Agrega tu documento para ver tus fechas.')
-            else
-              QCard(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-                child: Column(
-                  children: [
-                    if (iva != null) ...[
-                      SettingsRow(
-                        leading: const IconTile(
-                          icon: Icons.account_balance_outlined,
-                        ),
-                        title: 'IVA de ${iva.label}',
-                        subtitle:
-                            '${Dates.dueLabel(iva.due, now)} · '
-                            '${Dates.dayMonth(iva.due)} · estimado '
-                            '${Cop.format(iva.toPay)}',
-                        onTap: () => context.push(Routes.iva),
-                      ),
-                      const Divider(),
-                    ],
-                    for (final (i, o) in obligations.indexed) ...[
-                      if (i > 0) const Divider(),
-                      _ObligationRow(obligation: o, now: now),
-                    ],
-                  ],
-                ),
-              ),
-            const SizedBox(height: AppSpace.xl),
-            const SectionHeader('4x1000 de este mes'),
-            const SizedBox(height: AppSpace.xs),
-            QCard(
-              child: Column(
-                children: [
-                  DetailLine('Salió de tus cuentas', Cop.format(gmf.base)),
-                  DetailLine(
-                    'Pagaste de 4x1000, aprox.',
-                    Cop.format(gmf.estimated),
-                    emphasis: true,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            Text(
-              'Si marcaste una cuenta como exenta en tu banco, pagas menos: '
-              'la exención cubre hasta 350 UVT al mes.',
-              style: context.text.bodySmall,
-            ),
-            const SizedBox(height: AppSpace.xl),
-            SectionHeader('Resumen para tu renta de ${year.year}'),
-            const SizedBox(height: AppSpace.xs),
-            QCard(
-              child: Column(
-                children: [
-                  DetailLine('Ingresos del año', Cop.format(year.income)),
-                  for (final (cat, amount) in year.incomeByCategory.take(3))
-                    DetailLine('· ${cat.name}', Cop.format(amount)),
-                  DetailLine('Gastos en salud', Cop.format(year.health)),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            Text(
-              'Es un apoyo con lo que ves en Inti. Para declarar usa tus '
-              'certificados de ingresos y retenciones.',
-              style: context.text.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _documentForm(BuildContext context) {
-    final invalid = _tried && _number.text.length < 5;
-    return QCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Para armar tu calendario necesitamos tu documento: los últimos '
-            'dígitos deciden tus fechas.',
-            style: context.text.bodyMedium,
-          ),
-          const SizedBox(height: AppSpace.md),
-          SegmentedButton<TaxDocumentType>(
-            showSelectedIcon: false,
-            segments: [
-              for (final t in TaxDocumentType.values)
-                ButtonSegment(value: t, label: Text(t.label)),
-            ],
-            selected: {_type},
-            onSelectionChanged: (s) => setState(() => _type = s.first),
-          ),
-          const SizedBox(height: AppSpace.md),
-          TextField(
-            controller: _number,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(12),
-            ],
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: 'Número de ${_type.label.toLowerCase()}',
-              helperText: _type == TaxDocumentType.nit
-                  ? 'Sin dígito de verificación ni puntos.'
-                  : 'Sin puntos ni espacios.',
-              errorText: invalid ? 'Escribe al menos 5 dígitos.' : null,
+    final sources = taxSources(hasBusiness: hasBusiness);
+    void retry() => retryAll(ref, sources);
+    return AppPage.sky(
+      title: _title,
+      header: NextTaxDate(date: dates.firstOrNull, now: now),
+      children: [
+        FreshnessNotice(sources),
+        if (dates.isEmpty)
+          const _AskDocument()
+        else ...[
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpace.md),
+            child: TrustNote(
+              'Son fechas de referencia. La DIAN publica las exactas cada año: '
+              'confirma la tuya en dian.gov.co.',
+              icon: AppIcons.info,
             ),
           ),
-          const SizedBox(height: AppSpace.md),
-          QButton(label: 'Guardar documento', onPressed: _save),
+          TaxDatesSection(
+            dates: dates,
+            now: now,
+            missingDocument: document == null,
+          ),
         ],
-      ),
-    );
-  }
-
-  Widget _documentRow(TaxDocument doc) {
-    return QCard(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-      child: SettingsRow(
-        icon: Icons.badge_outlined,
-        title: doc.masked,
-        subtitle: 'Tu calendario sale de este documento',
-        trailing: QButton.text(
-          label: 'Cambiar',
-          onPressed: () async {
-            await ref.read(taxDocumentProvider.notifier).clear();
-            if (mounted) setState(_number.clear);
-          },
+        if (document != null) _Document(document),
+        Padding(
+          padding: EdgeInsets.only(top: view.failed ? AppSpace.lg : 0),
+          child: AsyncView<TaxesView>(
+            section: true,
+            value: view,
+            what: 'tus cifras de impuestos',
+            onRetry: retry,
+            loading: Padding(
+              padding: const EdgeInsets.only(top: AppSpace.section),
+              child: SkeletonRows(onRetry: retry),
+            ),
+            builder: (figures) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _FourPerThousand(
+                  gmf: figures.gmf,
+                  now: now,
+                  whose: _whose(hasBusiness, hidden: figures.hiddenInGmf),
+                ),
+                for (final year in figures.years)
+                  _IncomeTax(
+                    year: year.summary,
+                    now: now,
+                    whose: _whose(hasBusiness, hidden: year.hidden),
+                    // Lo que vale para todos se dice una vez, debajo del
+                    // último.
+                    note: year == figures.years.last,
+                    sameAsLast: year.hidden == figures.years.last.hidden,
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _ObligationRow extends StatelessWidget {
-  const _ObligationRow({required this.obligation, required this.now});
+/// De quién es la plata que suman las cifras. No dependen de la vista ni de si
+/// el negocio está oculto, porque la renta y el 4x1000 son de la persona: se
+/// dice para que nadie las compare con las del Inicio.
+String? _whose(bool hasBusiness, {required bool hidden}) => hasBusiness
+    ? 'Suma toda tu plata, la personal y la del negocio.'
+    : hidden
+    ? 'Suma también lo de tu negocio, que tienes oculto.'
+    : null;
 
-  final Obligation obligation;
+/// Sin ninguna fecha: para qué se pide el documento y cómo darlo.
+class _AskDocument extends StatelessWidget {
+  const _AskDocument();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: AppSpace.side.copyWith(top: AppSpace.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionNote(
+          'Los últimos números de tu cédula o NIT deciden el día de cada '
+          'fecha.',
+          padding: EdgeInsets.zero,
+        ),
+        const SizedBox(height: AppSpace.md),
+        AppButton(
+          label: 'Agregar mi cédula o NIT',
+          onPressed: () => unawaited(askTaxDocument(context)),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Document extends StatelessWidget {
+  const _Document(this.document);
+
+  final TaxDocument document;
+
+  @override
+  Widget build(BuildContext context) => Section(
+    title: 'Tu documento',
+    children: [
+      RowTile(
+        leading: const LeadingIcon(AppIcons.identity),
+        title: document.masked,
+        subtitle: 'Sus últimos números deciden el día de cada fecha',
+        semanticLabel: '${document.spoken}. Cambiar documento',
+        onTap: () => unawaited(askTaxDocument(context)),
+      ),
+    ],
+  );
+}
+
+/// Lo que hay que saber de una cifra, empezando por de quién es (ver
+/// [_whose]).
+class _FigureNote extends StatelessWidget {
+  const _FigureNote(this.whose, this.text);
+
+  final String? whose;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SectionNote(sentences([?whose, text]));
+}
+
+class _FourPerThousand extends StatelessWidget {
+  const _FourPerThousand({
+    required this.gmf,
+    required this.now,
+    required this.whose,
+  });
+
+  final GmfEstimate gmf;
   final DateTime now;
 
+  /// Ver [_whose].
+  final String? whose;
+
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final o = obligation;
-    final days = daysBetween(now, o.due);
-    final detail =
-        '${o.detail} · ${Dates.dayMonth(o.due)}'
-        '${o.ifEmployer ? ' · si tienes empleados' : ''}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      child: MergeSemantics(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IconTile(icon: _iconOf(o.kind)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    o.title,
-                    style: AppTypography.body.copyWith(
-                      color: c.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(detail, style: context.text.bodySmall),
-                  const SizedBox(height: AppSpace.xxs),
-                  StatusPill(
-                    Dates.dueLabel(o.due, now),
-                    tone: days <= _soonDays
-                        ? PillTone.warning
-                        : PillTone.neutral,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => Section(
+    title: '4x1000 de ${Dates.month(now)}',
+    children: [
+      FactList(
+        children: [
+          FactRow.money('Salió de tus cuentas', gmf.base),
+          FactRow.money('Te cobraron cerca de', gmf.estimated, emphasis: true),
+        ],
       ),
-    );
-  }
+      _FigureNote(
+        whose,
+        'Si marcaste una cuenta como exenta en tu banco, es menos: ahí no te '
+        'cobran hasta unos \$${gmfExemptMillions(now.year)} millones al mes.',
+      ),
+    ],
+  );
+}
+
+class _IncomeTax extends StatelessWidget {
+  const _IncomeTax({
+    required this.year,
+    required this.now,
+    required this.whose,
+    required this.note,
+    required this.sameAsLast,
+  });
+
+  final YearSummary year;
+  final DateTime now;
+
+  /// Ver [_whose].
+  final String? whose;
+
+  /// Lleva la explicación.
+  final bool note;
+
+  /// [whose] es la misma del último, que ya la dice.
+  final bool sameAsLast;
+
+  /// "La renta de 2027" también es la que se presenta en 2027, que es la de
+  /// 2026: mientras se declara esa, cada año se nombra por lo que es.
+  String get _title => !declaresLastYear(now)
+      ? 'Para tu renta de ${year.year}'
+      : year.year < now.year
+      ? 'Para declarar ${year.year}'
+      : 'Lo que va de ${year.year}';
+
+  @override
+  Widget build(BuildContext context) => Section(
+    title: _title,
+    children: [
+      FactList(
+        children: [
+          for (final (category, amount) in year.incomeByCategory.take(3))
+            FactRow.money(category.name, amount),
+          FactRow.money('Ingresos del año', year.income, emphasis: true),
+          FactRow.money('Gastos en salud', year.health),
+        ],
+      ),
+      if (note)
+        _FigureNote(
+          whose,
+          'Es una ayuda con lo que hay en Inti, no una declaración: para '
+          'declarar usa tus certificados de ingresos y retenciones.',
+        )
+      else if (whose != null && !sameAsLast)
+        SectionNote(whose!),
+    ],
+  );
 }

@@ -8,6 +8,9 @@
 #     de Siri. EXPERIMENTAL: lo nativo no se pudo probar en Windows, así que la
 #     primera corrida puede pedir ajustes (mira el log).
 #
+# Los dos usan la versión de Flutter con la que se probó todo. La 3.50 retira los
+# componentes de Material que trae y pide cambios: subirla es una tarea aparte.
+#
 # Cuando haya cuenta de Apple Developer, estos flujos se reemplazan por uno que
 # firma y sube a TestFlight.
 workflows:
@@ -16,7 +19,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
-      flutter: stable
+      flutter: 3.47.7
       xcode: latest
       cocoapods: default
     scripts:
@@ -38,7 +41,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 40
     environment:
-      flutter: stable
+      flutter: 3.47.7
       xcode: latest
       cocoapods: default
     scripts:

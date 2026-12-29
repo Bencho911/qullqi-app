@@ -1,112 +1,187 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/format/dates.dart';
+import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/domain/transaction_filter.dart';
 import 'package:inti/features/transactions/presentation/transactions_controller.dart';
+import 'package:inti/features/transactions/presentation/widgets/list_states.dart';
 
-/// Hoja de filtros. Trabaja sobre un borrador: nada cambia en la lista hasta
-/// tocar "Ver resultados".
-Future<void> showFilterSheet(
-  BuildContext context,
-  WidgetRef ref,
-  TransactionsView view,
-) async {
-  final result = await showQSheet<TransactionFilter>(
+/// Hoja de filtros. Trabaja sobre un borrador: la lista no cambia hasta tocar
+/// "Ver 12 movimientos", que ya dice cuántos quedan. Cerrarla los deja como
+/// estaban (devuelve `null`).
+Future<TransactionFilter?> showFilterSheet(
+  BuildContext context, {
+  required TransactionsSource source,
+  required TransactionFilter filter,
+  required List<Account> accounts,
+  bool showOwnership = false,
+}) {
+  final draft = ValueNotifier(filter);
+  return showAppSheet<TransactionFilter>(
     context,
     title: 'Filtros',
-    builder: (context) => _FilterBody(view: view),
+    builder: (context) => ValueListenableBuilder(
+      valueListenable: draft,
+      builder: (context, f, _) => _Options(
+        filter: f,
+        now: source.now,
+        accounts: accounts,
+        showOwnership: showOwnership,
+        onChanged: (next) => draft.value = next,
+      ),
+    ),
+    footer: (context) => ValueListenableBuilder(
+      valueListenable: draft,
+      builder: (context, f, _) => _Actions(
+        count: source.matching(f).length,
+        canClear: f.sheetCount > 0,
+        onApply: () => Navigator.of(context).pop(f),
+        onClear: () => draft.value = f.copyWith(
+          range: DateRange.month,
+          accountIds: const {},
+          categoryIds: const {},
+        ),
+      ),
+    ),
   );
-  if (result != null) ref.read(transactionFilterProvider.notifier).set(result);
 }
 
-class _FilterBody extends StatefulWidget {
-  const _FilterBody({required this.view});
+class _Options extends StatelessWidget {
+  const _Options({
+    required this.filter,
+    required this.now,
+    required this.accounts,
+    required this.showOwnership,
+    required this.onChanged,
+  });
 
-  final TransactionsView view;
+  final TransactionFilter filter;
+  final DateTime now;
+  final List<Account> accounts;
 
-  @override
-  State<_FilterBody> createState() => _FilterBodyState();
-}
-
-class _FilterBodyState extends State<_FilterBody> {
-  late TransactionFilter _draft = widget.view.filter;
-
-  Set<String> _toggle(Set<String> s, String id) =>
-      s.contains(id) ? ({...s}..remove(id)) : {...s, id};
+  /// Marca las del negocio, cuando se ven junto a las personales.
+  final bool showOwnership;
+  final ValueChanged<TransactionFilter> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final accounts = widget.view.accounts
-        .where((a) => a.ownership.visibleIn(widget.view.scope))
-        .toList();
-
-    Widget section(String title, List<Widget> chips) => Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(title),
-          const SizedBox(height: AppSpace.xs),
-          Wrap(spacing: AppSpace.xs, runSpacing: AppSpace.xs, children: chips),
-        ],
-      ),
-    );
-
+    final f = filter;
+    final month = Dates.month(f.monthOn(now));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        section('Período', [
-          for (final r in DateRange.values)
-            ChoiceChip(
-              label: Text(r.label),
-              selected: _draft.range == r,
-              onSelected: (_) =>
-                  setState(() => _draft = _draft.copyWith(range: r)),
-            ),
-        ]),
-        section('Cuentas', [
-          for (final a in accounts)
-            FilterChip(
-              // Selección múltiple: la marca de verificación no depende solo
-              // del color.
-              showCheckmark: true,
-              label: Text(a.shortName),
-              selected: _draft.accountIds.contains(a.id),
-              onSelected: (_) => setState(
-                () => _draft = _draft.copyWith(
-                  accountIds: _toggle(_draft.accountIds, a.id),
+        _Group(
+          title: 'Cuándo',
+          child: ChoiceChips<DateRange>(
+            selected: f.range,
+            options: [
+              for (final r in DateRange.values)
+                Choice(
+                  r,
+                  r == DateRange.month
+                      ? '${month[0].toUpperCase()}${month.substring(1)}'
+                      : r.label,
                 ),
-              ),
-            ),
-        ]),
-        section('Categorías', [
-          for (final cat in Categories.pickable)
-            FilterChip(
-              showCheckmark: true,
-              avatar: Icon(cat.icon, size: AppSize.iconSm),
-              label: Text(cat.name),
-              selected: _draft.categoryIds.contains(cat.id),
-              onSelected: (_) => setState(
-                () => _draft = _draft.copyWith(
-                  categoryIds: _toggle(_draft.categoryIds, cat.id),
-                ),
-              ),
-            ),
-        ]),
-        QButton(
-          label: 'Ver resultados',
-          onPressed: () => Navigator.of(context).pop(_draft),
+            ],
+            onSelected: (r) => onChanged(f.copyWith(range: r)),
+          ),
         ),
-        const SizedBox(height: AppSpace.xs),
-        // Mismo efecto que "Quitar filtros" de la lista: vuelve a empezar.
-        QButton.secondary(
-          label: 'Quitar filtros',
-          onPressed: () => Navigator.of(context).pop(const TransactionFilter()),
+        if (accounts.length > 1)
+          _Group(
+            title: 'Cuentas',
+            child: MultiChips<String>(
+              selected: f.accountIds,
+              options: [
+                for (final a in accounts)
+                  Choice(
+                    a.id,
+                    showOwnership && a.ownership == Ownership.business
+                        ? '${a.shortName}, negocio'
+                        : a.shortName,
+                  ),
+              ],
+              onChanged: (ids) => onChanged(f.copyWith(accountIds: ids)),
+            ),
+          ),
+        _Group(
+          title: 'Categorías',
+          child: MultiChips<String>(
+            selected: f.categoryIds,
+            options: [
+              for (final c in Categories.pickable)
+                Choice(c.id, c.name, icon: c.icon),
+            ],
+            onChanged: (ids) => onChanged(f.copyWith(categoryIds: ids)),
+          ),
         ),
       ],
     );
   }
+}
+
+class _Group extends StatelessWidget {
+  const _Group({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpace.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(header: true, child: FieldLabel(title, spoken: true)),
+        child,
+      ],
+    ),
+  );
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.count,
+    required this.canClear,
+    required this.onApply,
+    required this.onClear,
+  });
+
+  final int count;
+  final bool canClear;
+  final VoidCallback onApply;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (canClear) ...[
+        AppButton.text(
+          label: 'Quitar filtros',
+          expand: true,
+          onPressed: onClear,
+        ),
+        const SizedBox(height: AppSpace.xxs),
+      ],
+      // Se anuncia cada vez que cambia: es la respuesta a lo que se eligió.
+      MergeSemantics(
+        child: Semantics(
+          liveRegion: true,
+          child: AppButton(
+            label: count > 0
+                ? 'Ver ${movementsLabel(count)}'
+                : canClear
+                ? 'Nada con estos filtros'
+                : 'Aplicar',
+            onPressed: count == 0 && canClear ? null : onApply,
+          ),
+        ),
+      ),
+    ],
+  );
 }

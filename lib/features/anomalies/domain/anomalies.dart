@@ -43,6 +43,7 @@ class Anomaly {
     required this.kind,
     required this.transaction,
     this.reference,
+    this.twin,
   });
 
   final AnomalyKind kind;
@@ -50,6 +51,9 @@ class Anomaly {
 
   /// Lo normal en ese comercio (solo [AnomalyKind.unusual]).
   final int? reference;
+
+  /// El otro cobro igual (solo [AnomalyKind.duplicate]).
+  final Transaction? twin;
 
   String get id => '${kind.name}:${transaction.id}';
 }
@@ -63,34 +67,49 @@ int _median(List<int> values) {
 /// Revisa los gastos recientes en busca de duplicados, montos fuera de lo
 /// normal y comisiones del banco. Del más reciente al más antiguo.
 List<Anomaly> detectAnomalies(List<Transaction> all, DateTime now) {
-  final expenses = all
-      .where((t) => t.kind == TransactionKind.expense && !t.needsReview)
-      .toList();
+  final expenses = all.where((t) => t.isExpense).toList();
   final found = <Anomaly>[];
+  // El nombre de cada comercio se saca una sola vez: por cada par de
+  // movimientos, con un año de datos la pantalla se queda quieta.
+  final keys = <String, String>{};
+  String keyOf(Transaction t) => keys[t.title] ??= recurringKey(t.title);
+  late final byKey = () {
+    final groups = <String, List<Transaction>>{};
+    for (final t in expenses) {
+      (groups[keyOf(t)] ??= []).add(t);
+    }
+    return groups;
+  }();
+  final tomorrow = dayAfter(now);
+  final feesSince = dayAfter(now, -bankFeeRecentDays);
+  final since = dayAfter(now, -anomalyRecentDays);
   for (final t in expenses) {
-    final age = daysBetween(t.date, now);
-    if (age < 0) continue;
-    final key = recurringKey(t.title);
+    // Lo que anotó la persona no es un cobro: nadie se lo cobró dos veces.
+    if (t.source == TransactionSource.manual) continue;
+    if (t.date.isBefore(feesSince) || !t.date.isBefore(tomorrow)) continue;
+    final key = keyOf(t);
 
-    final isFee = _feeWords.any(normalizeForSearch(t.title).contains);
-    if (isFee && age <= bankFeeRecentDays) {
+    if (_feeWords.any(normalizeForSearch(t.title).contains)) {
       found.add(Anomaly(kind: AnomalyKind.bankFee, transaction: t));
       continue;
     }
-    if (age > anomalyRecentDays || key.isEmpty) continue;
+    if (t.date.isBefore(since) || key.isEmpty) continue;
 
-    final others = expenses.where(
-      (u) => u.id != t.id && recurringKey(u.title) == key,
-    );
-    final isDuplicate = others.any(
-      (u) =>
-          u.accountId == t.accountId &&
-          u.amount == t.amount &&
-          u.date.isBefore(t.date) &&
-          t.date.difference(u.date).inHours <= duplicateWindowHours,
-    );
-    if (isDuplicate) {
-      found.add(Anomaly(kind: AnomalyKind.duplicate, transaction: t));
+    final others = (byKey[key] ?? const []).where((u) => u.id != t.id);
+    final twin = others
+        .where(
+          (u) =>
+              u.source != TransactionSource.manual &&
+              u.accountId == t.accountId &&
+              u.amount == t.amount &&
+              u.date.isBefore(t.date) &&
+              t.date.difference(u.date).inHours <= duplicateWindowHours,
+        )
+        .firstOrNull;
+    if (twin != null) {
+      found.add(
+        Anomaly(kind: AnomalyKind.duplicate, transaction: t, twin: twin),
+      );
       continue;
     }
 

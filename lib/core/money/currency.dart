@@ -35,6 +35,25 @@ abstract final class ExchangeRates {
 
 final NumberFormat _grouped = NumberFormat('#,##0', 'es_CO');
 
-/// "USD 250" o "EUR 1.200".
-String formatForeign(int amount, Currency c) =>
-    '${c.code} ${_grouped.format(amount)}';
+/// La plata en otra moneda, con centavos si los hay: "USD 1.200", "USD 20,50",
+/// "−USD 20". Con [signed], lo que entra lleva su "+".
+String foreignText(double amount, Currency c, {bool signed = false}) {
+  final cents = (amount.abs() * 100).round();
+  final whole = _grouped.format(cents ~/ 100);
+  final rest = cents % 100;
+  final figure = rest == 0 ? whole : '$whole,${'$rest'.padLeft(2, '0')}';
+  final sign = cents == 0
+      ? ''
+      : amount < 0
+      ? '−'
+      : signed
+      ? '+'
+      : '';
+  return '$sign${c.code} $figure';
+}
+
+/// Lo mismo para el lector de pantalla: "menos 20,50 dólares".
+String foreignSpoken(double amount, Currency c) {
+  final figure = foreignText(amount.abs(), c).substring(c.code.length + 1);
+  return '${amount < 0 ? 'menos ' : ''}$figure ${c.label.toLowerCase()}';
+}

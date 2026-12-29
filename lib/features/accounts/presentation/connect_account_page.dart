@@ -1,25 +1,51 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
-import 'package:inti/core/theme/app_theme.dart';
-import 'package:inti/core/theme/app_tokens.dart';
-import 'package:inti/core/theme/app_typography.dart';
+import 'package:inti/core/async/combine.dart';
+import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
+import 'package:inti/core/feel/haptics.dart';
+import 'package:inti/core/net/connection.dart';
+import 'package:inti/core/scope/scope.dart';
+import 'package:inti/core/scope/scope_provider.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
-import 'package:inti/features/transactions/domain/transaction_filter.dart';
+import 'package:inti/features/accounts/presentation/account_request.dart';
+import 'package:inti/features/accounts/presentation/data_age.dart';
+import 'package:inti/features/accounts/presentation/widgets/connect_account_steps.dart';
+import 'package:inti/features/accounts/presentation/widgets/connect_steps.dart';
+import 'package:inti/features/accounts/presentation/widgets/institution_list.dart';
 
-enum _Step { pick, consent, connecting, done, failed }
+enum _Step {
+  /// Buscar y elegir el banco.
+  pick,
 
-/// Conectar (o reconectar) una cuenta por Open Finance:
-/// elegir entidad → permisos → conectando → listo o error.
+  /// De quién es la plata y qué se autoriza.
+  consent,
+  connecting,
+  done,
+  failed,
+
+  /// Se dejó de esperar: puede que sí haya quedado.
+  unknown,
+}
+
+/// Conectar un banco: elegirlo, entender el permiso y ver el resultado.
+///
+/// Con [reconnectAccountId] renueva un permiso vencido y es más corto: no
+/// vuelve a preguntar lo que ya se sabe.
+///
+/// Si la abrió un formulario que necesita una cuenta ([AccountRequest]), al
+/// terminar vuelve a él con la cuenta.
 class ConnectAccountPage extends ConsumerStatefulWidget {
   const ConnectAccountPage({super.key, this.reconnectAccountId});
 
-  /// Si viene, se renueva el permiso de esa cuenta (sin elegir entidad).
   final String? reconnectAccountId;
 
   @override
@@ -27,298 +53,388 @@ class ConnectAccountPage extends ConsumerStatefulWidget {
 }
 
 class _ConnectAccountPageState extends ConsumerState<ConnectAccountPage> {
-  _Step _step = _Step.pick;
-  Institution? _institution;
-  String _query = '';
-  bool _accepted = false;
-  bool _payments = false;
-  String? _error;
-  Account? _created;
+  late final AccountRequest? _request = AccountRequest.of(context);
 
-  bool get _isReconnect => widget.reconnectAccountId != null;
+  /// La cuenta cuyo permiso se renueva: la que pidió quien abrió la pantalla o
+  /// la que se tocó en la lista.
+  late String? _reconnectId = widget.reconnectAccountId;
+  late _Step _step = _reconnectId == null ? _Step.pick : _Step.consent;
+
+  Institution? _bank;
+  String _query = '';
+
+  /// Empieza en la parte que se está viendo: quien conecta desde Negocio
+  /// espera ver la cuenta ahí.
+  late Ownership _ownership = ref.read(scopeProvider) == Scope.business
+      ? Ownership.business
+      : Ownership.personal;
+  bool _payments = false;
+  bool _accepted = false;
+  bool _tried = false;
+
+  final _call = BankCall();
+
+  /// El número de esta conexión: reintentar no la duplica, ni salir y volver a
+  /// pedirla.
+  String? _requestId;
+
+  /// Las que ya estaban al pedir la conexión: una nueva del mismo banco es la
+  /// que se estaba esperando. `null` si no se sabía cuáles había: ahí ninguna
+  /// se puede dar por nueva.
+  Set<String>? _before;
+
+  /// Por qué falló, si se sabe. Sin eso tampoco se sabe si alcanzó a quedar.
+  String? _reason;
+  String? _connectedId;
+
+  bool get _fromList => widget.reconnectAccountId == null;
 
   @override
-  void initState() {
-    super.initState();
-    if (_isReconnect) _step = _Step.consent;
+  void dispose() {
+    _call.dispose();
+    super.dispose();
   }
 
-  Account? get _reconnecting => ref
-      .read(accountsProvider)
-      .value
-      ?.where((a) => a.id == widget.reconnectAccountId)
-      .firstOrNull;
+  Account? _find(String? id) =>
+      ref.watch(accountsProvider).value?.where((a) => a.id == id).firstOrNull;
 
-  String get _name =>
-      _institution?.name ?? _reconnecting?.institution ?? 'tu banco';
+  RequestKey get _key => ref.read(connectKeyProvider('cuenta ${_bank?.id}'));
 
-  Future<void> _connect() async {
-    setState(() => _step = _Step.connecting);
-    final repo = ref.read(accountsRepositoryProvider);
-    try {
-      if (_isReconnect) {
-        await repo.reconnect(widget.reconnectAccountId!);
-      } else {
-        _created = await repo.connect(_institution!, payments: _payments);
-      }
-      if (mounted) setState(() => _step = _Step.done);
-    } on ConnectionFailure catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.message;
-          _step = _Step.failed;
-        });
-      }
-    } on Object {
-      if (mounted) {
-        setState(() {
-          _error = 'Se perdió la conexión. No se guardó nada.';
-          _step = _Step.failed;
-        });
-      }
+  void _choose(Institution bank) => setState(() {
+    _bank = bank;
+    _requestId = _key.of(
+      [
+        for (final a in ref.read(accountsProvider).value ?? const <Account>[])
+          if (!a.isManual && a.institution == bank.name) a.id,
+      ].join(' '),
+    );
+    _payments = false;
+    _accepted = false;
+    _tried = false;
+    _step = _Step.consent;
+  });
+
+  void _renew(Account account) => setState(() {
+    _reconnectId = account.id;
+    _step = _Step.consent;
+  });
+
+  void _backToList() => setState(() {
+    _reconnectId = null;
+    _step = _Step.pick;
+  });
+
+  /// Agregarla a mano, con lo que ya se sabe de ella. Si se arrepiente, vuelve
+  /// aquí y la búsqueda sigue puesta.
+  Future<void> _byHand({Institution? bank, String? name}) async {
+    final id = await context.push<String>(
+      Routes.manualAccount,
+      extra: AccountRequest(
+        name: name,
+        kind: bank?.kind ?? (name == null ? null : AccountKind.savings),
+        ownership: _ownership,
+        quiet: _request != null,
+      ),
+    );
+    if (id == null || !mounted) return;
+    _request == null
+        ? context.finishTo(Routes.account(id))
+        : context.finish(id);
+  }
+
+  void _connect(String name) {
+    // Un segundo toque no abre otra conexión.
+    if (_step == _Step.connecting) return;
+    final reconnect = _reconnectId;
+    if (reconnect == null && !_accepted) {
+      setState(() => _tried = true);
+      return revealErrors(context);
     }
+    if (!ref.read(onlineProvider)) return _fail('No tienes internet.');
+    _before = ref.read(accountsProvider).value?.map((a) => a.id).toSet();
+    setState(() {
+      _step = _Step.connecting;
+      _reason = null;
+    });
+    final repo = ref.read(accountsRepositoryProvider);
+    unawaited(
+      _call.run<String>(
+        reconnect == null
+            ? _ask(repo)
+            : () async {
+                await repo.reconnect(reconnect);
+                return reconnect;
+              },
+        onDone: _succeed,
+        onFailed: (e) => _fail(e is ConnectionFailure ? e.message : null),
+        onLimit: _giveUp,
+        onAway: tellFromAway(
+          context,
+          name,
+          key: reconnect == null ? _key : null,
+        ),
+      ),
+    );
   }
+
+  /// La conexión nueva, con lo que se respondió hasta ahora: mientras el banco
+  /// contesta se puede elegir otro.
+  Future<String> Function() _ask(AccountsRepository repo) {
+    final (bank, id) = (_bank!, _requestId);
+    final (ownership, payments, key) = (_ownership, _payments, _key);
+    final mine = ++key.asked;
+    return () async {
+      final account = await repo.connect(
+        bank,
+        payments: payments,
+        ownership: ownership,
+        requestId: id,
+      );
+      // Si ya la había pedido con otras respuestas, valen las últimas, aunque
+      // ya no esté mirando.
+      if (mine != key.asked) return account.id;
+      if (account.ownership != ownership) {
+        await repo.setOwnership(account.id, ownership);
+      }
+      if (account.paymentsEnabled && !payments) {
+        await repo.setPaymentsEnabled(account.id, enabled: false);
+      }
+      return account.id;
+    };
+  }
+
+  void _succeed(String id) {
+    // Pudo saberse antes, al volver a pedir las cuentas.
+    if (_step == _Step.done) return;
+    _key.renew();
+    Haptics.success();
+    setState(() {
+      _connectedId = id;
+      _step = _Step.done;
+    });
+  }
+
+  void _fail(String? reason) {
+    Haptics.failure();
+    setState(() {
+      _reason = reason;
+      _step = _Step.failed;
+    });
+  }
+
+  /// Deja de esperar: se acabó el tiempo, lo pidió la persona o tocó "atrás".
+  /// La única forma de saber cómo quedó es volver a pedir las cuentas.
+  void _giveUp() {
+    if (_step != _Step.connecting) return;
+    _call.giveUp();
+    ref.invalidate(accountsProvider);
+    setState(() => _step = _Step.unknown);
+  }
+
+  /// No se sabía si quedó y la cuenta apareció: sí quedó.
+  void _onAccounts(List<Account> all) {
+    if (_step != _Step.unknown) return;
+    final id = _reconnectId;
+    final before = _before;
+    final found = all.where(
+      (a) => id != null
+          ? a.id == id && a.status == ConnectionStatus.connected
+          : before != null &&
+                !before.contains(a.id) &&
+                !a.isManual &&
+                a.institution == _bank?.name,
+    );
+    if (found.isNotEmpty) _succeed(found.first.id);
+  }
+
+  void _onBack() => switch (_step) {
+    _Step.connecting => _giveUp(),
+    _Step.consent => _backToList(),
+    _Step.done => context.finish(_connectedId),
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
-    final body = switch (_step) {
-      _Step.pick => _pick(context),
-      _Step.consent => _consent(context),
-      _Step.connecting => _connecting(context),
-      _Step.done => _done(context),
-      _Step.failed => _failed(context),
-    };
+    final waiting = _request != null;
+    ref.listen(accountsProvider, (_, next) {
+      if (next.value case final all?) _onAccounts(all);
+    });
     return PopScope(
-      // Mientras conecta no se sale; desde los permisos, "atrás" vuelve a la
-      // lista (salvo al reconectar, que empieza ahí).
-      canPop:
-          _step != _Step.connecting &&
-          !(_step == _Step.consent && !_isReconnect),
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step == _Step.consent) {
-          setState(() => _step = _Step.pick);
-        }
+      canPop: switch (_step) {
+        // Salir sin más dejaría a la persona sin saber cómo quedó.
+        _Step.connecting => false,
+        // "Atrás" vuelve a la lista de bancos.
+        _Step.consent => !_fromList,
+        // La cuenta ya existe: cerrar también la entrega.
+        _Step.done => !waiting,
+        _ => true,
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: _step == _Step.consent && !_isReconnect
-              ? BackButton(onPressed: () => setState(() => _step = _Step.pick))
-              : _step == _Step.connecting
-              ? const SizedBox.shrink()
-              : const CloseButton(),
-          title: Text(switch (_step) {
-            _Step.pick => 'Conectar cuenta',
-            _Step.consent => _isReconnect ? 'Reconectar $_name' : _name,
-            _ => '',
-          }),
-        ),
-        body: SafeArea(
-          child: AnimatedSwitcher(
-            duration: AppMotion.of(context, AppMotion.standard),
-            child: KeyedSubtree(key: ValueKey(_step), child: body),
-          ),
-        ),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: StepSwitcher(
+        step: _step,
+        child: _reconnectId == null ? _connectNew() : _reconnect(),
       ),
     );
   }
 
-  Widget _pick(BuildContext context) {
-    final q = normalizeForSearch(_query);
-    final list = Institutions.all
-        .where((i) => q.isEmpty || normalizeForSearch(i.name).contains(q))
-        .toList();
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
+  Widget _connectNew() {
+    final bank = _bank;
+    return switch (_step) {
+      _Step.pick => InstitutionList(
+        query: _query,
+        onQuery: (q) => setState(() => _query = q),
+        onPick: _choose,
+        onReconnect: _renew,
+        onByHand: _byHand,
       ),
-      children: [
-        TextField(
-          onChanged: (v) => setState(() => _query = v),
-          textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            labelText: 'Busca tu banco o billetera',
-            prefixIcon: Icon(Icons.search_rounded),
-          ),
+      _Step.consent => AccountConsent(
+        bank: bank!,
+        ownership: _ownership,
+        onOwnership: (o) => setState(() => _ownership = o),
+        payments: _payments,
+        onPayments: (v) => setState(() => _payments = v),
+        accepted: _accepted,
+        onAccepted: (v) => setState(() => _accepted = v),
+        tried: _tried,
+        onConnect: () => _connect(bank.name),
+      ),
+      _Step.connecting => ConnectWait(source: bank!.name, onGiveUp: _giveUp),
+      _Step.done => AccountConnected(
+        account: _find(_connectedId),
+        title: 'Conectamos ${bank!.name}',
+        message: 'Su saldo ya cuenta en tu patrimonio.',
+        onAnother: _backToList,
+        onUse: _use,
+      ),
+      _Step.failed => ConnectOutcome(
+        state: StateView(
+          mood: StateMood.error,
+          title: 'No pudimos conectar ${bank!.name}',
+          message: switch (_reason) {
+            final reason? => '$reason No se guardó nada.',
+            null =>
+              'Puede ser tu internet o una falla nuestra. Si lo intentas otra '
+                  'vez, no queda repetida.',
+          },
+          actionLabel: 'Reintentar',
+          onAction: () => _connect(bank.name),
+          secondaryLabel: 'Agregarla a mano',
+          onSecondary: () => _byHand(bank: bank, name: bank.name),
         ),
-        const SizedBox(height: AppSpace.md),
-        if (list.isEmpty)
-          SectionNote('No encontramos «$_query». Puedes agregarla a mano.')
-        else
-          for (final i in list)
-            SettingsRow(
-              leading: InitialsAvatar(i.badge),
-              title: i.name,
-              subtitle: i.description,
-              enabled: i.available,
-              trailing: i.available ? null : const StatusPill('Muy pronto'),
-              onTap: () => setState(() {
-                _institution = i;
-                _payments = false;
-                _accepted = false;
-                _step = _Step.consent;
-              }),
-            ),
-        const SizedBox(height: AppSpace.md),
-        OptionRow(
-          icon: Icons.edit_outlined,
-          title: 'Agregar cuenta a mano',
-          subtitle: 'Si tu entidad no aparece o no tiene conexión',
-          onTap: () => context.pushReplacement(Routes.manualAccount),
-        ),
-      ],
+      ),
+      _Step.unknown => _unknown(
+        bank!.name,
+        check: 'Mira en Cuentas si ya está antes de conectarla otra vez.',
+        checkInForm: 'Si quedó, la verás al elegir la cuenta.',
+      ),
+    };
+  }
+
+  /// Volver con la cuenta al formulario que la espera; `null` si no hay uno.
+  VoidCallback? get _use =>
+      _request == null ? null : () => context.finish(_connectedId);
+
+  /// A dónde ir a mirar cómo quedó. Con un formulario a medias debajo no se va
+  /// a Cuentas: se perdería.
+  String get _checkLabel =>
+      _request == null ? 'Ver tus cuentas' : 'Volver a lo que hacías';
+
+  void _check() =>
+      _request == null ? context.go(Routes.accounts) : context.finish();
+
+  Widget _unknown(
+    String name, {
+    required String check,
+    required String checkInForm,
+  }) {
+    final waiting = _request != null;
+    return ConnectUnknown(
+      message: '$name no alcanzó a responder. ${waiting ? checkInForm : check}',
+      checkLabel: _checkLabel,
+      onCheck: _check,
+      onRetry: () => _connect(name),
+      retryFirst: waiting,
     );
   }
 
-  Widget _consent(BuildContext context) {
-    final c = context.colors;
-    final supportsPayments = _institution?.supportsPayments ?? !_isReconnect;
-    Widget permission(IconData icon, String title, String detail) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-      child: MergeSemantics(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _reconnect() {
+    final accounts = ref.watch(accountsProvider);
+    final account = _find(_reconnectId);
+    if (account == null) {
+      if (!accounts.hasValue && !accounts.failed) {
+        return AppPage(
+          title: 'Reconectar',
+          modal: true,
           children: [
-            IconTile(
-              icon: icon,
-              background: c.primaryContainer,
-              foreground: c.onPrimaryContainer,
-            ),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: context.text.titleSmall),
-                  Text(detail, style: context.text.bodySmall),
-                ],
-              ),
+            LoadingRows(
+              what: 'esta cuenta',
+              count: 2,
+              onRetry: () => ref.invalidate(accountsProvider),
             ),
           ],
-        ),
-      ),
-    );
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.gutter,
-        AppSpace.xs,
-        AppSpace.gutter,
-        AppSpace.xl,
-      ),
-      children: [
-        Text(
-          _isReconnect
-              ? 'Tu permiso con $_name venció. Renuévalo para volver a ver '
-                    'tus saldos de hoy.'
-              : 'Inti va a pedirle a $_name permiso para leer tu '
-                    'información. Esto es lo que verás:',
-          style: AppTypography.body.copyWith(color: c.inkMuted),
-        ),
-        const SizedBox(height: AppSpace.md),
-        permission(
-          Icons.account_balance_wallet_outlined,
-          'Saldos',
-          'Para calcular cuánto puedes gastar de verdad.',
-        ),
-        permission(
-          Icons.receipt_long_outlined,
-          'Movimientos de los últimos 12 meses',
-          'Para ordenarlos y detectar traslados y suscripciones.',
-        ),
-        permission(
-          Icons.visibility_off_outlined,
-          'Nunca tus claves',
-          'Entras en $_name y autorizas un permiso que puedes revocar.',
-        ),
-        if (!_isReconnect && supportsPayments) ...[
-          const SizedBox(height: AppSpace.sm),
-          QCard(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: SwitchRow(
-              title: 'Permitir mover plata (opcional)',
-              subtitle:
-                  'Para pagar tarjetas y pasar plata entre tus cuentas. Cada '
-                  'movimiento pide tu huella o PIN.',
-              value: _payments,
-              onChanged: (v) => setState(() => _payments = v),
+        );
+      }
+      return AppPage.sky(
+        title: 'Reconectar',
+        modal: true,
+        header: const SizedBox.shrink(),
+        children: [
+          AsyncView(
+            value: accounts,
+            what: 'esta cuenta',
+            onRetry: () => ref.invalidate(accountsProvider),
+            builder: (_) => StateView(
+              mood: StateMood.nothing,
+              title: 'Esta cuenta ya no está en Inti',
+              message: 'Puede que la hayas quitado.',
+              actionLabel: _checkLabel,
+              onAction: _check,
             ),
           ),
         ],
-        const SizedBox(height: AppSpace.md),
-        CheckRow(
-          value: _accepted,
-          onChanged: (v) => setState(() => _accepted = v),
-          label:
-              'Autorizo a Inti a consultar mi información financiera según '
-              'la Ley 1581 de Habeas Data.',
-        ),
-        const SizedBox(height: AppSpace.md),
-        QButton(
-          label: 'Continuar a $_name',
-          onPressed: _accepted ? _connect : null,
-        ),
-        if (!_accepted)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.xs),
-            child: Text(
-              'Marca la autorización para continuar.',
-              textAlign: TextAlign.center,
-              style: context.text.bodySmall,
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _connecting(BuildContext context) => BusyMessage(
-    title: 'Conectando con $_name',
-    message: 'Traemos tus saldos y movimientos. Toma unos segundos.',
-  );
-
-  Widget _done(BuildContext context) {
-    final c = context.colors;
-    final created = _created;
-    return MessageBody(
-      child: EmptyState(
-        icon: Icons.check_rounded,
-        celebrate: true,
-        iconBackground: c.primaryContainer,
-        iconColor: c.onPrimaryContainer,
-        title: _isReconnect ? '$_name está al día' : '$_name quedó conectada',
-        message: _isReconnect
-            ? 'Renovamos el permiso y actualizamos tus saldos.'
-            : 'Ya ves tus saldos y los movimientos de los últimos 12 meses.',
-        actionLabel: created == null ? 'Cerrar' : 'Ver la cuenta',
-        onAction: () => created == null
-            ? context.pop()
-            : context.pushReplacement(Routes.account(created.id)),
-        secondaryLabel: created == null ? null : 'Conectar otra',
-        onSecondary: () => setState(() {
-          _institution = null;
-          _created = null;
-          _step = _Step.pick;
-        }),
+      );
+    }
+    final name = account.institution;
+    final seen = account.isCard ? 'lo que debes' : 'el saldo';
+    return switch (_step) {
+      _Step.connecting => ConnectWait(source: name, onGiveUp: _giveUp),
+      _Step.done => AccountConnected(
+        account: account,
+        title: 'Reconectamos $name',
+        message: 'Ya ves $seen de hoy.',
+        onUse: _use,
       ),
-    );
-  }
-
-  Widget _failed(BuildContext context) {
-    final c = context.colors;
-    return MessageBody(
-      child: EmptyState(
-        icon: Icons.link_off_rounded,
-        iconBackground: c.dangerContainer,
-        iconColor: c.onDangerContainer,
-        title: 'No pudimos conectar $_name',
-        message: _error ?? 'Inténtalo de nuevo en unos minutos.',
-        actionLabel: 'Reintentar',
-        onAction: _connect,
-        secondaryLabel: 'Agregar cuenta a mano',
-        onSecondary: () => context.pushReplacement(Routes.manualAccount),
+      _Step.failed => ConnectOutcome(
+        state: StateView(
+          mood: StateMood.error,
+          title: 'No pudimos reconectar $name',
+          message:
+              '${_reason ?? 'Puede ser tu internet o una falla nuestra.'} '
+              'Sigues viendo $seen '
+              '${dataAge(account.lastSync, ref.watch(nowProvider))}.',
+          actionLabel: 'Reintentar',
+          onAction: () => _connect(name),
+          secondaryLabel: 'Ahora no',
+          onSecondary: () => context.finish(),
+        ),
       ),
-    );
+      _Step.unknown => _unknown(
+        name,
+        check: 'En Cuentas se ve si el permiso sigue vencido.',
+        checkInForm: 'Al elegir la cuenta se ve si el permiso sigue vencido.',
+      ),
+      // Llegó por un aviso viejo: ya no hay nada que reconectar.
+      _ when account.status != ConnectionStatus.needsReconnect =>
+        AccountConnected(
+          account: account,
+          title: '$name ya está conectada',
+          message: 'No tienes que hacer nada.',
+          onUse: _request == null ? null : () => context.finish(account.id),
+        ),
+      _ => ReconnectAccount(account: account, onConnect: () => _connect(name)),
+    };
   }
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inti/app/shell/bottom_bar.dart';
 
 /// Contraste WCAG 2.x entre dos colores opacos.
 double contrast(Color a, Color b) {
@@ -24,6 +25,7 @@ bool _dimmed(Element element) {
   element.visitAncestorElements((a) {
     final w = a.widget;
     if (w is Opacity && w.opacity < 1) dimmed = true;
+    if (w is FadeTransition && w.opacity.value < 1) dimmed = true;
     return !dimmed;
   });
   return dimmed;
@@ -31,7 +33,7 @@ bool _dimmed(Element element) {
 
 /// ¿Está el elemento en una ruta tapada por otra (también en navegadores
 /// anidados, como las pestañas bajo una hoja del navegador raíz)?
-bool _covered(BuildContext context) {
+bool isCovered(BuildContext context) {
   BuildContext? c = context;
   while (c != null) {
     final route = ModalRoute.of(c);
@@ -42,10 +44,27 @@ bool _covered(BuildContext context) {
   return false;
 }
 
+/// Dónde está la barra de pestañas: en iPhone flota y tapa lo que pasa por
+/// debajo.
+Rect? _floatingBar() {
+  final bar = find.byType(AppBottomBar).evaluate().firstOrNull?.renderObject;
+  return bar is RenderBox && bar.hasSize
+      ? MatrixUtils.transformRect(
+          bar.getTransformTo(null),
+          Offset.zero & bar.size,
+        )
+      : null;
+}
+
+/// Los íconos son glifos de uso privado de una fuente, no texto.
+bool isIconText(String s) =>
+    s.runes.every((r) => r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000);
+
 void _spans(InlineSpan span, TextStyle? inherited, void Function(TextStyle) f) {
   if (span is! TextSpan) return;
   final style = inherited?.merge(span.style) ?? span.style;
-  if ((span.text?.trim().isNotEmpty ?? false) && style != null) f(style);
+  final text = span.text?.trim() ?? '';
+  if (text.isNotEmpty && !isIconText(text) && style != null) f(style);
   for (final child in span.children ?? const <InlineSpan>[]) {
     _spans(child, style, f);
   }
@@ -56,10 +75,15 @@ void _spans(InlineSpan span, TextStyle? inherited, void Function(TextStyle) f) {
 ///
 /// - Color del texto: el que declara su estilo (no el borde suavizado).
 /// - Fondo: el color más frecuente en los píxeles del rectángulo del texto,
-///   medido sobre la pantalla dibujada (sirve con cualquier widget).
+///   medido sobre la pantalla dibujada (sirve con cualquier widget). El de la
+///   propia letra no cuenta: sobre un vidrio borroso cada píxel del fondo es
+///   distinto y ganaría ella.
 ///
 /// Texto grande (≥ 24 px, o ≥ 18,66 px en negrita) exige 3:1; el resto 4,5:1.
 /// Se omiten textos atenuados o transparentes (WCAG exime los deshabilitados).
+///
+/// Un texto que está en la pantalla y no se ve, porque algo se pinta encima,
+/// también es una falla: su rectángulo es de un solo color.
 Future<void> expectTextContrast(WidgetTester tester) async {
   final view = tester.binding.renderViews.first;
   final layer = view.debugLayer! as OffsetLayer;
@@ -70,7 +94,8 @@ Future<void> expectTextContrast(WidgetTester tester) async {
   // La imagen puede venir en píxeles físicos: se escala cada rectángulo.
   final scale = w / view.size.width;
 
-  Color? background(Rect logical) {
+  /// El fondo de un texto, y si la letra se ve sobre él.
+  ({Color color, bool plain})? background(Rect logical, Color text) {
     final r = Rect.fromLTRB(
       logical.left * scale,
       logical.top * scale,
@@ -89,31 +114,51 @@ Future<void> expectTextContrast(WidgetTester tester) async {
       }
     }
     if (counts.isEmpty) return null;
+    final plain = counts.length == 1;
+    // La letra no llena la mitad de su rectángulo: si lo hace, es que tiene el
+    // color del fondo y no se ve.
+    final letter = text.toARGB32() << 8 & 0xffffffff | 0xff;
+    final all = counts.values.fold(0, (sum, n) => sum + n);
+    if ((counts[letter] ?? 0) * 2 < all) counts.remove(letter);
     final top1 = counts.entries.reduce((a, b) => a.value >= b.value ? a : b);
     final v = top1.key;
-    return Color.fromARGB(255, v >> 24 & 0xff, v >> 16 & 0xff, v >> 8 & 0xff);
+    return (
+      color: Color.fromARGB(255, v >> 24 & 0xff, v >> 16 & 0xff, v >> 8 & 0xff),
+      plain: plain,
+    );
   }
 
   final failures = <String>[];
+  final bar = _floatingBar();
   for (final e in find.byType(RichText).evaluate()) {
     final rich = e.widget as RichText;
     final box = e.renderObject;
     if (box is! RenderBox || !box.hasSize || box.size.isEmpty) continue;
     if (_dimmed(e)) continue;
     // Lo que queda detrás de una hoja o diálogo está tapado e inactivo.
-    if (_covered(e)) continue;
+    if (isCovered(e)) continue;
     final rect = MatrixUtils.transformRect(
       box.getTransformTo(null),
       Offset.zero & box.size,
     );
     if (!(Offset.zero & view.size).overlaps(rect)) continue;
-    final bg = background(rect);
-    if (bg == null) continue;
+    if (bar != null &&
+        bar.overlaps(rect) &&
+        e.findAncestorWidgetOfExactType<AppBottomBar>() == null) {
+      continue;
+    }
     _spans(rich.text, null, (style) {
       final color = style.color;
       if (color == null || color.a < 1) return;
-      // Los íconos son glifos de una fuente de íconos, no texto.
-      if (style.fontFamily == 'MaterialIcons') return;
+      final behind = background(rect, color);
+      if (behind == null) return;
+      final bg = behind.color;
+      // Uno que se asoma por el borde sí puede mostrar solo su aire.
+      final whole = rect.top >= 0 && rect.bottom <= view.size.height;
+      if (behind.plain && whole) {
+        failures.add('"${rich.text.toPlainText()}" no se ve: tapado con $bg');
+        return;
+      }
       final size = style.fontSize ?? 14;
       final bold = (style.fontWeight?.value ?? 400) >= 700;
       final large = size >= 24 || (bold && size >= 18.66);

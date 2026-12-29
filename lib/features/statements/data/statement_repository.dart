@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:inti/core/clock/clock.dart';
@@ -7,13 +10,16 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
 import 'package:inti/features/statements/domain/statement.dart';
+import 'package:inti/features/statements/domain/statement_cells.dart';
+import 'package:inti/features/statements/domain/statement_table.dart';
 import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Abre el selector de archivos del teléfono.
 abstract interface class StatementPicker {
-  /// `null` si la persona cerró el selector sin elegir.
+  /// `null` si la persona cerró el selector sin elegir. Lanza
+  /// [StatementException] si el archivo es tan grande que ni se puede abrir.
   Future<StatementFile?> pick();
 }
 
@@ -32,34 +38,49 @@ class DeviceStatementPicker implements StatementPicker {
       allowedExtensions: StatementFormat.extensions,
     );
     if (file == null) return null;
-    final bytes = await file.xFile.readAsBytes();
-    return StatementFile(name: file.name, bytes: bytes);
+    // Antes de traerlo a la memoria: un video de 3 GB tumbaría la app.
+    if ((await file.length() ?? 0) > maxStatementBytes) {
+      throw const StatementException(StatementProblem.tooLarge);
+    }
+    return StatementFile(name: file.name, bytes: await file.readAsBytes());
   }
 }
 
 /// Convierte un extracto en renglones.
 abstract interface class StatementReader {
-  Future<List<StatementLine>> read(StatementFile file);
+  /// [password] es la clave de un PDF protegido: se usa para abrirlo y no se
+  /// guarda. Sin ella, uno protegido lanza [StatementProblem.protected]; si no
+  /// es, [StatementProblem.wrongPassword].
+  Future<StatementReading> read(StatementFile file, {String? password});
 }
 
-final statementReaderProvider = Provider<StatementReader>(
-  (ref) => DefaultStatementReader(
+final statementReaderProvider = Provider<StatementReader>((ref) {
+  final now = ref.watch(clockProvider);
+  return DefaultStatementReader(
+    now: now,
     server: MockServerStatementReader(
-      now: ref.watch(clockProvider),
+      now: now,
       latency: ref.watch(mockLatencyProvider),
     ),
-  ),
-);
+  );
+});
+
+/// Desde este tamaño, leerlo aquí mismo dejaría la pantalla quieta.
+const int _heavy = 256 * 1024;
+
+StatementReading _readCsv((Uint8List, DateTime) file) =>
+    readStatementText(decodeStatementText(file.$1), now: file.$2);
 
 /// El CSV se lee en el teléfono. El PDF y el Excel van al servidor, que
 /// tiene los lectores de cada banco.
 class DefaultStatementReader implements StatementReader {
-  const DefaultStatementReader({required this.server});
+  const DefaultStatementReader({required this.now, required this.server});
 
+  final DateTime Function() now;
   final StatementReader server;
 
   @override
-  Future<List<StatementLine>> read(StatementFile file) async {
+  Future<StatementReading> read(StatementFile file, {String? password}) async {
     final format = file.format;
     if (format == null) {
       throw const StatementException(StatementProblem.unsupported);
@@ -70,15 +91,19 @@ class DefaultStatementReader implements StatementReader {
     if (file.bytes.isEmpty) {
       throw const StatementException(StatementProblem.noMovements);
     }
-    return switch (format) {
-      StatementFormat.csv => parseCsvStatement(decodeStatementText(file.bytes)),
-      StatementFormat.excel || StatementFormat.pdf => await server.read(file),
-    };
+    if (format != StatementFormat.csv) {
+      return await server.read(file, password: password);
+    }
+    final job = (file.bytes, now());
+    return file.bytes.length < _heavy
+        ? _readCsv(job)
+        : await compute(_readCsv, job);
   }
 }
 
 /// Lector del servidor simulado: devuelve movimientos de ejemplo del mes
-/// pasado. Un PDF cifrado se rechaza como lo haría el servidor.
+/// pasado. Un PDF cifrado pide su clave como lo haría el servidor; para probar,
+/// cualquiera de cuatro caracteres o más lo abre.
 class MockServerStatementReader implements StatementReader {
   MockServerStatementReader({required this.now, required this.latency});
 
@@ -86,16 +111,21 @@ class MockServerStatementReader implements StatementReader {
   final Duration latency;
 
   @override
-  Future<List<StatementLine>> read(StatementFile file) async {
+  Future<StatementReading> read(StatementFile file, {String? password}) async {
     await Future<void>.delayed(latency * 3);
     // Los PDF cifrados declaran /Encrypt en su diccionario.
     if (file.format == StatementFormat.pdf &&
-        String.fromCharCodes(file.bytes).contains('/Encrypt')) {
-      throw const StatementException(StatementProblem.protected);
+        String.fromCharCodes(file.bytes).contains('/Encrypt') &&
+        (password?.length ?? 0) < 4) {
+      throw StatementException(
+        password == null
+            ? StatementProblem.protected
+            : StatementProblem.wrongPassword,
+      );
     }
     final today = dateOnly(now());
     DateTime ago(int d) => today.subtract(Duration(days: d));
-    return [
+    return StatementReading([
       StatementLine(date: ago(34), description: 'Arriendo', amount: -1200000),
       StatementLine(
         date: ago(36),
@@ -114,7 +144,7 @@ class MockServerStatementReader implements StatementReader {
         description: 'Droguería Cruz Verde',
         amount: -42700,
       ),
-    ];
+    ]);
   }
 }
 
@@ -135,27 +165,44 @@ class StatementImporter {
   /// Reglas de categoría de la persona: mandan sobre la categoría supuesta.
   final List<CategoryRule> rules;
 
-  Future<int> import(Account account, List<StatementLine> lines) async {
-    for (final l in lines) {
-      final transfer = looksLikeTransfer(l);
-      await transactions.add(
-        Transaction(
-          id: ledger.newId('x'),
-          title: l.description,
-          amount: l.amount.abs(),
-          kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
-          accountId: account.id,
-          categoryId:
-              ruleFor(l.description, rules)?.categoryId ?? guessCategory(l),
-          ownership: account.ownership,
-          date: l.date,
-          needsReview: transfer,
-          source: TransactionSource.imported,
-        ),
-      );
-    }
-    return lines.length;
+  /// Los guarda todos de una vez y los devuelve, para poder quitarlos si algo
+  /// quedó mal (`Ledger.removeAll`). [onProgress] dice cuántos van.
+  ///
+  /// [requestId] es el número del envío: reintentar con el mismo no los repite,
+  /// aunque la primera vez sí hubieran quedado.
+  Future<List<Transaction>> import(
+    Account account,
+    List<StatementLine> lines, {
+    String? requestId,
+    void Function(int done)? onProgress,
+  }) async {
+    final batch = requestId ?? ledger.newId('');
+    final book = RuleBook(rules);
+    final added = [
+      for (final (i, l) in lines.indexed)
+        _toTransaction('x-$batch-$i', account, l, book),
+    ];
+    await transactions.addAll(added, onProgress: onProgress);
+    return added;
   }
+
+  Transaction _toTransaction(
+    String id,
+    Account account,
+    StatementLine l,
+    RuleBook book,
+  ) => Transaction(
+    id: id,
+    title: l.description,
+    amount: l.amount.abs(),
+    kind: l.amount > 0 ? TransactionKind.income : TransactionKind.expense,
+    accountId: account.id,
+    categoryId: book.ruleFor(l.description)?.categoryId ?? guessCategory(l),
+    ownership: account.ownership,
+    date: l.date,
+    needsReview: looksLikeTransfer(l, card: account.isCard),
+    source: TransactionSource.imported,
+  );
 }
 
 final statementImporterProvider = Provider<StatementImporter>(

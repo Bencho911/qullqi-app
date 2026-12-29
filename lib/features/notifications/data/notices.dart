@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
+import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
@@ -8,18 +9,19 @@ import 'package:inti/features/accounts/data/accounts_repository.dart';
 import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/business/data/business_back_office.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
-import 'package:inti/features/business/domain/bill.dart';
-import 'package:inti/features/business/domain/business.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
-import 'package:inti/features/home/domain/home_data.dart';
+import 'package:inti/features/commitments/data/open_commitments.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/notifications/data/dismissed_notices.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/planning/data/plans_repository.dart';
 import 'package:inti/features/profile/data/notification_prefs.dart';
-import 'package:inti/features/recurring/domain/recurring.dart';
+import 'package:inti/features/recurring/data/recurring_provider.dart';
 import 'package:inti/features/taxes/data/tax_document_provider.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+
+export 'package:inti/features/notifications/data/dismissed_notices.dart';
 
 /// Fuentes de los avisos (para reintentar si alguna falla).
 final List<ProviderBase<Object?>> noticeSources = [
@@ -29,57 +31,68 @@ final List<ProviderBase<Object?>> noticeSources = [
   budgetsProvider,
   invoicesProvider,
   investmentsProvider,
+  billsProvider,
 ];
 
-/// Avisos vigentes, ya filtrados por lo que la persona eligió recibir.
+/// Avisos vigentes, ya filtrados por lo que la persona eligió recibir y por lo
+/// que ya dio por resuelto.
 final noticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
+  final all = ref.watch(_allNoticesProvider);
+  final dismissed = ref.watch(dismissedNoticesProvider);
+  return combineAsync(
+    [all],
+    () => [
+      for (final n in all.requireValue)
+        if (!dismissed.contains(n.id)) n,
+    ],
+  );
+});
+
+final _allNoticesProvider = Provider<AsyncValue<List<Notice>>>((ref) {
   final accounts = ref.watch(accountsProvider);
-  final commitments = ref.watch(commitmentsProvider);
+  final commitments = ref.watch(openCommitmentsProvider);
   final transactions = ref.watch(transactionsProvider);
   final budgets = ref.watch(budgetsProvider);
   final invoices = ref.watch(invoicesProvider);
   final investments = ref.watch(investmentsProvider);
+  final bills = ref.watch(billsProvider);
   final taxDocument = ref.watch(taxDocumentProvider);
-  final now = ref.watch(clockProvider)();
+  final now = ref.watch(nowProvider);
 
-  for (final v in [
-    accounts,
-    commitments,
-    transactions,
-    budgets,
-    invoices,
-    investments,
-  ]) {
-    if (v.hasError) return AsyncError(v.error!, v.stackTrace!);
-    if (!v.hasValue) return const AsyncLoading();
-  }
-  final txs = transactions.requireValue;
-  final business = BusinessMonth.of(invoices.requireValue, txs, now);
-  return AsyncData(
-    buildNotices(
-      now: now,
-      accounts: accounts.requireValue,
-      commitments: withBillCommitments(
-        withIvaCommitment(commitments.requireValue, business),
-        ref.watch(billsProvider).value ?? const <Bill>[],
-      ),
-      reconcile: ref.watch(reconcileSuggestionsProvider).value ?? const [],
-      transactions: txs,
-      budgets: budgets.requireValue,
-      invoices: invoices.requireValue,
-      investments: investments.requireValue,
-      recurring: detectRecurring(txs, now),
-      anomalies: detectAnomalies(txs, now),
-      obligations: taxDocument == null
-          ? const []
-          : buildTaxCalendar(
-              document: taxDocument,
-              now: now,
-              hasBusiness: ref.watch(currentUserProvider).hasBusiness,
-            ),
-      hasBusiness: ref.watch(currentUserProvider).hasBusiness,
-      enabled: ref.watch(noticePrefsProvider),
-    ),
+  return combineAsync(
+    [
+      accounts,
+      commitments,
+      transactions,
+      budgets,
+      invoices,
+      investments,
+      bills,
+    ],
+    () {
+      final txs = transactions.requireValue;
+      return buildNotices(
+        now: now,
+        accounts: accounts.requireValue,
+        commitments: commitments.requireValue,
+        reconcile: ref.watch(reconcileSuggestionsProvider).value ?? const [],
+        transactions: txs,
+        budgets: budgets.requireValue,
+        invoices: invoices.requireValue,
+        investments: investments.requireValue,
+        recurring: ref.watch(recurringProvider).value ?? const [],
+        anomalies: detectAnomalies(txs, now),
+        obligations: taxDocument == null
+            ? const []
+            : buildTaxCalendar(
+                document: taxDocument,
+                now: now,
+                hasBusiness: ref.watch(currentUserProvider).hasBusiness,
+              ),
+        hasBusiness: ref.watch(currentUserProvider).hasBusiness,
+        enabled: ref.watch(noticePrefsProvider),
+      );
+    },
   );
 });
 
@@ -106,9 +119,10 @@ class SeenNoticesNotifier extends Notifier<Set<String>> {
   }
 }
 
-/// Avisos que aún no se han visto: el número de la campana.
-final unreadNotificationsProvider = Provider<int>((ref) {
-  final notices = ref.watch(noticesProvider).value ?? const <Notice>[];
-  final seen = ref.watch(seenNoticesProvider);
-  return notices.where((n) => !seen.contains(n.id)).length;
-});
+/// Lo que hay que resolver en toda la plata: el número de la campana. Baja
+/// cuando se resuelve, no por haberlo mirado.
+final pendingNoticesCountProvider = Provider<int>(
+  (ref) => (ref.watch(noticesProvider).value ?? const <Notice>[])
+      .where((n) => n.actionable)
+      .length,
+);

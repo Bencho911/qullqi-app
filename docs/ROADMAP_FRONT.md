@@ -17,12 +17,15 @@ limpio.
 | 14 | Cotizaciones, facturas recurrentes, enlaces de pago, conciliación, cuentas por pagar y contador |
 | 15 | Grupos con gastos compartidos, dividir una cuenta, deudas entre personas y metas compartidas |
 | 16 | Mis datos (copia y borrado), resúmenes semanal y mensual, cuentas en otras monedas y avisos en el teléfono |
+| Rediseño | Dirección Terrazas: sistema de diseño, todas las pantallas, navegación, ícono y arranque ([diagnóstico](rediseno/DIAGNOSTICO.md)) |
 
 ## Lo que el backend tiene que reemplazar (hoy es de demostración)
 
 | Pieza | Hoy | Backend |
 |---|---|---|
 | Cuentas, movimientos, saldos | Repositorios en memoria | Agregador de datos bancarios y libro de movimientos |
+| Mover plata y pagar | Resultado simulado, con un identificador por solicitud | Respetar ese identificador: repetir la misma solicitud no puede mover la plata dos veces |
+| Escanear una factura | Cámara y lectura simuladas | Cámara real y lectura; la app promete que la foto no se guarda |
 | Tasas de cambio | Valores fijos (`ExchangeRates`) | TRM y tasas del día |
 | Fechas de impuestos | Mecánica de referencia por documento | Calendario oficial de la DIAN por año |
 | Enlaces de pago | Estados simulados | Aliado de pagos autorizado |
@@ -30,14 +33,15 @@ limpio.
 | Grupos, metas y deudas compartidas | Una sola persona anota todo | Usuarios reales, sincronización e invitaciones |
 | Avisos | Calculados en el teléfono | Tareas programadas y notificaciones push (APNs/FCM) |
 | Historial de patrimonio | Serie de demostración | Foto diaria guardada |
-| Resúmenes | Texto para copiar | PDF generado (decidir librería o servidor) |
+| Resúmenes | Texto para compartir | PDF generado (decidir librería o servidor) |
 
 ## Decisiones que quedan abiertas
-- **PDF:** hoy los resúmenes se copian como texto. Un PDF necesita un paquete
-  (`pdf` más uno para compartir) o generarlo en el servidor.
+- **PDF:** hoy los resúmenes se comparten como texto. Un PDF necesita el
+  paquete `pdf` o generarlo en el servidor.
 - **Conexión de cuentas, pagos y facturación electrónica:** dependen de
   elegir aliados y de la regulación aplicable.
 - **Asistente en lenguaje natural:** requiere backend y decidir qué datos
   salen a un modelo.
-- **Widgets en la pantalla de inicio:** código nativo por plataforma.
+- **Widgets en Android:** los de iPhone ya están escritos (ver
+  [widgets, avisos y atajos](WIDGETS_Y_ATAJOS.md)); los de Android faltan.
 - **Invertir desde la app:** regulado; la decisión es solo mostrar.

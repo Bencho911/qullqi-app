@@ -10,13 +10,13 @@ void main() {
     });
 
     test('pone el menos antes del signo de pesos', () {
-      expect(Cop.format(-85400), r'-$85.400');
+      expect(Cop.format(-85400), r'−$85.400');
     });
 
     test('agrega + solo si se pide y el valor es positivo', () {
       expect(Cop.format(2500000, signed: true), r'+$2.500.000');
       expect(Cop.format(0, signed: true), r'$0');
-      expect(Cop.format(-1, signed: true), r'-$1');
+      expect(Cop.format(-1, signed: true), r'−$1');
     });
   });
 
@@ -29,7 +29,7 @@ void main() {
 
     test('miles redondeados', () {
       expect(Cop.compact(85400), r'$85 mil');
-      expect(Cop.compact(-85400), r'-$85 mil');
+      expect(Cop.compact(-85400), r'−$85 mil');
     });
 
     test('montos pequeños sin abreviar', () {
@@ -40,6 +40,37 @@ void main() {
   test('Cop.spoken se lee bien en voz alta', () {
     expect(Cop.spoken(-85400), 'menos 85.400 pesos');
     expect(Cop.spoken(1200000), '1.200.000 pesos');
+  });
+
+  test('Cop.inText no deja el menos solo al final del renglón', () {
+    expect(Cop.inText(25000), r'$25.000');
+    expect(Cop.inText(-25000), '−\u2060\$25.000');
+    expect(
+      Cop.spokenIn('Quedan ${Cop.inText(-25000)}'),
+      'Quedan menos 25.000 pesos',
+    );
+  });
+
+  test('Cop.spokenIn dice en palabras los montos de una frase', () {
+    expect(
+      Cop.spokenIn(r'Hasta hoy entraron $5.571.000.'),
+      'Hasta hoy entraron 5.571.000 pesos.',
+    );
+    expect(
+      Cop.spokenIn(r'De $34.900 a −$38.900, +$4.000'),
+      'De 34.900 pesos a menos 38.900 pesos, 4.000 pesos',
+    );
+    expect(Cop.spokenIn(r'Cerca de $300 mil'), 'Cerca de 300 mil pesos');
+    expect(Cop.spokenIn(r'Unos $1,3 M'), 'Unos 1,3 millones de pesos');
+    expect(Cop.spokenIn(r'Pagar $900'), 'Pagar 900 pesos');
+    // Los números de una cuenta: el lector no sabe leer los puntos.
+    expect(
+      Cop.spokenIn('Paga tu tarjeta Visa ••\u00A04521: \$1.320.000.'),
+      'Paga tu tarjeta Visa terminada en 4521: 1.320.000 pesos.',
+    );
+    expect(Cop.spokenIn('Cédula •••• 4242'), 'Cédula terminada en 4242');
+    // Sin montos se lee como está escrita.
+    expect(Cop.spokenIn('Llega hoy mismo.'), isNull);
   });
 
   test('Cop.percent usa coma decimal', () {

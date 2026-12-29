@@ -1,560 +1,615 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
+import 'package:inti/core/theme/app_colors.dart';
+import 'package:inti/core/theme/app_icons.dart';
 import 'package:inti/core/theme/app_theme.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/theme/app_typography.dart';
-import 'package:inti/core/widgets/basics.dart';
-import 'package:inti/core/widgets/money_text.dart';
+import 'package:inti/core/widgets/page.dart';
+import 'package:inti/core/widgets/pressable.dart';
+import 'package:inti/core/widgets/title_value.dart';
 
-enum FlowKind { income, expense, transfer }
-
-/// Estructura común de las filas con monto (movimientos, pagos):
-/// ícono, título y detalles, y el monto a la derecha. Con texto grande el
-/// monto baja bajo el título para que nada se parta a la mitad.
-class AmountRowLayout extends StatelessWidget {
-  const AmountRowLayout({
-    required this.leading,
-    required this.title,
-    required this.details,
-    required this.trailing,
+/// Ícono en un círculo, al inicio de una fila.
+class LeadingIcon extends StatelessWidget {
+  const LeadingIcon(
+    this.icon, {
     super.key,
-    this.titleLines = 1,
+    this.tint,
+    this.size = AppSize.leading,
   });
 
-  final Widget leading;
-  final String title;
+  final IconData icon;
 
-  /// Líneas del título con texto normal (con texto grande, hasta 3).
-  final int titleLines;
-  final List<Widget> details;
-  final Widget trailing;
+  /// Color de categoría o de estado; por defecto, neutro.
+  final Tint? tint;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tint ?? Tint(context.colors.ink, context.colors.soft);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Icon(icon, size: size * 0.48, color: t.ink),
+      ),
+    );
+  }
+}
+
+/// Iniciales de una persona o de una entidad, en un círculo.
+class LeadingText extends StatelessWidget {
+  const LeadingText(
+    this.text, {
+    super.key,
+    this.tint,
+    this.size = AppSize.leading,
+  });
+
+  final String text;
+  final Tint? tint;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tint ?? Tint(context.colors.ink, context.colors.soft);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Text(
+          text,
+          maxLines: 1,
+          // Es un dibujo, no un texto: el nombre completo va al lado.
+          textScaler: TextScaler.noScaling,
+          style: AppTypography.label.copyWith(
+            color: t.ink,
+            fontSize: size * 0.33,
+            height: 1,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fila estándar de Inti: qué es, a la izquierda; cuánto o a dónde, a la
+/// derecha. Va de borde a borde: el margen lateral lo pone la fila, así el
+/// toque se ve en todo el ancho.
+///
+/// Con texto grande, [value] baja bajo el título y nada se parte.
+class RowTile extends StatelessWidget {
+  const RowTile({
+    required this.title,
+    super.key,
+    this.leading,
+    this.subtitle,
+    this.subtitleColor,
+    this.tags = const [],
+    this.value,
+    this.trailing,
+    this.onTap,
+    this.showChevron,
+    this.actions = false,
+    this.semanticLabel,
+    this.titleMaxLines = 2,
+    this.enabled = true,
+    this.selected,
+    this.padding = AppSpace.side,
+  });
+
+  final Widget? leading;
+  final String title;
+  final String? subtitle;
+
+  /// Solo para decir un estado ("Venció hace 3 días").
+  final Color? subtitleColor;
+
+  /// Etiquetas de estado bajo el detalle.
+  final List<Widget> tags;
+
+  /// Monto o dato a la derecha.
+  final Widget? value;
+
+  /// Control al final: interruptor, botón, marca de elegido.
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  /// Por defecto, solo cuando la fila lleva a otra pantalla y no muestra un
+  /// monto.
+  final bool? showChevron;
+
+  /// Tocarla abre una hoja de opciones en vez de otra pantalla: se marca con
+  /// "⋯" para que se sepa antes de tocar.
+  final bool actions;
+
+  /// Frase completa para el lector de pantalla. Sin ella, lee título,
+  /// detalle y valor en ese orden.
+  final String? semanticLabel;
+  final int titleMaxLines;
+
+  /// `false` la atenúa y le quita la acción ("Muy pronto").
+  final bool enabled;
+
+  /// Para listas donde se elige una fila.
+  final bool? selected;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final large = isLargeText(context);
-    final titleText = Text(
-      title,
-      maxLines: large ? 3 : titleLines,
-      overflow: TextOverflow.ellipsis,
-      style: AppTypography.body.copyWith(
-        color: c.ink,
-        fontWeight: FontWeight.w600,
-      ),
+    final tap = enabled ? onTap : null;
+    final chevron = !actions && (showChevron ?? (tap != null && value == null));
+    final titleStyle = AppTypography.strong.copyWith(
+      color: enabled ? c.ink : c.inkMuted,
     );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: AppSize.rowAmount),
+    final subtitleStyle = AppTypography.small.copyWith(
+      color: subtitleColor ?? c.inkMuted,
+      fontWeight: subtitleColor == null ? null : FontWeight.w600,
+    );
+
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (large)
+          TitleText(title, style: titleStyle)
+        else
+          Text(
+            title,
+            semanticsLabel: Cop.spokenIn(title),
+            maxLines: titleMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          ),
+        if (subtitle != null)
+          Text(
+            subtitle!,
+            semanticsLabel: Cop.spokenIn(subtitle!),
+            style: subtitleStyle,
+          ),
+        if (tags.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xxs),
+            child: Wrap(
+              spacing: AppSpace.xxs + 2,
+              runSpacing: AppSpace.xxs,
+              children: tags,
+            ),
+          ),
+        if (large && value != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xxs),
+            // Una cifra nunca se parte: si no cabe, se ajusta entera.
+            child: FittedBox(fit: BoxFit.scaleDown, child: value),
+          ),
+      ],
+    );
+
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppSize.row),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+        padding: padding.copyWith(
+          top: AppSpace.sm - 2,
+          bottom: AppSpace.sm - 2,
+        ),
         child: Row(
           crossAxisAlignment: large
               ? CrossAxisAlignment.start
               : CrossAxisAlignment.center,
           children: [
-            leading,
-            const SizedBox(width: AppSpace.sm),
+            if (leading != null) ...[
+              leading!,
+              const SizedBox(width: AppSpace.sm),
+            ],
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  titleText,
-                  ...details,
-                  if (large) ...[
-                    const SizedBox(height: AppSpace.xxs),
-                    trailing,
-                  ],
-                ],
-              ),
-            ),
-            if (!large) ...[const SizedBox(width: AppSpace.sm), trailing],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Fila de movimiento: ícono, comercio, detalle y monto.
-///
-/// Gastos en tinta, ingresos en verde con "+", traslados en índigo sin signo.
-/// El lector de pantalla oye una sola frase con todo.
-class TransactionRow extends StatelessWidget {
-  const TransactionRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.amount,
-    required this.kind,
-    super.key,
-    this.categoryLabel,
-    this.pill,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  /// Nombre de lo que representa el ícono (para el lector de pantalla).
-  final String? categoryLabel;
-
-  /// Siempre positivo; el signo lo pone [kind].
-  final int amount;
-  final FlowKind kind;
-  final StatusPill? pill;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final (tileBg, tileFg, amountColor) = switch (kind) {
-      FlowKind.income => (c.primaryContainer, c.onPrimaryContainer, c.income),
-      FlowKind.expense => (c.surfaceMuted, c.inkMuted, c.ink),
-      FlowKind.transfer => (c.transferContainer, c.transfer, c.transfer),
-    };
-    final signed = switch (kind) {
-      FlowKind.income => amount.abs(),
-      FlowKind.expense => -amount.abs(),
-      FlowKind.transfer => amount.abs(),
-    };
-    final kindWord = switch (kind) {
-      FlowKind.income => 'Ingreso',
-      FlowKind.expense => 'Gasto',
-      FlowKind.transfer => 'Traslado',
-    };
-    final spoken = [
-      title,
-      kindWord,
-      ?categoryLabel,
-      Cop.spoken(amount.abs()),
-      subtitle,
-      if (pill != null) pill!.label,
-    ].join('. ');
-
-    return Semantics(
-      button: onTap != null,
-      label: spoken,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.controlAll,
-        child: AmountRowLayout(
-          leading: IconTile(icon: icon, background: tileBg, foreground: tileFg),
-          title: title,
-          details: [
-            Text(
-              subtitle,
-              maxLines: isLargeText(context) ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
-            ),
-            // Las etiquetas de estado van bajo el detalle en todas las filas
-            // con monto (igual que en PaymentRow).
-            if (pill != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.xxs),
-                child: pill,
-              ),
-          ],
-          trailing: MoneyText(
-            signed,
-            signed: kind == FlowKind.income,
-            animate: false,
-            style: AppTypography.body.copyWith(
-              color: amountColor,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum SyncState { ok, syncing, reconnect }
-
-/// Cuenta o tarjeta en lista: entidad, nombre, saldo y estado de conexión.
-class AccountTile extends StatelessWidget {
-  const AccountTile({
-    required this.initials,
-    required this.name,
-    required this.detail,
-    required this.balance,
-    super.key,
-    this.balanceLabel,
-    this.sync = SyncState.ok,
-    this.syncLabel,
-    this.ownership,
-    this.onTap,
-  });
-
-  final String initials;
-  final String name;
-
-  /// "Ahorros •• 4521".
-  final String detail;
-  final int balance;
-
-  /// "Deuda" para tarjetas; por defecto no se muestra.
-  final String? balanceLabel;
-  final SyncState sync;
-  final String? syncLabel;
-
-  /// Etiqueta de ámbito; solo se muestra en la vista Todo.
-  final StatusPill? ownership;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final needsAction = sync == SyncState.reconnect;
-    final spoken = [
-      name,
-      detail,
-      ?balanceLabel,
-      Cop.spoken(balance),
-      if (ownership != null) ownership!.label,
-      ?syncLabel,
-    ].join('. ');
-    final large = isLargeText(context);
-    return QCard(
-      onTap: onTap,
-      semanticLabel: spoken,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-      // Misma estructura que las filas con monto: con texto grande el saldo
-      // baja bajo el nombre y nada se parte a la mitad.
-      child: ExcludeSemantics(
-        child: AmountRowLayout(
-          leading: InitialsAvatar(initials),
-          title: name,
-          titleLines: 2,
-          details: [
-            Text(
-              detail,
-              style: AppTypography.caption.copyWith(color: c.inkSubtle),
-            ),
-            if (ownership != null) ...[
-              const SizedBox(height: AppSpace.xxs),
-              ownership!,
-            ],
-            if (syncLabel != null) ...[
-              const SizedBox(height: AppSpace.xxs),
-              _SyncLine(state: sync, label: syncLabel!),
-            ],
-          ],
-          trailing: Column(
-            crossAxisAlignment: large
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.end,
-            children: [
-              if (balanceLabel != null)
-                Text(
-                  balanceLabel!,
-                  style: AppTypography.caption.copyWith(color: c.inkSubtle),
-                ),
-              MoneyText(
-                balance,
-                style: AppTypography.subtitle.copyWith(
-                  color: needsAction ? c.inkMuted : c.ink,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SyncLine extends StatelessWidget {
-  const _SyncLine({required this.state, required this.label});
-
-  final SyncState state;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final (icon, color) = switch (state) {
-      SyncState.ok => (Icons.check_circle_rounded, c.income),
-      SyncState.syncing => (Icons.sync_rounded, c.inkMuted),
-      SyncState.reconnect => (Icons.error_rounded, c.warning),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: AppSpace.xxs),
-        Flexible(
-          child: Text(
-            label,
-            style: state == SyncState.reconnect
-                ? AppTypography.label.copyWith(color: c.warning)
-                : AppTypography.caption.copyWith(color: c.inkSubtle),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Fila de ajustes o de opción: ícono, título, detalle y acción final.
-class SettingsRow extends StatelessWidget {
-  const SettingsRow({
-    required this.title,
-    super.key,
-    this.icon,
-    this.leading,
-    this.subtitle,
-    this.trailing,
-    this.onTap,
-    this.enabled = true,
-  });
-
-  final String title;
-  final IconData? icon;
-
-  /// En lugar de [icon], p. ej. las iniciales de un banco.
-  final Widget? leading;
-
-  /// `false` la muestra atenuada y sin acción (p. ej. "Muy pronto").
-  final bool enabled;
-  final String? subtitle;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return MergeSemantics(
-      child: ListTile(
-        onTap: enabled ? onTap : null,
-        enabled: enabled,
-        // Sin margen propio: se alinea con el margen lateral de la pantalla.
-        contentPadding: EdgeInsets.zero,
-        minTileHeight: AppSize.row,
-        leading:
-            leading ?? (icon == null ? null : Icon(icon, color: c.inkMuted)),
-        title: Text(title),
-        subtitle: subtitle == null ? null : Text(subtitle!),
-        trailing:
-            trailing ??
-            (onTap != null && enabled
-                ? Icon(Icons.chevron_right_rounded, color: c.inkSubtle)
-                : null),
-      ),
-    );
-  }
-}
-
-/// Opción tocable en tarjeta: ícono, título, explicación y chevron.
-/// Se usa en hojas de acciones y listas de caminos posibles.
-class OptionRow extends StatelessWidget {
-  const OptionRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    super.key,
-    this.emphasized = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  /// Resalta el ícono en verde: la opción recomendada o principal.
-  final bool emphasized;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return QCard(
-      semanticLabel: '$title. $subtitle',
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.md,
-        vertical: AppSpace.sm,
-      ),
-      child: ExcludeSemantics(
-        child: Row(
-          children: [
-            IconTile(
-              icon: icon,
-              background: emphasized ? c.primaryContainer : null,
-              foreground: emphasized ? c.onPrimaryContainer : null,
-            ),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: AppTypography.body.copyWith(
-                      color: c.ink,
-                      fontWeight: FontWeight.w600,
+              child: large || value == null
+                  ? body
+                  // Un monto largo en un teléfono angosto baja de línea antes
+                  // de partir el nombre.
+                  : TitleValue(
+                      body: body,
+                      value: value!,
+                      // El detalle también trae montos y fechas que no se
+                      // parten.
+                      longestWord: math.max(
+                        longestWord(context, title, titleStyle),
+                        subtitle == null
+                            ? 0
+                            : longestWord(context, subtitle!, subtitleStyle),
+                      ),
                     ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: AppTypography.caption.copyWith(color: c.inkSubtle),
-                  ),
-                ],
-              ),
             ),
-            Icon(Icons.chevron_right_rounded, color: c.inkSubtle),
+            if (trailing != null) ...[
+              const SizedBox(width: AppSpace.sm),
+              trailing!,
+            ],
+            if (actions) ...[
+              const SizedBox(width: AppSpace.xs),
+              ExcludeSemantics(child: Icon(AppIcons.more, color: c.inkMuted)),
+            ],
+            if (chevron) ...[
+              const SizedBox(width: AppSpace.xs),
+              ExcludeSemantics(
+                child: Icon(
+                  AppIcons.next,
+                  size: AppSize.iconSm,
+                  color: c.inkMuted,
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
+
+    // Nombre, rol y acción van en un solo nodo: si quedan separados, el control
+    // por botones y por voz no puede tocar la fila.
+    final node = Semantics(
+      container: true,
+      button: tap == null ? null : true,
+      enabled: onTap == null ? null : enabled,
+      selected: selected,
+      inMutuallyExclusiveGroup: selected == null ? null : true,
+      label: semanticLabel,
+      hint: actions && tap != null ? 'Abre las opciones' : null,
+      child: RowInk(
+        onTap: tap,
+        child: semanticLabel == null
+            ? content
+            : ExcludeSemantics(child: content),
+      ),
+    );
+    return semanticLabel == null ? MergeSemantics(child: node) : node;
   }
 }
 
-/// Interruptor con título y explicación, alineado al margen de la pantalla.
-class SwitchRow extends StatelessWidget {
-  const SwitchRow({
+/// Separador entre filas: arranca donde empieza el texto.
+class RowDivider extends StatelessWidget {
+  const RowDivider({super.key, this.withLeading = true});
+
+  final bool withLeading;
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    indent: withLeading
+        ? AppSpace.gutter + AppSize.leading + AppSpace.sm
+        : AppSpace.gutter,
+    endIndent: AppSpace.gutter,
+  );
+}
+
+/// Filas una debajo de otra con su separador.
+class RowGroup extends StatelessWidget {
+  const RowGroup({required this.children, super.key, this.withLeading = true});
+
+  final List<Widget> children;
+
+  /// `false` cuando las filas no llevan ícono al inicio.
+  final bool withLeading;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, child) in children.indexed) ...[
+        if (i > 0) RowDivider(withLeading: withLeading),
+        child,
+      ],
+    ],
+  );
+}
+
+/// Interruptor con su explicación. Toda la fila lo cambia.
+class SwitchTile extends StatelessWidget {
+  const SwitchTile({
     required this.title,
     required this.value,
     required this.onChanged,
     super.key,
     this.subtitle,
+    this.leading,
+    this.padding = AppSpace.side,
   });
 
   final String title;
   final String? subtitle;
+  final Widget? leading;
   final bool value;
 
-  /// `null` lo deja deshabilitado (explica el porqué en [subtitle]).
+  /// `null` lo deja deshabilitado (el porqué va en [subtitle]).
   final ValueChanged<bool>? onChanged;
+  final EdgeInsets padding;
+
+  void _toggle() {
+    Haptics.select();
+    onChanged!(!value);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle!),
-      value: value,
-      onChanged: onChanged,
+    final c = context.colors;
+    final night = Theme.of(context).brightness == Brightness.dark;
+    return MergeSemantics(
+      child: RowInk(
+        onTap: onChanged == null ? null : _toggle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSize.row),
+          child: Padding(
+            padding: padding.copyWith(top: AppSpace.sm, bottom: AppSpace.sm),
+            child: Row(
+              children: [
+                if (leading != null) ...[
+                  leading!,
+                  const SizedBox(width: AppSpace.sm),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TitleText(
+                        title,
+                        style: AppTypography.strong.copyWith(
+                          color: onChanged == null ? c.inkMuted : c.ink,
+                        ),
+                      ),
+                      if (subtitle != null)
+                        TitleText(
+                          subtitle!,
+                          style: AppTypography.small.copyWith(
+                            color: c.inkMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpace.md),
+                ExcludeFocus(
+                  child: Switch.adaptive(
+                    value: value,
+                    // El mismo color de acción en las dos plataformas.
+                    activeTrackColor: c.action,
+                    activeThumbColor: c.onAction,
+                    // De noche el riel encendido es claro: apagado va oscuro,
+                    // con la perilla clara, y no parece encendido.
+                    inactiveThumbColor: !context.isApple
+                        ? null
+                        : night
+                        ? c.inkMuted
+                        : c.page,
+                    inactiveTrackColor: !context.isApple
+                        ? null
+                        : night
+                        ? c.softPressed
+                        : c.lineStrong,
+                    onChanged: onChanged == null ? null : (_) => _toggle(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// Casilla de aceptación (términos, autorizaciones), alineada al margen.
-class CheckRow extends StatelessWidget {
-  const CheckRow({
+/// Casilla de aceptación (términos, autorizaciones).
+class CheckTile extends StatelessWidget {
+  const CheckTile({
     required this.label,
     required this.value,
     required this.onChanged,
     super.key,
+    this.error,
+    this.padding = AppSpace.side,
   });
 
   final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
 
-  @override
-  Widget build(BuildContext context) {
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      // Sin el margen extra del ícono: el texto queda alineado al bloque.
-      visualDensity: const VisualDensity(
-        horizontal: VisualDensity.minimumDensity,
-      ),
-      value: value,
-      onChanged: (v) => onChanged(v ?? false),
-      title: Text(label, style: context.text.bodyMedium),
-    );
+  /// Por qué hace falta marcarla, si se intentó seguir sin hacerlo.
+  final String? error;
+  final EdgeInsets padding;
+
+  /// Aire que la casilla trae a cada lado (mide 22 y ocupa 48).
+  static const double _boxInset = (AppSize.touch - AppSize.icon) / 2;
+
+  void _toggle() {
+    Haptics.select();
+    onChanged(!value);
   }
-}
-
-/// Fila "etiqueta → valor" dentro de una tarjeta de resumen.
-class DetailLine extends StatelessWidget {
-  const DetailLine(this.label, this.value, {super.key, this.emphasis = false});
-
-  final String label;
-  final String value;
-
-  /// Resalta el total (p. ej. "Disponible para gastar").
-  final bool emphasis;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final labelStyle = emphasis
-        ? AppTypography.subtitle.copyWith(color: c.ink)
-        : AppTypography.body.copyWith(color: c.inkMuted);
-    final valueStyle = (emphasis ? AppTypography.subtitle : AppTypography.body)
-        .copyWith(
-          color: c.ink,
-          fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,
-          fontFeatures: AppTypography.tabular,
-        );
-    // Con texto grande el valor baja bajo la etiqueta: una cifra nunca se
-    // parte en dos líneas.
-    if (isLargeText(context)) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-        child: MergeSemantics(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return MergeSemantics(
+      child: RowInk(
+        onTap: _toggle,
+        child: Padding(
+          // El cuadro queda en el margen, como los campos de arriba.
+          padding: padding.copyWith(
+            left: math.max(0, padding.left - _boxInset),
+            top: AppSpace.xxs,
+            bottom: AppSpace.xxs,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: labelStyle),
-              Text(value, style: valueStyle),
+              CheckMark(value: value, error: error != null),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        semanticsLabel: Cop.spokenIn(label),
+                        style: AppTypography.small.copyWith(color: c.ink),
+                      ),
+                      if (error != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error!,
+                            style: AppTypography.label.copyWith(
+                              color: c.danger,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-      child: MergeSemantics(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label, style: labelStyle)),
-            const SizedBox(width: AppSpace.md),
-            // Align llena el espacio libre: el valor queda pegado a la
-            // derecha y, si es largo, baja de línea sin desbordarse.
-            Flexible(
-              child: Align(
-                alignment: AlignmentDirectional.topEnd,
-                child: Text(value, textAlign: TextAlign.end, style: valueStyle),
-              ),
+      ),
+    );
+  }
+}
+
+/// La marca de una casilla: cuadrada en Android, redonda en iPhone, como las de
+/// cada sistema. La fila que la lleva es la que se toca.
+class CheckMark extends StatelessWidget {
+  const CheckMark({required this.value, super.key, this.error = false});
+
+  final bool value;
+
+  /// Hace falta marcarla para seguir.
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final side = value
+        ? BorderSide.none
+        : BorderSide(color: error ? c.danger : c.lineStrong, width: 1.5);
+    return Semantics(
+      checked: value,
+      child: SizedBox.square(
+        dimension: AppSize.touch,
+        child: Center(
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.fast),
+            width: AppSize.icon,
+            height: AppSize.icon,
+            decoration: ShapeDecoration(
+              color: value ? c.action : c.action.withValues(alpha: 0),
+              shape: context.isApple
+                  ? CircleBorder(side: side)
+                  : RoundedRectangleBorder(
+                      side: side,
+                      borderRadius: const BorderRadius.all(Radius.circular(6)),
+                    ),
             ),
-          ],
+            child: value
+                ? Icon(AppIcons.check, size: 16, color: c.onAction)
+                : null,
+          ),
         ),
       ),
     );
   }
 }
 
-/// Nota de confianza con candado ("Nunca guardamos tus claves…").
-class TrustNote extends StatelessWidget {
-  const TrustNote(this.text, {super.key});
+/// Dato de un resumen: etiqueta y valor en la misma línea si caben; si no, el
+/// valor baja completo. Una cifra nunca se parte.
+class FactRow extends StatelessWidget {
+  const FactRow(
+    this.label,
+    this.value, {
+    super.key,
+    this.emphasis = false,
+    this.valueColor,
+    this.padding = AppSpace.side,
+  }) : spokenValue = null;
 
-  final String text;
+  /// Dato en pesos: el lector de pantalla dice "menos 85.400 pesos".
+  FactRow.money(
+    this.label,
+    int pesos, {
+    super.key,
+    bool signed = false,
+    this.emphasis = false,
+    this.valueColor,
+    this.padding = AppSpace.side,
+  }) : value = Cop.format(pesos, signed: signed),
+       spokenValue = Cop.spoken(pesos);
+
+  final String label;
+  final String value;
+  final String? spokenValue;
+
+  /// El total de la cuenta.
+  final bool emphasis;
+  final Color? valueColor;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ExcludeSemantics(
-          child: Icon(
-            Icons.lock_outline_rounded,
-            size: AppSize.iconSm,
-            color: c.inkSubtle,
+    final data = Text(
+      value,
+      semanticsLabel: spokenValue ?? Cop.spokenIn(value),
+      style: AppTypography.amount.copyWith(
+        color: valueColor ?? c.ink,
+        fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,
+        fontSize: emphasis ? 18 : null,
+      ),
+    );
+    return MergeSemantics(
+      child: Padding(
+        padding: padding.copyWith(
+          top: AppSpace.sm - 1,
+          bottom: AppSpace.sm - 1,
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpace.md,
+            children: [
+              Text(
+                label,
+                style: emphasis
+                    ? AppTypography.strong.copyWith(color: c.ink)
+                    : AppTypography.body.copyWith(color: c.inkMuted),
+              ),
+              // Un monto más ancho que la pantalla se ajusta entero; un texto
+              // baja de línea.
+              if (spokenValue == null)
+                data
+              else
+                FittedBox(fit: BoxFit.scaleDown, child: data),
+            ],
           ),
         ),
-        const SizedBox(width: AppSpace.xs),
-        Expanded(child: Text(text, style: context.text.bodySmall)),
-      ],
+      ),
     );
   }
+}
+
+/// Lista de datos con separadores. La última puede ser el total.
+class FactList extends StatelessWidget {
+  const FactList({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) =>
+      RowGroup(withLeading: false, children: children);
 }

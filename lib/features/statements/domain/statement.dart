@@ -1,10 +1,12 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/features/transactions/domain/category_suggestion.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
+import 'package:inti/features/transactions/domain/transaction_filter.dart'
+    show normalizeForSearch;
 
 /// Tamaño máximo de un extracto (los de un año caben de sobra).
 const int maxStatementBytes = 10 * 1024 * 1024;
@@ -15,7 +17,7 @@ enum StatementFormat {
   excel,
   pdf;
 
-  static const extensions = ['pdf', 'xlsx', 'xls', 'csv'];
+  static const extensions = ['pdf', 'xlsx', 'xls', 'csv', 'txt'];
 
   /// `null` si el archivo no es de un formato que leamos.
   static StatementFormat? of(String fileName) {
@@ -28,6 +30,26 @@ enum StatementFormat {
       _ => null,
     };
   }
+
+  /// Lo que dicen los primeros bytes: el nombre a veces miente ("extracto.csv"
+  /// que por dentro es un Excel). `null` si es texto o no se sabe.
+  static StatementFormat? inside(Uint8List bytes) {
+    bool starts(List<int> mark) {
+      if (bytes.length < mark.length) return false;
+      for (final (i, b) in mark.indexed) {
+        if (bytes[i] != b) return false;
+      }
+      return true;
+    }
+
+    // "%PDF".
+    if (starts(const [0x25, 0x50, 0x44, 0x46])) return StatementFormat.pdf;
+    // Un .xlsx es un zip ("PK"); un .xls de los viejos empieza así.
+    if (starts(const [0x50, 0x4B]) || starts(const [0xD0, 0xCF, 0x11, 0xE0])) {
+      return StatementFormat.excel;
+    }
+    return null;
+  }
 }
 
 /// El archivo que eligió la persona.
@@ -38,7 +60,11 @@ class StatementFile {
   final String name;
   final Uint8List bytes;
 
-  StatementFormat? get format => StatementFormat.of(name);
+  /// `null` si no es un extracto que podamos leer.
+  StatementFormat? get format {
+    final named = StatementFormat.of(name);
+    return named == null ? null : StatementFormat.inside(bytes) ?? named;
+  }
 }
 
 /// Un renglón del extracto.
@@ -48,46 +74,90 @@ class StatementLine {
     required this.date,
     required this.description,
     required this.amount,
+    this._exact,
   });
 
   final DateTime date;
   final String description;
 
-  /// Con signo: negativo si salió de la cuenta.
+  /// En pesos y con signo: negativo si salió de la cuenta.
   final int amount;
+
+  final double? _exact;
+
+  /// Como venía en el archivo, con centavos y en la moneda de la cuenta.
+  double get exact => _exact ?? amount.toDouble();
+
+  /// El mismo, pero al revés: lo que salió, entró.
+  StatementLine get opposite => StatementLine(
+    date: date,
+    description: description,
+    amount: -amount,
+    exact: -exact,
+  );
+
+  /// En pesos, para una cuenta que se lleva en otra moneda.
+  StatementLine at(double rate) => StatementLine(
+    date: date,
+    description: description,
+    amount: (exact * rate).round(),
+    exact: exact,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is StatementLine &&
       other.date == date &&
       other.description == description &&
-      other.amount == amount;
+      other.amount == amount &&
+      other.exact == exact;
 
   @override
-  int get hashCode => Object.hash(date, description, amount);
+  int get hashCode => Object.hash(date, description, amount, exact);
 }
 
 enum StatementProblem {
   unsupported(
     'Ese archivo no es un extracto que podamos leer',
-    'Usa el PDF, el Excel (.xlsx) o el CSV que descargas de tu banco.',
+    'Usa el PDF, el Excel o el CSV que descargas de tu banco. Una foto no '
+        'sirve.',
   ),
   tooLarge(
     'El archivo es muy grande',
-    'Descarga el extracto de menos meses (hasta 10 MB) e inténtalo de nuevo.',
+    'Descarga el extracto de menos meses (hasta 10 MB) y elígelo de nuevo.',
+  ),
+  tooMany(
+    'El extracto trae demasiados movimientos',
+    'Traemos hasta 5.000 de una vez. Descarga uno de menos meses y elígelo de '
+        'nuevo.',
   ),
   noMovements(
     'No encontramos movimientos en el archivo',
-    'Revisa que sea el extracto de la cuenta y no un certificado o un '
-        'resumen.',
+    'Mira que sea el extracto de la cuenta y no un certificado o un resumen.',
   ),
+
+  /// Falta la clave. No es una falla: se pide en la misma pantalla.
   protected(
-    'El PDF tiene clave',
-    'Ábrelo en tu banco, descárgalo sin clave o usa el Excel o CSV.',
+    'Este PDF tiene clave',
+    'Escríbela para abrirlo. También sirve el Excel o el CSV.',
+  ),
+  wrongPassword(
+    'Esa clave no abre el PDF',
+    'Suele ser tu cédula, sin puntos ni espacios.',
+  ),
+  cannotOpen(
+    'No pudimos abrir tus archivos',
+    'El teléfono no nos dejó. Intenta de nuevo.',
+  ),
+  cannotCompare(
+    'No pudimos ver qué movimientos ya tienes',
+    'Sin eso podríamos repetirlos. El extracto sí se leyó: intenta de nuevo en '
+        'un momento.',
   ),
   failed(
     'No pudimos leer el extracto',
-    'Revisa tu conexión a internet e inténtalo de nuevo.',
+    'Falló de nuestro lado y no se importó nada. Intenta de nuevo en un '
+        'momento.',
   );
 
   StatementProblem(this.title, this.message);
@@ -105,264 +175,6 @@ class StatementException implements Exception {
   String toString() => 'StatementException(${problem.name})';
 }
 
-/// Texto del archivo: UTF-8 y, si no lo es, Latin-1 (común en los CSV de
-/// bancos colombianos exportados desde Excel).
-String decodeStatementText(Uint8List bytes) {
-  var start = 0;
-  // Marca de orden de bytes de UTF-8.
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xEF &&
-      bytes[1] == 0xBB &&
-      bytes[2] == 0xBF) {
-    start = 3;
-  }
-  final body = bytes.sublist(start);
-  try {
-    return utf8.decode(body);
-  } on FormatException {
-    return latin1.decode(body);
-  }
-}
-
-/// Minúsculas y sin tildes, para reconocer encabezados.
-String _plain(String s) {
-  const from = 'áéíóúüñ';
-  const to = 'aeiouun';
-  final lower = s.toLowerCase().trim();
-  final out = StringBuffer();
-  for (final ch in lower.split('')) {
-    final i = from.indexOf(ch);
-    out.write(i < 0 ? ch : to[i]);
-  }
-  return out.toString();
-}
-
-/// Divide un renglón CSV respetando las comillas.
-List<String> _splitCsv(String line, String sep) {
-  final cells = <String>[];
-  final cell = StringBuffer();
-  var quoted = false;
-  for (var i = 0; i < line.length; i++) {
-    final ch = line[i];
-    if (ch == '"') {
-      if (quoted && i + 1 < line.length && line[i + 1] == '"') {
-        cell.write('"');
-        i++;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (ch == sep && !quoted) {
-      cells.add(cell.toString().trim());
-      cell.clear();
-    } else {
-      cell.write(ch);
-    }
-  }
-  cells.add(cell.toString().trim());
-  return cells;
-}
-
-/// Monto en pesos desde "1.234.567,89", "-85400", "$ 1,234.00" o "(3.500)".
-/// `null` si no es un número.
-int? parseStatementAmount(String raw) {
-  var s = raw.replaceAll(RegExp(r'[\s$]|COP', caseSensitive: false), '');
-  if (s.isEmpty) return null;
-  var negative = false;
-  if (s.startsWith('(') && s.endsWith(')')) {
-    negative = true;
-    s = s.substring(1, s.length - 1);
-  }
-  if (s.endsWith('-')) {
-    negative = true;
-    s = s.substring(0, s.length - 1);
-  }
-  if (s.startsWith('-')) {
-    negative = !negative;
-    s = s.substring(1);
-  } else if (s.startsWith('+')) {
-    s = s.substring(1);
-  }
-  if (!RegExp(r'^[\d.,]+$').hasMatch(s)) return null;
-  final lastDot = s.lastIndexOf('.');
-  final lastComma = s.lastIndexOf(',');
-  String? decimalSep;
-  if (lastDot >= 0 && lastComma >= 0) {
-    decimalSep = lastDot > lastComma ? '.' : ',';
-  } else if (lastComma >= 0 || lastDot >= 0) {
-    final sep = lastComma >= 0 ? ',' : '.';
-    final count = sep.allMatches(s).length;
-    final tail = s.length - s.lastIndexOf(sep) - 1;
-    // Un solo separador seguido de 1 o 2 cifras es decimal ("85400,50");
-    // con 3 cifras o repetido, es de miles ("85.400", "1.234.567").
-    if (count == 1 && tail <= 2) decimalSep = sep;
-  }
-  String whole;
-  var fraction = '';
-  if (decimalSep == null) {
-    whole = s.replaceAll(RegExp('[.,]'), '');
-  } else {
-    final at = s.lastIndexOf(decimalSep);
-    whole = s.substring(0, at).replaceAll(RegExp('[.,]'), '');
-    fraction = s.substring(at + 1);
-  }
-  if (whole.isEmpty && fraction.isEmpty) return null;
-  final value = double.parse(
-    '${whole.isEmpty ? '0' : whole}.${fraction.isEmpty ? '0' : fraction}',
-  ).round();
-  return negative ? -value : value;
-}
-
-/// Fecha desde "24/10/2026", "24-10-26", "2026-10-24" o "20261024".
-DateTime? parseStatementDate(String raw) {
-  final s = raw.trim().split(RegExp(r'\s+')).first;
-  Match? m;
-  if ((m = RegExp(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$').firstMatch(s)) !=
-      null) {
-    return _date(m!.group(1)!, m.group(2)!, m.group(3)!);
-  }
-  if ((m = RegExp(r'^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$').firstMatch(s)) !=
-      null) {
-    var y = m!.group(3)!;
-    if (y.length == 2) y = '20$y';
-    return _date(y, m.group(2)!, m.group(1)!);
-  }
-  if ((m = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(s)) != null) {
-    return _date(m!.group(1)!, m.group(2)!, m.group(3)!);
-  }
-  return null;
-}
-
-DateTime? _date(String y, String m, String d) {
-  final year = int.parse(y);
-  final month = int.parse(m);
-  final day = int.parse(d);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  final date = DateTime(year, month, day);
-  // Descarta fechas imposibles como el 31 de febrero.
-  return date.month == month ? date : null;
-}
-
-const _dateHeaders = ['fecha'];
-const _descriptionHeaders = [
-  'descripcion',
-  'concepto',
-  'detalle',
-  'movimiento',
-  'referencia',
-  'comercio',
-];
-const _amountHeaders = ['valor', 'monto', 'importe'];
-const _debitHeaders = ['debito', 'cargo', 'retiro', 'salida'];
-const _creditHeaders = ['credito', 'abono', 'deposito', 'entrada'];
-
-int _column(List<String> headers, List<String> names) =>
-    headers.indexWhere((h) => names.any(h.contains));
-
-/// Lee un extracto CSV. Reconoce los encabezados en español (Fecha,
-/// Descripción, Valor, o Débito/Crédito), el separador (`;`, `,` o
-/// tabulador) y los montos en formato colombiano. Los renglones que no son
-/// movimientos (saldos, totales) se ignoran.
-List<StatementLine> parseCsvStatement(String text) {
-  final rows = const LineSplitter()
-      .convert(text)
-      .where((l) => l.trim().isNotEmpty)
-      .toList();
-  if (rows.isEmpty) {
-    throw const StatementException(StatementProblem.noMovements);
-  }
-  final sample = rows.take(10).join('\n');
-  final sep = [
-    ';',
-    '\t',
-    ',',
-  ].reduce((a, b) => sample.split(b).length > sample.split(a).length ? b : a);
-
-  // El encabezado puede venir después de unas líneas con datos del banco.
-  for (var h = 0; h < rows.length && h < 20; h++) {
-    final headers = _splitCsv(rows[h], sep).map(_plain).toList();
-    final date = _column(headers, _dateHeaders);
-    final description = _column(headers, _descriptionHeaders);
-    final amount = _column(headers, _amountHeaders);
-    final debit = _column(headers, _debitHeaders);
-    final credit = _column(headers, _creditHeaders);
-    if (date < 0 || (amount < 0 && debit < 0 && credit < 0)) continue;
-
-    final lines = <StatementLine>[];
-    for (final row in rows.skip(h + 1)) {
-      final cells = _splitCsv(row, sep);
-      String cell(int i) => i >= 0 && i < cells.length ? cells[i] : '';
-      final when = parseStatementDate(cell(date));
-      if (when == null) continue;
-      int? value;
-      if (amount >= 0) {
-        value = parseStatementAmount(cell(amount));
-      } else {
-        final out = parseStatementAmount(cell(debit))?.abs() ?? 0;
-        final into = parseStatementAmount(cell(credit))?.abs() ?? 0;
-        value = into - out;
-      }
-      if (value == null || value == 0) continue;
-      final text = cell(description);
-      lines.add(
-        StatementLine(
-          date: when,
-          description: text.isEmpty ? 'Movimiento' : tidyDescription(text),
-          amount: value,
-        ),
-      );
-    }
-    if (lines.isEmpty) break;
-    return lines;
-  }
-  throw const StatementException(StatementProblem.noMovements);
-}
-
-/// "COMPRA EN  EXITO CALLE 80" → "Compra en Exito Calle 80".
-String tidyDescription(String raw) {
-  final s = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (s != s.toUpperCase()) return s;
-  const small = {'en', 'de', 'del', 'la', 'el', 'a', 'y', 'por', 'con'};
-  final words = s.toLowerCase().split(' ');
-  return [
-    for (final (i, w) in words.indexed)
-      if (i > 0 && small.contains(w))
-        w
-      else if (w.isEmpty)
-        w
-      else
-        '${w[0].toUpperCase()}${w.substring(1)}',
-  ].join(' ');
-}
-
-const _categoryWords = {
-  'mercado': [
-    'exito',
-    'carulla',
-    'jumbo',
-    'olimpica',
-    'ara ',
-    'd1',
-    'makro',
-    'mercado',
-  ],
-  'transporte': [
-    'uber',
-    'didi',
-    'cabify',
-    'terpel',
-    'texaco',
-    'primax',
-    'peaje',
-    'gasolina',
-    'transmilenio',
-  ],
-  'salidas': ['juan valdez', 'tostao', 'restaurante', 'rappi', 'cafe', 'bar '],
-  'salud': ['drogueria', 'farmacia', 'cruz verde', 'colsubsidio', 'eps'],
-  'hogar': ['arriendo', 'administracion', 'enel', 'codensa', 'epm', 'vanti'],
-  'software': ['google', 'microsoft', 'adobe', 'figma', 'aws', 'github'],
-  'suscripciones': ['netflix', 'spotify', 'disney', 'youtube', 'claro', 'tigo'],
-};
-
 /// Palabras de un traslado entre cuentas propias o un pago de tarjeta.
 const _transferWords = [
   'traslado',
@@ -374,29 +186,37 @@ const _transferWords = [
 
 /// Categoría sugerida para un renglón; la persona puede cambiarla después.
 String guessCategory(StatementLine line) {
-  final text = ' ${_plain(line.description)} ';
-  for (final MapEntry(key: id, value: words) in _categoryWords.entries) {
-    if (words.any(text.contains)) return id;
-  }
-  if (line.amount > 0) return Categories.transferIn.id;
-  return Categories.other.id;
+  final known = categoryByWords(line.description);
+  if (known != null) return known;
+  return line.amount > 0 ? Categories.transferIn.id : Categories.other.id;
 }
 
-/// Si el renglón parece plata entre cuentas propias (se marca para revisar).
-bool looksLikeTransfer(StatementLine line) {
-  final text = _plain(line.description);
+/// Si el renglón parece plata entre cuentas propias (se marca para revisar y no
+/// cuenta hasta que la persona responda).
+///
+/// En una tarjeta ([card]) lo que entra es un pago o una devolución: nunca un
+/// ingreso, así que siempre se pregunta.
+bool looksLikeTransfer(StatementLine line, {bool card = false}) {
+  if (card && line.amount > 0) return true;
+  final text = normalizeForSearch(line.description);
   return _transferWords.any(text.contains);
 }
 
-/// Un renglón listo para importar: si ya estaba en Inti, viene marcado.
+/// Un renglón listo para importar.
 @immutable
 class ImportCandidate {
-  const ImportCandidate({required this.line, required this.duplicate});
+  const ImportCandidate({required this.line, this.match, this.index = 0});
 
   final StatementLine line;
 
-  /// Ya hay un movimiento de la cuenta con la misma fecha y el mismo valor.
-  final bool duplicate;
+  /// El movimiento de la cuenta con la misma fecha y el mismo valor: casi
+  /// seguro es este.
+  final Transaction? match;
+
+  /// Qué renglón era en el extracto: no cambia al leerlo de otra forma.
+  final int index;
+
+  bool get duplicate => match != null;
 }
 
 /// Compara el extracto con lo que ya tiene la cuenta, del más reciente al
@@ -407,16 +227,27 @@ List<ImportCandidate> matchStatement(
   List<Transaction> existing,
   String accountId,
 ) {
-  final pool = [
-    for (final t in existing)
-      if (t.accountId == accountId) (dateOnly(t.date), t.signedAmount),
-  ];
-  final sorted = [...lines]..sort((a, b) => b.date.compareTo(a.date));
+  final pool = <(DateTime, int), List<Transaction>>{};
+  for (final t in existing) {
+    // Un traslado que ya se sabe que llegó aquí también es de esta cuenta.
+    if (!t.touches(accountId)) continue;
+    pool
+        .putIfAbsent((dateOnly(t.date), t.effectOn(accountId)), () => [])
+        .add(t);
+  }
+  Transaction? take(StatementLine l) {
+    final same = pool[(dateOnly(l.date), l.amount)];
+    return same == null || same.isEmpty ? null : same.removeAt(0);
+  }
+
+  final sorted = lines.indexed.toList()
+    ..sort((a, b) {
+      final byDate = b.$2.date.compareTo(a.$2.date);
+      // El mismo día, en el orden del extracto.
+      return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
+    });
   return [
-    for (final l in sorted)
-      ImportCandidate(
-        line: l,
-        duplicate: pool.remove((dateOnly(l.date), l.amount)),
-      ),
+    for (final (i, l) in sorted)
+      ImportCandidate(line: l, match: take(l), index: i),
   ];
 }

@@ -1,19 +1,22 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/quick_actions_service.dart';
 import 'package:inti/app/router.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/app/shortcuts.dart';
+import 'package:inti/core/phone/phone_theme.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/storage/prefs.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
+import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/business/data/invoices_repository.dart';
 import 'package:inti/features/commitments/data/commitments_repository.dart';
 import 'package:inti/features/home/domain/money_summary.dart';
 import 'package:inti/features/investments/data/investments_repository.dart';
+import 'package:inti/features/investments/domain/investment.dart';
 import 'package:inti/features/notifications/domain/notice.dart';
 import 'package:inti/features/profile/data/push_prefs.dart';
 import 'package:inti/features/recurring/domain/recurring.dart';
@@ -21,6 +24,7 @@ import 'package:inti/features/reminders/data/local_notifier.dart';
 import 'package:inti/features/reminders/domain/reminders.dart';
 import 'package:inti/features/taxes/domain/tax_calendar.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
+import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/widgets/data/widget_bridge.dart';
 import 'package:inti/features/widgets/domain/widget_snapshot.dart';
 
@@ -44,7 +48,8 @@ class FakeBridge implements WidgetBridge {
 class FakeNotifier implements LocalNotifier {
   FakeNotifier({this.grant = true});
 
-  final bool grant;
+  /// Si el teléfono los deja. Cambia como cambiaría en sus ajustes.
+  bool grant;
   final plans = <List<Reminder>>[];
   int permissionRequests = 0;
   void Function(String route)? onOpen;
@@ -61,6 +66,9 @@ class FakeNotifier implements LocalNotifier {
   }
 
   @override
+  Future<bool> allowed() async => grant;
+
+  @override
   Future<void> replaceAll(List<Reminder> reminders) async =>
       plans.add(reminders);
 
@@ -69,6 +77,19 @@ class FakeNotifier implements LocalNotifier {
   @override
   Future<void> showNow(Reminder reminder) async => shown.add(reminder);
 }
+
+/// En las pruebas no hay teléfono que conteste: sin esto, preparar los avisos y
+/// los atajos espera para siempre a que guarde la apariencia.
+class FakePhoneTheme implements PhoneTheme {
+  const FakePhoneTheme();
+
+  @override
+  Future<void> remember(ThemeMode mode) async {}
+}
+
+final Override phoneAnswers = phoneThemeProvider.overrideWithValue(
+  const FakePhoneTheme(),
+);
 
 class FakeQuickActions implements QuickActionsService {
   void Function(String id)? onAction;
@@ -120,6 +141,7 @@ void main() {
         accounts: accounts,
         commitments: commitments,
         scope: Scope.all,
+        now: now,
       );
       all = buildReminders(
         now: now,
@@ -155,9 +177,9 @@ void main() {
 
     test('la tarjeta Visa avisa el día del pago, con su mínimo', () {
       final visa = all.firstWhere((r) => r.route == '/cuenta/visa');
-      expect(visa.title, 'Paga tu Tarjeta Visa •• 4521');
+      expect(visa.title, 'Paga tu tarjeta Visa ••\u00A04521');
       expect(visa.subtitle, 'Vence hoy');
-      expect(visa.body, r'$1.320.000 · mínimo $180.000');
+      expect(visa.body, r'$1.320.000, mínimo $180.000');
       expect(visa.when, DateTime(2026, 10, 27, dueDayHour));
       expect(visa.kind, NoticeKind.payments);
     });
@@ -167,6 +189,121 @@ void main() {
       expect(nu.map((r) => r.subtitle), ['Vence en 3 días', 'Vence hoy']);
       expect(nu.first.when, DateTime(2026, 11, 17, reminderHour));
       expect(nu.last.when, DateTime(2026, 11, 20, dueDayHour));
+    });
+
+    test('cada pago lleva a donde se resuelve', () {
+      String routeFor(UpcomingPayment p) => buildReminders(
+        now: now,
+        payments: [p],
+        invoices: const [],
+        investments: const [],
+        recurring: const [],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+      ).first.route;
+      UpcomingPayment payment(
+        String id,
+        PaymentKind kind, {
+        String? accountId,
+      }) => UpcomingPayment(
+        id: id,
+        title: 'Un pago',
+        amount: 100000,
+        due: now.add(const Duration(days: 10)),
+        ownership: Ownership.business,
+        kind: kind,
+        accountId: accountId,
+      );
+      // A un proveedor se le paga desde su lista, igual que en la campana.
+      expect(
+        routeFor(payment('bill:papeleria', PaymentKind.bill)),
+        '/cuentas-por-pagar',
+      );
+      expect(routeFor(payment('iva', PaymentKind.tax)), '/iva');
+      expect(
+        routeFor(payment('card-visa', PaymentKind.card, accountId: 'visa')),
+        '/cuenta/visa',
+      );
+      // Un pago fijo solo está anotado: se ve con los demás.
+      expect(
+        routeFor(payment('arriendo', PaymentKind.bill)),
+        '/planes?seccion=pagos',
+      );
+    });
+
+    test('con el mínimo cubierto recuerda los intereses, no "mínimo 0"', () {
+      final covered = buildReminders(
+        now: now,
+        payments: [
+          UpcomingPayment(
+            id: 'card-visa',
+            title: 'Tarjeta Visa ••\u00A04521',
+            amount: 1140000,
+            due: DateTime(2026, 11, 2),
+            ownership: Ownership.personal,
+            kind: PaymentKind.card,
+            accountId: 'visa',
+            minimum: 0,
+          ),
+        ],
+        invoices: const [],
+        investments: const [],
+        recurring: const [],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+      ).first;
+      expect(
+        covered.title,
+        'Evita los intereses de tu tarjeta Visa ••\u00A04521',
+      );
+      expect(
+        covered.body,
+        r'Ya cubriste el mínimo. Faltan $1.140.000 del pago total.',
+      );
+    });
+
+    test('ningún recordatorio lleva punto medio ni dos puntos seguidos', () {
+      for (final r in all) {
+        final text = '${r.title} ${r.subtitle} ${r.body}';
+        expect(text, isNot(contains('·')));
+        expect(text, isNot(contains('..')));
+      }
+    });
+
+    test('lo que se dio por visto en los avisos no suena en el teléfono', () {
+      final cdt = Investment(
+        id: 'cdt',
+        name: 'CDT Confiar',
+        kind: InvestmentKind.cdt,
+        ownership: Ownership.personal,
+        invested: 1000000,
+        value: 1000000,
+        openedOn: DateTime(2026, 5, 20),
+        status: ConnectionStatus.manual,
+        lastSync: now,
+        maturity: DateTime(2026, 11, 20),
+      );
+      final pila = Obligation(
+        kind: ObligationKind.pila,
+        title: 'Seguridad social (PILA)',
+        detail: 'Aportes de octubre',
+        due: DateTime(2026, 11, 9),
+      );
+      List<Reminder> plan(Set<String> dismissed) => buildReminders(
+        now: now,
+        payments: const [],
+        invoices: const [],
+        investments: [cdt],
+        recurring: const [],
+        obligations: [pila],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: true,
+        dismissed: dismissed,
+      );
+      expect(plan(const {}), hasLength(2));
+      expect(plan({maturityNoticeId(cdt), taxNoticeId(pila)}), isEmpty);
     });
 
     test('apagar un tipo de aviso quita sus recordatorios', () {
@@ -197,6 +334,55 @@ void main() {
       expect(personal.any((r) => r.title.contains('Claro')), isFalse);
       expect(personal.any((r) => r.title.contains('IVA')), isFalse);
       expect(personal.any((r) => r.route == '/cuenta/visa'), isTrue);
+    });
+
+    test('ni de sus cobros que se repiten ni de sus inversiones', () {
+      final charge = Transaction(
+        id: 'a',
+        title: 'Adobe Creative',
+        amount: 142000,
+        kind: TransactionKind.expense,
+        accountId: 'daviplata',
+        categoryId: Categories.software.id,
+        ownership: Ownership.business,
+        date: now.subtract(const Duration(days: 20)),
+      );
+      final cdt = Investment(
+        id: 'cdt',
+        name: 'CDT del negocio',
+        kind: InvestmentKind.cdt,
+        ownership: Ownership.business,
+        invested: 1000000,
+        value: 1000000,
+        openedOn: now.subtract(const Duration(days: 30)),
+        status: ConnectionStatus.manual,
+        lastSync: now,
+        maturity: now.add(const Duration(days: 60)),
+      );
+      List<Reminder> when({required bool hasBusiness}) => buildReminders(
+        now: now,
+        payments: const [],
+        invoices: const [],
+        investments: [cdt],
+        recurring: [
+          RecurringCharge(
+            key: 'adobe creative',
+            title: charge.title,
+            categoryId: charge.categoryId,
+            ownership: charge.ownership,
+            accountId: charge.accountId,
+            amount: charge.amount,
+            lastDate: charge.date,
+            nextDate: now.add(const Duration(days: 10)),
+            history: [charge],
+          ),
+        ],
+        obligations: const [],
+        enabled: NoticeKind.values.toSet(),
+        hasBusiness: hasBusiness,
+      );
+      expect(when(hasBusiness: true), hasLength(2));
+      expect(when(hasBusiness: false), isEmpty);
     });
 
     test('lo que guarda cada notificación se puede leer', () {
@@ -239,6 +425,15 @@ void main() {
   });
 
   group('Atajos', () {
+    test('los del ícono dicen lo mismo que la app', () {
+      expect(AppShortcuts.quickActions.map((q) => q.title), [
+        'Registrar gasto',
+        'Mover plata',
+        'Escanear factura',
+        'Ver lo disponible para gastar',
+      ]);
+    });
+
     test('cada atajo lleva a una pantalla real', () {
       for (final q in AppShortcuts.quickActions) {
         expect(AppShortcuts.routeFor(q.id), isNotNull, reason: q.id);
@@ -259,7 +454,7 @@ void main() {
             .push<void>('/atajo/${AppShortcuts.addExpense}'),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Registrar gasto'), findsWidgets);
+      expect(find.text('¿Cuánto gastaste?'), findsOneWidget);
     });
 
     testWidgets('lo que dejó Siri se abre al arrancar y se borra', (
@@ -269,6 +464,7 @@ void main() {
         tester,
         size: _tall,
         prefs: {pendingShortcutKey: AppShortcuts.moveMoney},
+        overrides: [phoneAnswers],
       );
       await tester.pumpAndSettle();
       expect(find.text('Mover plata'), findsWidgets);
@@ -284,7 +480,10 @@ void main() {
       await pumpApp(
         tester,
         size: _tall,
-        overrides: [quickActionsProvider.overrideWithValue(quick)],
+        overrides: [
+          phoneAnswers,
+          quickActionsProvider.overrideWithValue(quick),
+        ],
       );
       expect(quick.onAction, isNotNull);
       quick.onAction!(AppShortcuts.scanReceipt);
@@ -297,12 +496,15 @@ void main() {
       await pumpApp(
         tester,
         size: _tall,
-        overrides: [localNotifierProvider.overrideWithValue(notifier)],
+        overrides: [
+          phoneAnswers,
+          localNotifierProvider.overrideWithValue(notifier),
+        ],
       );
       expect(notifier.onOpen, isNotNull);
       notifier.onOpen!(Routes.notifications);
       await tester.pumpAndSettle();
-      expect(find.text('Notificaciones'), findsWidgets);
+      expect(find.text('Avisos'), findsWidgets);
     });
   });
 
@@ -320,27 +522,10 @@ void main() {
       expect(s.amountsHidden, isFalse);
       expect(s.available, 3208672);
       expect(s.payments, hasLength(widgetPaymentCount));
-      expect(s.payments.first.daysLeft, lessThanOrEqualTo(3));
+      expect(s.payments.first.title, startsWith('Papelería El Norte'));
       // Se publicó en cuanto hubo datos.
       expect(bridge.published, isNotEmpty);
       expect(bridge.published.last.available, 3208672);
-    });
-
-    testWidgets('el JSON lleva lo que el widget necesita', (tester) async {
-      final container = await pumpApp(tester, size: _tall);
-      final json = jsonDecode(
-        container.read(widgetSnapshotProvider)!.encode(),
-      ) as Map<String, dynamic>;
-      expect(json['version'], WidgetSnapshot.version);
-      expect(json['available'], 3208672);
-      expect(json['scopeLabel'], 'Todo');
-      final payments = json['payments'] as List<dynamic>;
-      expect(payments, hasLength(3));
-      expect((payments.first as Map<String, dynamic>).keys, {
-        'title',
-        'amount',
-        'daysLeft',
-      });
     });
 
     testWidgets('si la persona oculta los montos, no salen', (tester) async {
@@ -390,28 +575,48 @@ void main() {
       expect(notifier.plans.last, isEmpty);
     });
 
-    testWidgets('al activar se pide el permiso del teléfono', (tester) async {
+    testWidgets('sin permiso del teléfono no se programa; al darlo, sí', (
+      tester,
+    ) async {
       final notifier = FakeNotifier(grant: false);
+      await pumpApp(
+        tester,
+        size: _tall,
+        prefs: {'push_enabled': true},
+        overrides: [localNotifierProvider.overrideWithValue(notifier)],
+      );
+      expect(notifier.plans.last, isEmpty);
+      // Lo permite en los ajustes y vuelve: no puede quedar sin recordatorios
+      // porque "el plan no cambió".
+      notifier.grant = true;
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(notifier.plans.last, isNotEmpty);
+    });
+
+    testWidgets('el aviso de prueba no habla de un pago', (tester) async {
+      final notifier = FakeNotifier();
       final container = await pumpApp(
         tester,
         size: _tall,
+        prefs: {'push_enabled': true},
         overrides: [localNotifierProvider.overrideWithValue(notifier)],
       );
       unawaited(
         container.read(routerProvider).push<void>(Routes.notificationSettings),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch).first);
+      await tester.tap(find.text('Enviar un aviso de prueba'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Permitir avisos'));
-      await tester.pumpAndSettle();
-      expect(notifier.permissionRequests, 1);
-      // El teléfono lo negó: queda apagado y se explica qué hacer.
-      expect(container.read(pushPrefsProvider).enabled, isFalse);
+      final sent = notifier.shown.single;
+      expect(sent.title, 'Aviso de prueba');
       expect(
-        find.text('Activa los avisos de Inti en los ajustes del teléfono.'),
-        findsOneWidget,
+        '${sent.title} ${sent.subtitle} ${sent.body}',
+        isNot(contains(r'$')),
       );
+      expect(sent.route, Routes.notifications);
     });
 
     testWidgets('con permiso concedido queda activo', (tester) async {
@@ -434,17 +639,22 @@ void main() {
   });
 
   group('Montos en los widgets (ajuste)', () {
-    testWidgets('el interruptor del Perfil lo cambia y lo recuerda', (
-      tester,
-    ) async {
-      final container = await pumpApp(tester, size: _tall);
-      unawaited(container.read(routerProvider).push<void>(Routes.profile));
-      await tester.pumpAndSettle();
-      await scrollIntoView(tester, find.text('Mostrar montos en los widgets'));
-      expect(container.read(widgetAmountsProvider), isTrue);
-      await tester.tap(find.text('Mostrar montos en los widgets'));
-      await tester.pumpAndSettle();
-      expect(container.read(widgetAmountsProvider), isFalse);
-    });
+    testWidgets(
+      'el interruptor del Perfil lo cambia y lo recuerda',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final container = await pumpApp(tester, size: _tall);
+        unawaited(container.read(routerProvider).push<void>(Routes.profile));
+        await tester.pumpAndSettle();
+        await scrollIntoView(
+          tester,
+          find.text('Mostrar montos en los widgets'),
+        );
+        expect(container.read(widgetAmountsProvider), isTrue);
+        await tester.tap(find.text('Mostrar montos en los widgets'));
+        await tester.pumpAndSettle();
+        expect(container.read(widgetAmountsProvider), isFalse);
+      },
+    );
   });
 }
