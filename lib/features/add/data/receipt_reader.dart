@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/api_config.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/features/add/domain/add_prefill.dart';
 
@@ -33,8 +34,20 @@ abstract interface class ReceiptReader {
 }
 
 final receiptReaderProvider = Provider<ReceiptReader>(
-  (ref) => _SampleReceiptReader(ref.watch(mockLatencyProvider)),
+  (ref) => ref.watch(apiBaseUrlProvider) != null
+      ? const NoReceiptReader()
+      : _SampleReceiptReader(ref.watch(mockLatencyProvider)),
 );
+
+/// Con el servidor no hay factura de ejemplo, y todavía nadie lee la de verdad:
+/// la pantalla ofrece anotarla a mano.
+class NoReceiptReader implements ReceiptReader {
+  const NoReceiptReader();
+
+  @override
+  Future<AddPrefill?> read() async =>
+      throw UnsupportedError('Todavía no se leen facturas');
+}
 
 class _SampleReceiptReader implements ReceiptReader {
   _SampleReceiptReader(this.latency);

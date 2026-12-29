@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
+import 'package:inti/core/api/api_config.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/scope/scope.dart';
@@ -38,7 +39,11 @@ final netWorthProvider = Provider<AsyncValue<NetWorth>>((ref) {
 
 /// Historial de patrimonio por ámbito. Necesita todo lo que lo compone: una
 /// historia sin las inversiones contaría otra cosa.
-final netWorthHistoryProvider = Provider<AsyncValue<NetWorthHistory>>((ref) {
+///
+/// Con el servidor no hay: la de aquí es inventada, y nadie guarda todavía la
+/// de verdad.
+final netWorthHistoryProvider = Provider<AsyncValue<NetWorthHistory?>>((ref) {
+  if (ref.watch(apiBaseUrlProvider) != null) return const AsyncData(null);
   final accounts = ref.watch(accountsProvider);
   final investments = ref.watch(investmentsProvider);
   final now = ref.watch(nowProvider);

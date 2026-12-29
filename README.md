@@ -17,6 +17,14 @@ Para verla como alguien que acaba de llegar, sin cuentas ni movimientos:
 flutter run --dart-define=INTI_DEMO=false
 ```
 
+Con el servidor (`inti-backend`), la demostración queda apagada y todo es de la persona que entra:
+
+```powershell
+flutter run --dart-define=INTI_API_URL=https://api.tudominio.co
+```
+
+Cómo funciona y cómo se conecta cada parte está en [la app y el servidor](docs/SERVIDOR.md).
+
 ## Dónde está cada cosa
 
 | Carpeta | Qué hay |
@@ -25,12 +33,14 @@ flutter run --dart-define=INTI_DEMO=false
 | `lib/core/theme` | Colores, letra, espacio, movimiento e íconos |
 | `lib/core/widgets` | Componentes del sistema de diseño |
 | `lib/core/feel` | Vibración y movimiento reducido |
+| `lib/core/api` | Hablar con el servidor y la copia de sus datos en el teléfono |
 | `lib/features/<área>` | `domain` (reglas), `data` (repositorios) y `presentation` (pantallas) |
 | `test/pantallas` | Todas las pantallas en doce teléfonos: controles, textos, lector de pantalla y contraste |
 
 ## Documentos
 
 - [Sistema de diseño](docs/SISTEMA_DE_DISENO.md): reglas, componentes, estados y voz. Léelo antes de tocar una pantalla.
+- [La app y el servidor](docs/SERVIDOR.md): cómo se prende, qué garantiza y cómo se conecta un repositorio.
 - [Entrega del rediseño](docs/rediseno/ENTREGA.md): qué cambió, cómo se comprobó, qué se decidió y qué falta.
 - [Diagnóstico](docs/rediseno/DIAGNOSTICO.md) y [direcciones](docs/rediseno/DIRECCION.md) del rediseño.
 - [Hoja de ruta](docs/ROADMAP_FRONT.md) y [widgets, avisos y atajos](docs/WIDGETS_Y_ATAJOS.md).

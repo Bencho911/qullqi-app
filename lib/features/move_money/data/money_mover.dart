@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/api_config.dart';
 import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/features/accounts/data/accounts_repository.dart';
@@ -29,14 +30,30 @@ abstract interface class MoneyMover {
 }
 
 final moneyMoverProvider = Provider<MoneyMover>(
-  (ref) => MockMoneyMover(
-    accounts: ref.watch(accountsRepositoryProvider),
-    transactions: ref.watch(transactionsRepositoryProvider),
-    ledger: ref.watch(ledgerProvider),
-    now: ref.watch(clockProvider),
-    latency: ref.watch(mockLatencyProvider),
-  ),
+  (ref) => ref.watch(apiBaseUrlProvider) != null
+      ? const NoMoneyMover()
+      : MockMoneyMover(
+          accounts: ref.watch(accountsRepositoryProvider),
+          transactions: ref.watch(transactionsRepositoryProvider),
+          ledger: ref.watch(ledgerProvider),
+          now: ref.watch(clockProvider),
+          latency: ref.watch(mockLatencyProvider),
+        ),
 );
+
+/// Con el servidor no hay conexión con los bancos: de aquí no sale ninguna
+/// orden, y decir que salió sería mentir.
+class NoMoneyMover implements MoneyMover {
+  const NoMoneyMover();
+
+  @override
+  Future<MoveResult> move({
+    required Account from,
+    required Account to,
+    required int amount,
+    String? requestId,
+  }) async => throw const MoveNotSent();
+}
 
 /// Simulación con las reglas del producto:
 /// - Nequi y Daviplata confirman al instante.

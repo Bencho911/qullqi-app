@@ -46,9 +46,11 @@ class _NetWorthPageState extends ConsumerState<NetWorthPage> {
             padding: const EdgeInsets.only(bottom: AppSpace.lg),
             child: Figure(
               key: ValueKey(scope),
-              label: 'Patrimonio incompleto',
+              label: value.incomplete ? 'Patrimonio incompleto' : 'Patrimonio',
               value: value.total,
-              caption: 'Falta sumar tus inversiones: no las pudimos cargar.',
+              caption: value.incomplete
+                  ? 'Falta sumar tus inversiones: no las pudimos cargar.'
+                  : 'Lo que tienes menos lo que debes.',
             ),
           ),
         AsyncData() => NetWorthHeader(
