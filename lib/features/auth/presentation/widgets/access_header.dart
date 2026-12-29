@@ -15,6 +15,7 @@ class AccessHeader extends StatelessWidget {
     required this.title,
     required this.message,
     super.key,
+    this.spoken,
     this.step,
   });
 
@@ -26,6 +27,9 @@ class AccessHeader extends StatelessWidget {
 
   final String title;
   final String message;
+
+  /// [message] para el lector de pantalla, si escrito se oye mal.
+  final String? spoken;
   final int? step;
 
   @override
@@ -54,6 +58,7 @@ class AccessHeader extends StatelessWidget {
               const SizedBox(height: AppSpace.xxs),
               Text(
                 message,
+                semanticsLabel: spoken,
                 style: AppTypography.body.copyWith(color: c.onSkyMuted),
               ),
             ],

@@ -147,18 +147,23 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
     }
   }
 
-  String get _where {
+  String _where({bool spoken = false}) {
     // Con espacios duros el número no se parte en dos líneas.
     final phone = '+57 ${widget.phone}'.replaceAll(' ', '\u00A0');
     return switch (_sent) {
       CodeSent(channel: CodeChannel.sms) => 'Lo enviamos por SMS al $phone.',
       CodeSent(channel: CodeChannel.email, :final to?) =>
-        'Lo enviamos a tu correo, ${breakableEmail(to)}. Mira también en '
+        'Lo enviamos a tu correo, '
+            '${spoken ? _said(to) : breakableEmail(to)}. Mira también en '
             'correo no deseado.',
-      CodeSent(:final to?) => 'Lo enviamos a $to.',
+      CodeSent(:final to?) => 'Lo enviamos a ${spoken ? _said(to) : to}.',
       _ => 'Es el que te acabamos de enviar.',
     };
   }
+
+  /// Los puntos que tapan el correo se oirían "viñeta, viñeta".
+  static String _said(String to) =>
+      to.replaceFirst(RegExp('•+@'), ' y lo que sigue, arroba ');
 
   @override
   Widget build(BuildContext context) {
@@ -168,7 +173,8 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
       header: AccessHeader(
         step: 3,
         title: 'Escribe el código',
-        message: _where,
+        message: _where(),
+        spoken: _where(spoken: true),
       ),
       footer: ActionBar(
         primary: AppButton(
