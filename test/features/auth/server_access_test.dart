@@ -186,7 +186,7 @@ void main() {
       expect(server.people, hasLength(1));
       // Lo vuelve a intentar media hora después.
       server.now = server.now.add(const Duration(minutes: 30));
-      await t.enterText(find.byType(TextField), server.mail.last.secret);
+      await tapText(t, 'Confirmar código');
       await t.pumpAndSettle();
       expect(says('Tu cuenta ya quedó creada'), findsOneWidget);
       expect(find.text('Hola de nuevo'), findsOneWidget);

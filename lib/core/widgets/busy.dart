@@ -72,16 +72,6 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
       final work = action();
       await (limit == null ? work : work.timeout(limit));
       return true;
-    } on TimeoutException {
-      if (root.mounted) {
-        showToast(
-          root,
-          'No sabemos si quedó: la respuesta no llegó. Revísalo antes de '
-          'intentarlo otra vez.',
-          kind: ToastKind.failed,
-        );
-      }
-      return false;
     } on Object catch (e) {
       if (root.mounted) {
         showToast(root, explain(e, failed), kind: ToastKind.failed);
@@ -96,9 +86,15 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
 }
 
 /// Lo que el servidor sabe decir mejor que la pantalla ("Esa factura ya está
-/// pagada") o, si no explicó nada, [failed].
-String explain(Object error, String failed) =>
-    (error is Explained ? error.explanation : null) ?? failed;
+/// pagada") o, si no explicó nada, [failed]. Si la respuesta no llegó, el
+/// cambio pudo quedar: decir que no se hizo sería mentir.
+String explain(Object error, String failed) => switch (error) {
+  TimeoutException() =>
+    'No sabemos si quedó: la respuesta no llegó. Revísalo antes de '
+        'intentarlo otra vez.',
+  Explained(:final explanation?) => explanation,
+  _ => failed,
+};
 
 /// Lo mismo para una acción suelta (una opción de una hoja que ya se cerró):
 /// si falla, lo dice en vez de quedarse callada, también si la persona ya salió
