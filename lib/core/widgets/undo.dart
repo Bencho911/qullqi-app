@@ -38,13 +38,13 @@ Future<void> _undo(
 ) async {
   try {
     await undo();
-  } on Object {
+  } on Object catch (e) {
     // El aviso con el botón ya se fue: se vuelve a ofrecer aquí, o no habría
     // cómo hacer caso a "intenta de nuevo".
     if (!root.mounted) return;
     return showToast(
       root,
-      failed,
+      explain(e, failed),
       kind: ToastKind.failed,
       actionLabel: 'Deshacer',
       onAction: () => unawaited(_undo(root, undo, undone, failed)),

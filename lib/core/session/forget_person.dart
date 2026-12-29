@@ -4,20 +4,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/core/api/api_client.dart';
+import 'package:inti/core/api/api_config.dart';
+import 'package:inti/core/api/copy_store.dart';
+import 'package:inti/core/api/server_copy.dart';
 import 'package:inti/core/session/session.dart';
 import 'package:inti/core/storage/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// De qué servidor es lo que guarda este teléfono. Si no está, es de la
+/// demostración.
+const String dataOriginKey = 'data_origin';
 
 /// Ajustes que son del teléfono y no de la persona.
-const Set<String> _ofThePhone = {'theme_mode', 'haptics'};
+const Set<String> _ofThePhone = {'theme_mode', 'haptics', dataOriginKey};
 
 /// Cuánto se esperan los datos de quien entra.
 const Duration _patience = Duration(seconds: 20);
 
-/// Lo que sostiene la app y no guarda nada de nadie: la sesión, las pantallas
-/// y si hay internet.
+/// Lo que sostiene la app y no guarda nada de nadie: la sesión, las pantallas,
+/// si hay internet y con qué se habla con el servidor. La copia del servidor sí
+/// guarda, pero se vacía ella misma: soltarla cortaría a mitad de un pedido.
 bool _isTheApp(ProviderBase<Object?> p) =>
     p == sharedPreferencesProvider ||
     p == sessionProvider ||
+    p == apiBaseUrlProvider ||
+    p == secureStorageProvider ||
+    p == httpClientProvider ||
+    p == apiClientProvider ||
+    p == copyStoreProvider ||
+    p == serverCopyProvider ||
     p is ProviderBase<GoRouter> ||
     p is ProviderBase<AsyncValue<bool>>;
 
@@ -34,16 +50,19 @@ bool _loads(ProviderBase<Object?> p) =>
 /// No lleva una lista de qué borrar sino de qué se queda: lo que se agregue
 /// mañana también se olvida, sin que nadie tenga que acordarse.
 Future<void> forgetPerson(ProviderContainer container) async {
-  final prefs = container.read(sharedPreferencesProvider);
-  // De una vez, sin esperar entre uno y otro: nada se alcanza a leer a medio
-  // borrar.
-  final erased = [
-    for (final key in prefs.getKeys())
-      if (!_ofThePhone.contains(key)) prefs.remove(key),
-  ];
+  final prefs = erasePerson(container.read(sharedPreferencesProvider));
+  final copy = container.read(serverCopyProvider)?.forget();
   _release(container);
-  await Future.wait(erased);
+  await prefs;
+  await copy;
 }
+
+/// Lo que era de la persona en las preferencias. De una vez, sin esperar entre
+/// uno y otro: nada se alcanza a leer a medio borrar.
+Future<void> erasePerson(SharedPreferences prefs) => Future.wait([
+  for (final key in prefs.getKeys())
+    if (!_ofThePhone.contains(key)) prefs.remove(key),
+]);
 
 List<ProviderBase<Object?>> _release(ProviderContainer container) {
   final personal = [

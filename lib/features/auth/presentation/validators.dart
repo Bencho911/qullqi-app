@@ -1,3 +1,5 @@
+import 'package:inti/core/format/phone.dart' as phone_format;
+
 /// Validaciones de los formularios de acceso. Devuelven el mensaje para la
 /// persona, o `null` si está bien.
 abstract final class Validate {
@@ -31,22 +33,9 @@ abstract final class Validate {
     return null;
   }
 
-  /// Los dígitos del celular, sin el 57 si se pegó con él: "+57 310 555 0142"
-  /// → "3105550142".
-  static String phoneDigits(String v) {
-    final d = v.replaceAll(RegExp(r'\D'), '');
-    return d.length > 10 && d.startsWith('57') ? d.substring(2) : d;
-  }
+  static String phoneDigits(String v) => phone_format.phoneDigits(v);
 
-  /// "3105550142" → "310 555 0142". También sirve a medio escribir.
-  static String formatPhone(String v) {
-    final d = phoneDigits(v);
-    if (d.length > 10) return v;
-    return [
-      for (final (from, to) in const [(0, 3), (3, 6), (6, 10)])
-        if (d.length > from) d.substring(from, d.length < to ? d.length : to),
-    ].join(' ');
-  }
+  static String formatPhone(String v) => phone_format.formatPhone(v);
 }
 
 enum PasswordStrength {

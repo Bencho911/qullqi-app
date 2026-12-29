@@ -107,7 +107,7 @@ class _SignInPageState extends ConsumerState<SignInPage> with BusyAction {
     final ok = await runBusy(() async {
       // Un PIN que quedó de otra persona, o de una instalación de antes, no es
       // el suyo: solo cuenta si este teléfono ya era de quien entra.
-      if (!session.remembers(user.email)) return;
+      if (!session.remembers(user)) return;
       try {
         if (!await ref.read(identityVerifierProvider).hasPin()) return;
       } on Object {
@@ -146,6 +146,18 @@ class _SignInPageState extends ConsumerState<SignInPage> with BusyAction {
         ),
       ),
       children: [
+        if (ref.watch(sessionProvider).closedFor != null)
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpace.md),
+            child: InlineNotice(
+              live: true,
+              title: 'Tu sesión se cerró',
+              message:
+                  'Pasa si la cierras desde otro teléfono, si cambias tu '
+                  'contraseña o si llevas mucho tiempo sin entrar. Entra otra '
+                  'vez: tus datos siguen guardados.',
+            ),
+          ),
         const SizedBox(height: AppSpace.lg),
         AutofillGroup(
           onDisposeAction: AutofillContextAction.cancel,

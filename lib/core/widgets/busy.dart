@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:inti/core/api/api_exception.dart';
 import 'package:inti/core/widgets/double_tap.dart';
 import 'package:inti/core/widgets/toast.dart';
 import 'package:inti/core/widgets/undo.dart';
@@ -41,7 +42,8 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
   bool get busy => _running != null;
 
   /// Corre [action] si no hay otra en curso. Si falla, avisa con [failed]: qué
-  /// no se hizo y qué hacer. Devuelve `true` si terminó bien.
+  /// no se hizo y qué hacer; o con la explicación del servidor, si la da (ver
+  /// [Explained]). Devuelve `true` si terminó bien.
   ///
   /// Avisa aunque la pantalla ya no esté: un gasto que no quedó no se puede
   /// perder en silencio.
@@ -80,8 +82,10 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
         );
       }
       return false;
-    } on Object {
-      if (root.mounted) showToast(root, failed, kind: ToastKind.failed);
+    } on Object catch (e) {
+      if (root.mounted) {
+        showToast(root, explain(e, failed), kind: ToastKind.failed);
+      }
       return false;
     } finally {
       _running = null;
@@ -90,6 +94,11 @@ mixin BusyAction<W extends StatefulWidget> on State<W> {
     }
   }
 }
+
+/// Lo que el servidor sabe decir mejor que la pantalla ("Esa factura ya está
+/// pagada") o, si no explicó nada, [failed].
+String explain(Object error, String failed) =>
+    (error is Explained ? error.explanation : null) ?? failed;
 
 /// Lo mismo para una acción suelta (una opción de una hoja que ya se cerró):
 /// si falla, lo dice en vez de quedarse callada, también si la persona ya salió
@@ -104,8 +113,10 @@ Future<bool> runOrExplain(
   try {
     await action();
     return true;
-  } on Object {
-    if (root.mounted) showToast(root, failed, kind: ToastKind.failed);
+  } on Object catch (e) {
+    if (root.mounted) {
+      showToast(root, explain(e, failed), kind: ToastKind.failed);
+    }
     return false;
   }
 }
