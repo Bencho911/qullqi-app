@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/api_client.dart';
+import 'package:inti/core/clock/clock.dart';
 import 'package:inti/core/data/latency.dart';
+import 'package:inti/features/profile/data/api_devices_repository.dart';
 
 /// Un dispositivo con la sesión de Inti abierta.
 @immutable
@@ -18,12 +21,13 @@ class SignedDevice {
   /// "iPad".
   final String name;
 
-  /// Dónde y cuándo se usó por última vez ("Medellín, hace 3 días").
+  /// Cuándo se usó por última vez, y dónde si se sabe ("Medellín, hace 3
+  /// días").
   final String lastSeen;
   final bool isTablet;
 }
 
-/// Sesiones abiertas de la persona. La lista real la dará el servidor.
+/// Sesiones abiertas de la persona.
 abstract interface class DevicesRepository {
   /// Los demás dispositivos; este teléfono no viene.
   Future<List<SignedDevice>> others();
@@ -32,9 +36,12 @@ abstract interface class DevicesRepository {
   Future<void> closeOthers();
 }
 
-final devicesRepositoryProvider = Provider<DevicesRepository>(
-  (ref) => MockDevicesRepository(latency: ref.watch(mockLatencyProvider)),
-);
+final devicesRepositoryProvider = Provider<DevicesRepository>((ref) {
+  final api = ref.watch(apiClientProvider);
+  return api == null
+      ? MockDevicesRepository(latency: ref.watch(mockLatencyProvider))
+      : ApiDevicesRepository(api, now: ref.watch(clockProvider));
+});
 
 final otherDevicesProvider = FutureProvider<List<SignedDevice>>(
   (ref) => ref.watch(devicesRepositoryProvider).others(),

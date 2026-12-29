@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/server_copy.dart';
 import 'package:inti/core/theme/app_tokens.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/business/presentation/widgets/check_first.dart';
@@ -40,7 +41,11 @@ class _DocumentForm extends ConsumerStatefulWidget {
 class _DocumentFormState extends ConsumerState<_DocumentForm>
     with BusyAction<_DocumentForm> {
   late final TaxDocument? _saved = ref.read(taxDocumentProvider);
-  late final _number = TextEditingController(text: _saved?.number ?? '');
+
+  /// El guardado, si está completo: de uno que se escribió en otro teléfono
+  /// solo se saben los dos últimos números.
+  late final String _whole = (_saved?.isValid ?? false) ? _saved!.number : '';
+  late final _number = TextEditingController(text: _whole);
   late TaxDocumentType _type = _saved?.type ?? TaxDocumentType.cedula;
   final GlobalKey _field = GlobalKey();
   bool _tried = false;
@@ -118,24 +123,36 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
     context.finish(true);
   }
 
-  void _remove(TaxDocument document) {
+  Future<void> _remove(TaxDocument document) async {
+    if (busy) return;
     final notifier = ref.read(taxDocumentProvider.notifier);
-    unawaited(notifier.clear());
+    final app = lastingContext(context);
+    final ok = await widget.action.during(
+      runBusy(
+        notifier.clear,
+        failed: 'No pudimos quitar tu documento. Sigue guardado.',
+      ),
+    );
+    if (!ok || !mounted) return;
     showToast(
       context,
       'Quitamos tu documento',
       actionLabel: 'Deshacer',
-      onAction: () => unawaited(notifier.save(document)),
+      onAction: () => unawaited(
+        runOrExplain(
+          app,
+          () => notifier.save(document),
+          failed: 'No pudimos devolver tu documento. Escríbelo otra vez.',
+        ),
+      ),
     );
     context.finish();
   }
 
   /// Hay un número escrito que no es el guardado.
   bool get _dirty {
-    final saved = _saved;
     final number = _typed.number;
-    return number.isNotEmpty &&
-        (saved == null || number != saved.number || _type != saved.type);
+    return number.isNotEmpty && (number != _whole || _type != _saved?.type);
   }
 
   /// Ayuda para escribirlo bien; con el NIT, el dígito para comprobarlo.
@@ -170,9 +187,13 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionNote(
-          'Sus últimos números deciden qué día te toca cada fecha. Lo '
-          'guardamos solo en este teléfono.',
+        SectionNote(
+          ref.watch(serverCopyProvider) == null
+              ? 'Sus últimos números deciden qué día te toca cada fecha. Lo '
+                    'guardamos solo en este teléfono.'
+              : 'Sus dos últimos números deciden qué día te toca cada fecha. '
+                    'Esos dos quedan en tu cuenta; el número completo, solo en '
+                    'este teléfono.',
         ),
         const SizedBox(height: AppSpace.sm),
         Padding(
@@ -231,7 +252,7 @@ class _DocumentFormState extends ConsumerState<_DocumentForm>
             child: AppButton.text(
               label: 'Quitar mi documento',
               expand: true,
-              onPressed: () => _remove(saved),
+              onPressed: () => unawaited(_remove(saved)),
             ),
           ),
       ],

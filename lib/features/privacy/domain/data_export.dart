@@ -372,7 +372,12 @@ DataExport buildDataExport({
         // El de Impuestos, si lo escribió.
         'documento': taxDocument == null
             ? null
-            : {'tipo': taxDocument.type.label, 'numero': taxDocument.number},
+            : {
+                'tipo': taxDocument.type.label,
+                // Completo solo está en el teléfono donde se escribió.
+                (taxDocument.isValid ? 'numero' : 'termina_en'):
+                    taxDocument.number,
+              },
       },
       ...sections,
       'otros_dispositivos_con_tu_cuenta': [

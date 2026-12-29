@@ -258,6 +258,25 @@ class _Kinds extends ConsumerWidget {
     _ => kind.description,
   };
 
+  Future<void> _set(
+    BuildContext context,
+    WidgetRef ref,
+    NoticeKind kind, {
+    required bool on,
+  }) async {
+    final app = lastingContext(context);
+    try {
+      await ref.read(noticePrefsProvider.notifier).toggle(kind, on: on);
+    } on Object {
+      if (!app.mounted) return;
+      showToast(
+        app,
+        'No pudimos cambiar ese aviso. Sigue como estaba.',
+        kind: ToastKind.failed,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final on = ref.watch(noticePrefsProvider);
@@ -271,9 +290,7 @@ class _Kinds extends ConsumerWidget {
             title: k.title,
             subtitle: _detail(ref, k),
             value: on.contains(k),
-            onChanged: (v) => unawaited(
-              ref.read(noticePrefsProvider.notifier).toggle(k, on: v),
-            ),
+            onChanged: (v) => unawaited(_set(context, ref, k, on: v)),
           ),
       ],
     );
