@@ -58,13 +58,17 @@ enum AlertHealth {
         while (AlertMemory.heardAt.value ?? 0) < start, Date() < limit {
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
+        // Lo que haya pasado lo dice Inti; el que se queda a la vista es el de cada día.
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [testId])
     }
 
-    /// Una falla sola no prueba nada: a esa hora el teléfono pudo estar apagado. Antes de decir que está
-    /// sordo se prueba otra vez, sin insistir más de una vez por hora.
+    /// Una falla sola no prueba nada: a esa hora el teléfono pudo estar apagado. Si antes oía, se prueba otra
+    /// vez antes de decir que está sordo, sin insistir más de una vez por hora.
     static func recheck() async {
         let last = AlertMemory.testedAt.value ?? 0
-        guard BankAlert.millis(Date()) - last > hours, await status() == .deaf else { return }
+        guard AlertMemory.provenAt.value != nil, BankAlert.millis(Date()) - last > hours,
+              await status() == .deaf
+        else { return }
         await test(seconds: AlertUploader.limit)
     }
 
