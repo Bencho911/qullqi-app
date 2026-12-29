@@ -356,12 +356,12 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async {
-    if (reminders.isEmpty) {
-      await _plugin.cancelAllPendingNotifications();
-      return;
-    }
+    // De a una, y nunca todas de un golpe: en iPhone la lectura de los avisos
+    // del banco tiene programada la suya, con la que se prueba cada día
+    // (ios/Runner/BankNotices/AlertHealth.swift).
     for (final p in await _plugin.pendingNotificationRequests()) {
-      if (decodePayload(p.payload)?[_snoozedKey] == true) continue;
+      final snoozed = decodePayload(p.payload)?[_snoozedKey] == true;
+      if (snoozed && reminders.isNotEmpty) continue;
       await _plugin.cancel(id: p.id);
     }
     for (final r in reminders) {
