@@ -84,9 +84,9 @@ struct AlertGate {
         return (5...6).contains(digits.count) && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    /// «Nu» o «dale» también son palabras: en un texto solo se buscan los nombres largos.
+    /// «Nu» también es el comienzo de muchas palabras: en un texto solo se buscan los nombres más largos.
     private func namesBank(_ seen: String) -> Bool {
-        let long = names.filter { $0.count > 4 }
+        let long = names.filter { $0.count > 3 }
             .map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
         return !long.isEmpty && Pattern("\\b(?:\(long))\\b").matches(seen)
     }

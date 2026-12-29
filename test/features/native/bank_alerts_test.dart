@@ -512,7 +512,7 @@ class _Gate {
     final seen = _plain(whole);
     final hasMoney = _find(money, seen).isNotEmpty;
     final hasMove = _find(moves, seen).isNotEmpty;
-    final long = names.where((n) => n.length > 4).map(RegExp.escape).join('|');
+    final long = names.where((n) => n.length > 3).map(RegExp.escape).join('|');
     final looksLikeOne =
         hasMove && (hasMoney || _find('\\b(?:$long)\\b', seen).isNotEmpty);
     final couldBe =
