@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:inti/app/routes.dart';
+import 'package:inti/core/api/server_copy.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
 import 'package:inti/core/security/confirm_identity.dart';
@@ -40,6 +41,9 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
   /// Si quiere entrar con la huella. Se pregunta una sola vez, aunque haya que
   /// reintentar.
   bool? _wantsBiometrics;
+
+  /// Ya creó el PIN y está bajando lo suyo.
+  bool _fetching = false;
 
   bool get _repeating => _first != null;
 
@@ -88,9 +92,14 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
       if (!mounted) return null;
       _wantsBiometrics = await _offerBiometrics(identity);
     }
+    // Con años de movimientos toma un momento.
+    if (mounted && container.read(serverCopyProvider) != null) {
+      setState(() => _fetching = true);
+    }
     try {
       await container.read(sessionProvider.notifier).open(user);
     } on Object {
+      if (mounted) setState(() => _fetching = false);
       return 'No pudimos traer tus datos. Revisa tu internet y escribe el PIN '
           'otra vez.';
     }
@@ -164,7 +173,9 @@ class _CreatePinPageState extends ConsumerState<CreatePinPage> {
         bar: AppBar(backgroundColor: context.colors.sky),
         step: signingUp ? AccessHeader.stepLabel(AccessHeader.steps) : null,
         title: _repeating ? 'Repite tu PIN' : 'Crea tu PIN',
-        message: _repeating
+        message: _fetching
+            ? 'Estamos trayendo tus datos…'
+            : _repeating
             ? 'Escríbelo otra vez para confirmar.'
             : 'Con estos $pinLength dígitos entras a Inti y confirmas cuando '
                   'mueves plata.',

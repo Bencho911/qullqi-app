@@ -17,12 +17,10 @@ import 'package:inti/features/auth/presentation/phone_page.dart';
 import 'package:inti/features/auth/presentation/validators.dart';
 import 'package:inti/features/auth/presentation/widgets/access_header.dart';
 import 'package:inti/features/auth/presentation/widgets/code_field.dart';
+import 'package:inti/features/profile/domain/app_info.dart';
 
-/// Segundos para poder pedir otro código.
-const int _resendSeconds = 30;
-
-/// Registro, paso 3: el código que llegó por SMS. Se envía solo al completar
-/// los seis dígitos.
+/// Registro, paso 3: el código que llegó por SMS o al correo. Se envía solo al
+/// completar los seis dígitos.
 class CodePage extends StatelessWidget {
   const CodePage({required this.phone, super.key});
 
@@ -49,8 +47,11 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
   final _code = TextEditingController();
   final _focus = FocusNode();
   String? _error;
-  int _wait = _resendSeconds;
+  int _wait = 0;
   Timer? _timer;
+
+  /// Por dónde llegó.
+  CodeSent? get _sent => ref.read(authRepositoryProvider).codeSent;
 
   @override
   void initState() {
@@ -68,7 +69,7 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
 
   void _startTimer() {
     _timer?.cancel();
-    _wait = _resendSeconds;
+    _wait = (_sent?.wait ?? const Duration(seconds: 30)).inSeconds;
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       setState(() => _wait--);
       if (_wait <= 0) t.cancel();
@@ -96,6 +97,9 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
       }
     }, failed: 'No pudimos revisar el código. Intenta de nuevo.');
     if (!mounted || !ok) return;
+    if (rejected?.code case AuthFailure.startOver || AuthFailure.hasAccount) {
+      return explainNoCode(context, rejected!);
+    }
     if (rejected != null) {
       // Se limpia para escribirlo otra vez sin borrar.
       _code.clear();
@@ -111,11 +115,16 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
   }
 
   Future<void> _resend() async {
-    final sent = await runBusy(
-      () => ref.read(authRepositoryProvider).sendCode(widget.phone),
-      failed: 'No pudimos enviar otro código. Intenta de nuevo.',
-    );
+    AuthFailure? rejected;
+    final sent = await runBusy(() async {
+      try {
+        await ref.read(authRepositoryProvider).sendCode(widget.phone);
+      } on AuthFailure catch (e) {
+        rejected = e;
+      }
+    }, failed: 'No pudimos enviar otro código. Intenta de nuevo.');
     if (!sent || !mounted) return;
+    if (rejected case final why?) return explainNoCode(context, why);
     setState(_startTimer);
     showToast(context, 'Te enviamos un código nuevo');
   }
@@ -128,16 +137,38 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// El correo se escribió dos pasos atrás.
+  void _fixEmail() {
+    if (context.canPop()) context.pop();
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(Routes.signUp);
+    }
+  }
+
+  String get _where {
     // Con espacios duros el número no se parte en dos líneas.
     final phone = '+57 ${widget.phone}'.replaceAll(' ', '\u00A0');
+    return switch (_sent) {
+      CodeSent(channel: CodeChannel.sms) => 'Lo enviamos por SMS al $phone.',
+      CodeSent(channel: CodeChannel.email, :final to?) =>
+        'Lo enviamos a tu correo, ${breakableEmail(to)}. Mira también en '
+            'correo no deseado.',
+      CodeSent(:final to?) => 'Lo enviamos a $to.',
+      _ => 'Es el que te acabamos de enviar.',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final byEmail = _sent?.channel == CodeChannel.email;
     return AppPage.sky(
       title: 'Crear cuenta',
       header: AccessHeader(
         step: 3,
         title: 'Escribe el código',
-        message: 'Lo enviamos por SMS al $phone.',
+        message: _where,
       ),
       footer: ActionBar(
         primary: AppButton(
@@ -164,8 +195,8 @@ class _CodeFormState extends ConsumerState<_CodeForm> with BusyAction {
           child: Align(
             alignment: Alignment.centerLeft,
             child: AppButton.text(
-              label: 'Corregir el número',
-              onPressed: _fixPhone,
+              label: byEmail ? 'Corregir el correo' : 'Corregir el número',
+              onPressed: byEmail ? _fixEmail : _fixPhone,
             ),
           ),
         ),

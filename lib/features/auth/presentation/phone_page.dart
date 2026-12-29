@@ -13,7 +13,20 @@ import 'package:inti/features/auth/presentation/validators.dart';
 import 'package:inti/features/auth/presentation/widgets/access_fields.dart';
 import 'package:inti/features/auth/presentation/widgets/access_header.dart';
 
-/// Registro, paso 2: el celular al que llega el código.
+/// Por qué no se puede seguir con el código. Si el registro venció, lleva a
+/// empezarlo otra vez; si la cuenta ya quedó creada, a entrar. Lo escrito sigue
+/// ahí.
+void explainNoCode(BuildContext context, AuthFailure why) {
+  showToast(context, why.message, kind: ToastKind.failed);
+  switch (why.code) {
+    case AuthFailure.startOver:
+      context.go(Routes.signUp);
+    case AuthFailure.hasAccount:
+      context.go(Routes.signIn);
+  }
+}
+
+/// Registro, paso 2: el celular.
 class PhonePage extends ConsumerStatefulWidget {
   const PhonePage({super.key});
 
@@ -37,23 +50,37 @@ class _PhonePageState extends ConsumerState<PhonePage> with BusyAction {
     setState(() => _tried = true);
     if (Validate.phone(_phone.text) != null) return revealErrors(context);
     final phone = Validate.formatPhone(_phone.text);
+    AuthFailure? rejected;
     final sent = await runBusy(
-      () => ref.read(authRepositoryProvider).sendCode(phone),
+      () async {
+        try {
+          await ref.read(authRepositoryProvider).sendCode(phone);
+        } on AuthFailure catch (e) {
+          rejected = e;
+        }
+      },
       failed:
           'No pudimos enviar el código. Revisa el número o intenta de nuevo.',
     );
     if (!sent || !mounted) return;
+    if (rejected case final why?) return explainNoCode(context, why);
     unawaited(context.push(Routes.signUpCode, extra: phone));
   }
 
   @override
   Widget build(BuildContext context) {
+    final how = switch (ref.watch(authRepositoryProvider).codeSent?.channel) {
+      CodeChannel.sms => ' por SMS',
+      CodeChannel.email => ' a tu correo',
+      // Lo dice el servidor cuando lo envía.
+      CodeChannel.other || null => '',
+    };
     return AppPage.sky(
       title: 'Crear cuenta',
-      header: const AccessHeader(
+      header: AccessHeader(
         step: 2,
         title: 'Tu celular',
-        message: 'Te enviamos un código por SMS para confirmar que eres tú.',
+        message: 'Te enviamos un código$how para confirmar que eres tú.',
       ),
       footer: ActionBar(
         primary: AppButton(

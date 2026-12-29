@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/security/biometrics_pref.dart';
+import 'package:inti/core/session/session.dart';
 import 'package:inti/core/widgets/widgets.dart';
+import 'package:inti/features/auth/data/auth_repository.dart';
 import 'package:inti/features/profile/data/devices_repository.dart';
 import 'package:inti/features/sales/data/sales_repositories.dart';
 
@@ -51,6 +53,21 @@ class _Devices implements DevicesRepository {
 
   @override
   Future<void> closeOthers() async {}
+}
+
+/// Un servidor que manda el código al correo.
+class _MailsCode extends MockAuthRepository {
+  _MailsCode() : super(latency: Duration.zero);
+
+  @override
+  CodeSent get codeSent =>
+      const CodeSent(CodeChannel.email, to: 'camilo.andres.re••@correo.co');
+}
+
+/// A quien le cerraron la sesión desde otro teléfono.
+class _ClosedElsewhere extends SessionNotifier {
+  @override
+  SessionState build() => const SessionState.closed('camilo.restrepo@inti.app');
 }
 
 /// Entrar, la seguridad y los ajustes.
@@ -109,6 +126,13 @@ final List<AppScreen> accessScreens = [
       await t.pumpAndSettle();
     },
   ),
+  AppScreen(
+    '04c-registro-codigo-correo',
+    Routes.signUpCode,
+    extra: '3105550142',
+    signedIn: false,
+    overrides: [authRepositoryProvider.overrideWithValue(_MailsCode())],
+  ),
   const AppScreen('05-crear-pin', Routes.createPin, signedIn: false),
   AppScreen(
     '05b-crear-pin-facil',
@@ -138,6 +162,12 @@ final List<AppScreen> accessScreens = [
     Routes.signIn,
     signedIn: false,
     act: (t) => _signIn(t, password: 'error1234'),
+  ),
+  AppScreen(
+    '06c-ingresar-sesion-cerrada',
+    Routes.signIn,
+    signedIn: false,
+    overrides: [sessionProvider.overrideWith(_ClosedElsewhere.new)],
   ),
   const AppScreen('07-recuperar', Routes.resetPassword, signedIn: false),
   AppScreen(

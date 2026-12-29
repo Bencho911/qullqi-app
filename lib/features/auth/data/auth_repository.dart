@@ -1,16 +1,51 @@
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:inti/core/api/api_client.dart';
 import 'package:inti/core/data/latency.dart';
 import 'package:inti/core/session/session.dart';
+import 'package:inti/features/auth/data/access_draft.dart';
+import 'package:inti/features/auth/data/api_auth_repository.dart';
+import 'package:inti/features/auth/data/this_phone.dart';
 
 /// Algo salió mal al registrarse o entrar; el mensaje es para la persona.
 class AuthFailure implements Exception {
-  const AuthFailure(this.message);
+  const AuthFailure(this.message, {this.code});
 
   final String message;
 
+  /// Qué pasó, para saber dónde decirlo. Son los del servidor.
+  final String? code;
+
+  /// El registro ya no sirve: hay que empezar otra vez.
+  static const startOver = 'sign_up_expired';
+
+  /// Ese correo ya tiene cuenta: puede entrar con él.
+  static const hasAccount = 'email_taken';
+
   @override
   String toString() => message;
+}
+
+/// Por dónde le llega a la persona el código del registro.
+enum CodeChannel { sms, email, other }
+
+@immutable
+class CodeSent {
+  const CodeSent(
+    this.channel, {
+    this.to,
+    this.wait = const Duration(seconds: 30),
+  });
+
+  final CodeChannel channel;
+
+  /// A dónde, sin mostrarlo entero: "a••@correo.co". `null` si es al celular
+  /// que escribió.
+  final String? to;
+
+  /// Cuánto hay que esperar para pedir otro.
+  final Duration wait;
 }
 
 /// Cuentas de Inti en el backend. La app solo depende de esta interfaz.
@@ -23,8 +58,17 @@ abstract interface class AuthRepository {
     required bool hasBusiness,
   });
 
-  /// Envía el código por SMS al celular (10 dígitos, empieza por 3).
+  /// Guarda el celular (10 dígitos, empieza por 3) y envía el código. Lanza
+  /// [AuthFailure] si el servidor explica por qué no.
   Future<void> sendCode(String phone);
+
+  /// Por dónde llega el código. `null` si todavía no se sabe: lo dice el
+  /// servidor al enviarlo.
+  CodeSent? get codeSent;
+
+  /// Lo que llevaba escrito quien se quedó esperando el código, si el teléfono
+  /// cerró Inti mientras lo buscaba.
+  Future<AccessDraft?> waitingSignUp();
 
   /// Verifica el código y crea la cuenta. Lanza [AuthFailure] si no es.
   Future<AppUser> verifyCode(String code);
@@ -39,9 +83,16 @@ abstract interface class AuthRepository {
   Future<void> deleteAccount();
 }
 
-final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => MockAuthRepository(latency: ref.watch(mockLatencyProvider)),
-);
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  final api = ref.watch(apiClientProvider);
+  return api == null
+      ? MockAuthRepository(latency: ref.watch(mockLatencyProvider))
+      : ApiAuthRepository(
+          api: api,
+          phone: ref.watch(thisPhoneProvider),
+          storage: ref.watch(secureStorageProvider),
+        );
+});
 
 /// Simulación con reglas de prueba:
 /// - El código SMS correcto es 123456.
@@ -80,6 +131,12 @@ class MockAuthRepository implements AuthRepository {
     await Future<void>.delayed(latency);
     _phone = phone;
   }
+
+  @override
+  CodeSent? get codeSent => const CodeSent(CodeChannel.sms);
+
+  @override
+  Future<AccessDraft?> waitingSignUp() async => null;
 
   @override
   Future<AppUser> verifyCode(String code) async {

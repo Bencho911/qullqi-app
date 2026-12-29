@@ -35,6 +35,12 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
   /// El correo que ya tiene cuenta y qué decirle a la persona.
   (String email, String message)? _taken;
 
+  /// El correo que el servidor no entendió, y por qué.
+  (String email, String message)? _wrong;
+
+  /// La contraseña que el servidor no aceptó, y por qué.
+  (String password, String message)? _weak;
+
   @override
   void dispose() {
     _name.dispose();
@@ -46,9 +52,16 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
   AccessDraftNotifier get _draft => ref.read(accessDraftProvider.notifier);
 
   String? get _emailError {
-    final taken = _taken;
-    if (taken != null && taken.$1 == _email.text.trim()) return taken.$2;
+    for (final rejected in [_taken, _wrong]) {
+      if (rejected?.$1 == _email.text.trim()) return rejected!.$2;
+    }
     return _tried ? Validate.email(_email.text) : null;
+  }
+
+  String? get _passwordError {
+    final weak = _weak;
+    if (weak != null && weak.$1 == _password.text) return weak.$2;
+    return _tried ? Validate.password(_password.text) : null;
   }
 
   bool get _valid =>
@@ -91,8 +104,17 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
           'de nuevo.',
     );
     if (!mounted || !ok) return;
-    if (rejected != null) {
-      setState(() => _taken = (email, rejected!.message));
+    if (rejected case final why?) {
+      switch (why.code) {
+        case null || AuthFailure.hasAccount:
+          setState(() => _taken = (email, why.message));
+        case 'bad_email':
+          setState(() => _wrong = (email, why.message));
+        case 'weak_password':
+          setState(() => _weak = (_password.text, why.message));
+        default:
+          return showToast(context, why.message, kind: ToastKind.failed);
+      }
       return revealErrors(context);
     }
     // Sin esperar: el botón de esta pantalla no se queda girando debajo.
@@ -178,7 +200,7 @@ class _SignUpPageState extends ConsumerState<SignUpPage> with BusyAction {
                 label: 'Crea una contraseña',
                 controller: _password,
                 isNew: true,
-                error: _tried ? Validate.password(_password.text) : null,
+                error: _passwordError,
                 onChanged: (_) => _onTyped(),
               ),
             ],
