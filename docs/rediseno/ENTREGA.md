@@ -159,7 +159,19 @@ Se pueden cambiar; cada una está en un solo lugar del código.
 
 ## Para tu backend
 
-La app sigue hablando con las mismas interfaces (`*Repository`). Ninguna perdió funciones ni pide datos nuevos obligatorios. Lo que hay que saber al implementarlas:
+Los repositorios (`*Repository`) leen, crean y cambian una cosa a la vez. Lo que cambia varias se le pide a una operación, y es un solo pedido: el servidor lo hace completo o no lo hace. Las versiones de hoy (`Local…`) lo hacen por pasos y, si uno falla, deshacen los demás. Esos pasos (mover un saldo por diferencia, marcar una factura como pagada) solo existen ahí: el servidor no los tiene que ofrecer.
+
+| Operación | Qué pide |
+|---|---|
+| `Ledger` | `record`: `POST /transactions` · `change`: `PATCH /transactions/{id}` · `editAll`: `PATCH /transactions` · `remove`: `DELETE /transactions/{id}` · `removeAll`: `POST /transactions/delete` · `restore`: `POST /transactions/{id}/restore` |
+| `BusinessLedger` | `collect`, `confirm`, `pay`: `PUT` en `/invoices/{id}/payment` o `/bills/{id}/payment` · `undoCollect`, `undoConfirm`, `undoPay`, `stillOwed`, `stillOwedTo`: `DELETE` en la misma ruta · `removeBill`, `restoreBill`: `/bills/{id}` · `removeMovement`, `removeMovements`, `writeNote`, `becameTransfer`: las rutas de los movimientos |
+| `Billing` | `accept`, `undoAccept`: `/quotes/{id}/accept` · `setStatus`: `PATCH /quotes/{id}` · `registerMonth`: `POST /invoice-templates/{id}/invoices` · `setMonthlyActive`: `PATCH /invoice-templates/{id}` · eliminar y devolver: `DELETE` y `…/restore` de cada una |
+| `CommitmentPayments` | `pay`: `POST /cycles/pay` · `close`: `POST /cycles/settle` · `reopen`: `POST /cycles/reopen` |
+| `AccountOwner` | `change`: `PATCH /accounts/{id}`, con sus movimientos |
+| `RuleKeeper` | `save`: `PUT /rules`, con sus movimientos · `remove`: `POST /rules/remove` · deshacer: `POST /operations/undo` |
+| `StatementImporter` | `compare`: `POST /imports/preview` · `import`: `POST /imports` · `undo`: `POST /transactions/delete` |
+
+Lo demás que hay que saber:
 
 **Cambió lo que devuelven tres**
 
@@ -174,23 +186,22 @@ La app sigue hablando con las mismas interfaces (`*Repository`). Ninguna perdió
 | Interfaz | Qué se sumó |
 |---|---|
 | Todo lo que crea algo: mover plata, facturas, cuentas, metas, grupos, deudas… | `requestId`: la misma solicitud repetida no puede mover la plata ni crear algo dos veces |
-| `AccountsRepository`, `InvestmentsRepository` | De quién es la plata al conectar, y `setOwnership` o `update` para cambiarlo después. `AccountsRepository.revertDelta` deshace un cambio de saldo |
-| Facturas, pagos a proveedores, cotizaciones, facturas mensuales, deudas y grupos | `reopen`, `release` y `restore`, para poder deshacer |
+| `AccountsRepository`, `InvestmentsRepository` | De quién es la plata al conectar, y `setOwnership` o `update` para cambiarlo después. `AccountsRepository.sayBalance`: «hoy tengo esto». Lo anotado antes ya venía incluido y no vuelve a contar |
+| Deudas y grupos | `reopen` y `restore`, para poder deshacer |
 | `PlansRepository`, `SharedGoalsRepository` | `undoContribution`: quita de la meta lo que se separó con ese mismo `requestId`. Repetirla no quita nada más |
 | `InvoicesRepository`, `BillsRepository` | Número real, concepto y fecha de la factura; fecha de la compra y del pago |
-| `InvoiceTemplatesRepository` | `markIssued` dice qué factura quedó (`invoiceId`) y de qué fecha es (`on`): sin la fecha, registrar tarde la de octubre ocuparía el lugar de la de noviembre. `activeSince`, opcional: desde cuándo está activa. Sin ese dato, la app cuenta desde la última que se registró |
+| `InvoiceTemplate` | `lastIssued` y `lastInvoiceId`: de qué fecha es la última que se registró, y qué factura quedó. Sin la fecha, registrar tarde la de octubre ocuparía el lugar de la de noviembre. `activeSince`, opcional: desde cuándo está activa. Sin ese dato, la app cuenta desde la última que se registró |
 | `GroupsRepository` | Sumar y sacar personas, reparto distinto por persona y varios pagos de una vez |
-| `DebtsRepository`, `TransactionsRepository` | Guardar, cambiar o borrar varios de una vez: todos o ninguno |
+| `DebtsRepository` | Anotar varias de una vez: todas o ninguna. `markSettled` recibe el día, para que deshacer devuelva el de verdad |
+| `Transaction` | `source: notice`, lo que trajo un aviso del banco. `original`, si fue en otra moneda. `invoiceId` y `billId`, qué pagó: si vienen, mandan sobre la nota |
 | `AuthRepository`, `LocalNotifier` | Eliminar la cuenta; saber si el teléfono deja mostrar los avisos |
 
 **Son nuevas:** `DevicesRepository` (ver y cerrar otras sesiones). `ConnectionMonitor`, `PhoneSettings`, `PhoneTheme` y `ShareService` hablan con el teléfono y ya funcionan.
 
-**Seis cuidados con la plata**
+**Cuatro cuidados con la plata**
 
 - Toda solicitud tiene que terminar, con respuesta o con error, en menos de 45 segundos: el límite lo pone el cliente de red, que además la cancela. La app manda de a uno todo lo que mueve plata; si uno se queda esperando para siempre, los demás también.
 - Si una solicitud falla, la app vuelve a leer para saber si de todos modos quedó. Por eso, al suscribirse, `watch()` tiene que traer lo que hay en el servidor y no una copia guardada en el teléfono.
-- `applyDelta` y `revertDelta` cambian el saldo por una diferencia. Si la respuesta se pierde y la app repite, el servidor podría sumar o restar dos veces. Lo más seguro es que el servidor mueva el saldo él mismo al guardar o borrar el movimiento, por su identificador.
-- Cobrar, pagarle a un proveedor, confirmar un pago, aceptar una cotización y registrar la factura del mes son dos guardados: el movimiento y el documento, o la factura y lo que la originó. Si la red se cae en medio, la app deshace el primero; si tampoco puede, queda uno solo. Lo más seguro es que el servidor los haga de una vez.
 - **Lo que anotas a mano en una cuenta de banco llega otra vez cuando el banco lo trae, y hoy Inti no los une:** quedarían los dos. La demostración no trae movimientos nuevos y por eso no se nota. Antes de conectar el servidor hay que decidir cómo se cruzan: misma cuenta, mismo valor y pocos días de diferencia, como ya hace `matchStatement` con los extractos. Lo mismo al conectar otra vez una cuenta que se había quitado.
 - La fecha de un pago fijo ya pagado no debe cambiar: Inti sabe que un mes está pagado por el pago y su fecha.
 

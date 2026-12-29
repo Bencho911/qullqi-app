@@ -159,7 +159,7 @@ De tú, corto y con la palabra de la calle. Las fechas salen de `Dates` (`day` a
 1. Busca primero en la galería. Si falta una variante, se agrega al componente, no a la pantalla.
 2. Ningún color suelto fuera de `lib/core/theme`, y ningún tamaño de letra, radio o duración suelta fuera de ahí y de los componentes (`lib/core/widgets`). Lo revisa `test/core/theme/estilos_sueltos_test.dart`.
 3. La pantalla nueva se agrega a `test/helpers/screens/`: entra sola a las capturas y a la revisión de accesibilidad. Si muestra cifras, también como la ve alguien que apenas empieza (`primeros_dias.dart`). Para usar la app así: `flutter run --dart-define=INTI_DEMO=false`.
-4. Lo que mueve plata nunca va directo al repositorio. Los movimientos pasan por `Ledger`; cobrar, pagar y confirmar, por `BusinessLedger`; cotizaciones y facturas que salen de ellas, por `Billing`. Los tres comparten una fila: dos decisiones seguidas no se cruzan, y los saldos cuadran.
+4. Lo que cambia más de una cosa (un movimiento y su saldo, un pago y su factura) nunca va directo al repositorio: se le pide a una operación, que lo hace completo o no lo hace. Los movimientos, a `Ledger`; cobrar, pagar y confirmar, a `BusinessLedger`; cotizaciones y facturas que salen de ellas, a `Billing`; los pagos fijos, a `CommitmentPayments`; de quién es una cuenta, a `AccountOwner`; una regla, a `RuleKeeper`; un extracto, a `StatementImporter`. Cada una es una interfaz, y lo que decide la persona es un solo llamado: con el servidor será un solo pedido (lo revisa `test/app/one_request_test.dart`). Las de la demostración se llaman `Local…` y comparten una fila: dos decisiones seguidas no se cruzan, y los saldos cuadran.
 5. Mírala antes de darla por lista:
 
 ```powershell
