@@ -60,7 +60,7 @@ Con servidor, ninguna pantalla dice «conectar tu banco», «permiso del banco»
 
 - [SISTEMA_DE_DISENO.md](SISTEMA_DE_DISENO.md) manda en diseño y en palabras; [SERVIDOR.md](SERVIDOR.md), en cómo se conecta un repositorio.
 - Una pantalla nueva entra en `test/helpers/screens/`, y se mira en claro, oscuro, 320 px y letra al 200 %.
-- Las pruebas, por carpetas: completa son unas 7.500 y tarda. Dos miden tiempo y pueden fallar con el computador ocupado.
+- Las pruebas, por carpetas: completa son unas 7.700 y tarda. Dos miden tiempo y pueden fallar con el computador ocupado.
 - **Contra el servidor de verdad**: `docker compose up -d --build` en `inti-backend` (el código del registro es siempre `123456`) y
 
   ```bash

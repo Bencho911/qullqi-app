@@ -86,7 +86,8 @@ class _IntiAppState extends ConsumerState<IntiApp> with WidgetsBindingObserver {
     );
 
     // El lector entregó avisos del banco: ya pueden ser movimientos. No es un
-    // proveedor: quien entra espera a que todos traigan algo, y este puede pasar
+    // proveedor: quien entra espera a que todos traigan algo, y este
+    // puede pasar
     // días callado.
     _delivered = ref
         .read(bankNoticeReaderProvider)
