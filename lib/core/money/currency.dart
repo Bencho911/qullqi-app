@@ -15,6 +15,9 @@ enum Currency {
   bool get isHome => this == Currency.cop;
 }
 
+/// Una cantidad de plata en otra moneda, con sus centavos.
+typedef ForeignAmount = ({Currency currency, double amount});
+
 /// Tasas de cambio de referencia.
 ///
 /// Son valores de demostración fijos: el backend traerá la TRM y las tasas

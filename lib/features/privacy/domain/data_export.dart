@@ -48,6 +48,7 @@ String _connection(ConnectionStatus s) => switch (s) {
 
 String _origin(TransactionSource s) => switch (s) {
   TransactionSource.synced => 'Lo trajo el banco',
+  TransactionSource.notice => 'Lo trajo un aviso del banco',
   TransactionSource.manual => 'Lo registraste',
   TransactionSource.imported => 'Vino de un extracto',
   TransactionSource.inti => 'Lo hiciste desde Inti',
@@ -134,6 +135,10 @@ DataExport buildDataExport({
           'origen': _origin(t.source),
           'por_revisar': t.needsReview,
           'en_camino': t.pending,
+          'valor_en_otra_moneda': t.original?.amount,
+          'moneda': t.original?.currency.code,
+          'factura': t.invoiceId,
+          'pago_a_proveedor': t.billId,
         },
     ],
     'pagos_fijos': [

@@ -72,6 +72,9 @@ final Map<String, dynamic> copy = jsonDecode(
         incoming: true,
         counterpartId: 'a-nequi',
         pending: true,
+        original: (currency: Currency.eur, amount: 17.18),
+        invoiceId: 'f-55',
+        billId: 'bl-44',
       ),
     ],
     commitments: [
@@ -330,6 +333,9 @@ saved = {
       'incoming': 'entra',
       'counterpartId': 'a-nequi',
       'pending': true,
+      'original': 17.18,
+      'invoiceId': 'f-55',
+      'billId': 'bl-44',
     },
   ),
   'Commitment': (
@@ -682,6 +688,11 @@ void main() {
 
     test('la hora sale solo si se sabe', () {
       expect(first('movimientos')['hora'], '14:45');
+    });
+
+    test('lo que se cobró en otra moneda dice en cuál', () {
+      final t = first('movimientos');
+      expect((t['valor_en_otra_moneda'], t['moneda']), (17.18, 'EUR'));
     });
 
     test('cada lista de datos en memoria tiene su sección', () {

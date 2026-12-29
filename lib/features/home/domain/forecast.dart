@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:inti/core/clock/clock.dart';
-import 'package:inti/features/business/domain/bill.dart' show isBillPayment;
+import 'package:inti/features/business/domain/bill.dart' show paidBillId;
 import 'package:inti/features/commitments/domain/open_commitments.dart'
     show isCommitmentPayment;
 import 'package:inti/features/home/domain/money_summary.dart';
@@ -52,7 +52,7 @@ class MonthForecast {
     final free = summary.liquid - due;
 
     bool isApart(Transaction t) {
-      if (isBillPayment(t.id) || isCommitmentPayment(t.id)) return true;
+      if (paidBillId(t) != null || isCommitmentPayment(t.id)) return true;
       final k = recurringKey(t.title);
       if (k.isEmpty) return false;
       return fixedKeys.any(

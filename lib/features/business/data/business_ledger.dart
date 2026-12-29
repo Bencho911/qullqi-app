@@ -250,11 +250,12 @@ class LocalBusinessLedger implements BusinessLedger {
         final t = await step.find(tx.id);
         // Ya se había borrado, y con él se soltó lo que pagaba.
         if (t == null) return _already;
-        final bill = isBillPayment(t.id)
-            ? (await _bills(step))
-                  .where((b) => b.paidOn != null && t.id == billPaymentId(b.id))
-                  .firstOrNull
-            : null;
+        final billId = paidBillId(t);
+        final bill = billId == null
+            ? null
+            : (await _bills(step))
+                  .where((b) => b.paidOn != null && b.id == billId)
+                  .firstOrNull;
         return await _reopen(
           step,
           t.isIncome ? invoicesPaidBy(t, await _paidInvoices(step)) : const [],
@@ -300,7 +301,7 @@ class LocalBusinessLedger implements BusinessLedger {
         final note = t?.note ?? '';
         final paid = t == null || !t.isIncome || note.isEmpty
             ? const <Invoice>[]
-            : invoicesPaidBy(t, await _paidInvoices(step));
+            : invoicesNotedIn(t, await _paidInvoices(step));
         await step.edit(
           tx.id,
           (t) => t.copyWith(

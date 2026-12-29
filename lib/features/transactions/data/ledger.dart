@@ -375,6 +375,10 @@ class LedgerSteps {
     final category = pick((t) => t.categoryId);
     final internal = Categories.internal.id;
     return saved.copyWith(
+      title: pick((t) => t.title),
+      amount: pick((t) => t.amount),
+      accountId: pick((t) => t.accountId),
+      date: pick((t) => t.date),
       kind: kind,
       // Un traslado y su categoría van juntos, aunque lleguen de dos cambios.
       categoryId: transfer
@@ -471,14 +475,22 @@ class LedgerSteps {
     };
   }
 
+  /// Si [t] mueve el saldo de su cuenta. El de una conectada lo trae su banco,
+  /// un extracto cuenta lo que ya pasó, y lo que se hizo desde Inti lo movió
+  /// quien dio la orden.
+  static bool _movesOwn(Transaction t) => switch (t.source) {
+    TransactionSource.manual || TransactionSource.notice => true,
+    TransactionSource.synced ||
+    TransactionSource.imported ||
+    TransactionSource.inti => false,
+  };
+
   /// Los saldos que [t] movió en Inti, con [held] las cuentas llevadas a mano.
   ///
-  /// El de una cuenta conectada lo trae su banco. Aquí solo cambian el de un
-  /// movimiento anotado a mano y, en un traslado, el de la otra cuenta si la
-  /// persona la lleva a mano: un retiro del cajero le suma al efectivo.
+  /// En un traslado también cambia el de la otra cuenta si la persona la lleva
+  /// a mano: un retiro del cajero le suma al efectivo.
   static List<_Effect> _effects(Transaction t, Set<String> held) => [
-    if (t.source == TransactionSource.manual)
-      _Effect(t.accountId, t.signedAmount),
+    if (_movesOwn(t)) _Effect(t.accountId, t.signedAmount),
     if (_reachesOther(t) && held.contains(t.counterpartId))
       _Effect(t.counterpartId!, -t.signedAmount),
   ];
