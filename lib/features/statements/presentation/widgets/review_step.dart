@@ -40,6 +40,7 @@ class ReviewStep extends StatelessWidget {
     required this.reversed,
     required this.flipped,
     required this.busy,
+    required this.comparing,
     required this.sent,
     required this.onSide,
     required this.onFlip,
@@ -67,6 +68,9 @@ class ReviewStep extends StatelessWidget {
   /// La persona cambió los signos.
   final bool flipped;
   final bool busy;
+
+  /// Se está viendo cuáles ya estaban, y no guardando.
+  final bool comparing;
   final int sent;
 
   final ValueChanged<StatementSide> onSide;
@@ -82,6 +86,7 @@ class ReviewStep extends StatelessWidget {
     final to = lines.candidates.first.line.date;
     final from = lines.candidates.last.line.date;
     final rate = Cop.format(account.rate.round());
+    final tiny = reading.lines.length - n;
     return sentences([
       'De ${account.shortName}, del ${dayRange(from, to, now)}',
       switch (lines.duplicates) {
@@ -91,6 +96,10 @@ class ReviewStep extends StatelessWidget {
         final d when d == n => 'Todos estaban ya en Inti',
         final d => '$d ya estaban en Inti y vienen sin marcar',
       },
+      if (tiny == 1)
+        'Dejamos por fuera uno que no llega a un peso'
+      else if (tiny > 1)
+        'Dejamos por fuera $tiny que no llegan a un peso',
       if (account.isForeign)
         'Va en ${account.currency.label.toLowerCase()}, a $rate cada uno',
     ]);
@@ -139,7 +148,9 @@ class ReviewStep extends StatelessWidget {
           primary: AppButton(
             label: tally.count == 0 ? 'Importar' : 'Importar ${tally.count}',
             loading: busy,
-            loadingLabel: 'Importando $sent de ${tally.count}…',
+            loadingLabel: comparing
+                ? 'Comparando…'
+                : 'Importando $sent de ${tally.count}…',
             onPressed: onImport,
           ),
         ),

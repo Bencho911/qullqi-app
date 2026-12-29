@@ -71,7 +71,8 @@ void main() {
         .read(billsProvider)
         .requireValue
         .firstWhere((b) => b.paidOn == null && b.due.isAfter(now));
-    unawaited(container.read(billsRepositoryProvider).markPaid(later.id));
+    final bills = container.read(billsRepositoryProvider) as LocalBills;
+    unawaited(bills.markPaid(later.id));
     await t.pumpAndSettle();
     expect(n.phone, isNotEmpty);
     expect(n.phone, isNot(contains(nine)));

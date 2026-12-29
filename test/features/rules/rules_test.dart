@@ -13,6 +13,7 @@ import 'package:inti/features/anomalies/domain/anomalies.dart';
 import 'package:inti/features/notifications/data/notices.dart';
 import 'package:inti/features/rules/data/rules_provider.dart';
 import 'package:inti/features/rules/domain/category_rule.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
@@ -22,7 +23,7 @@ import '../../helpers/pump.dart';
 const _tall = Size(390, 1700);
 
 /// Movimientos que fallan, no llegan o responden, y guarda los cambios.
-class _FakeTransactions implements TransactionsRepository {
+class _FakeTransactions implements LocalTransactions {
   _FakeTransactions(this.stream, {this.onUpdateAll});
 
   Stream<List<Transaction>> Function() stream;
@@ -433,7 +434,7 @@ void main() {
           .where((t) => t.title == 'Rappi pedido')
           .toList();
       unawaited(
-        container.read(transactionsRepositoryProvider).updateAll([
+        container.read(localLedgerProvider).transactions.updateAll([
           first.copyWith(categoryId: 'mercado'),
           second.copyWith(note: 'Cena'),
         ]),

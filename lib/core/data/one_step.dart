@@ -53,6 +53,10 @@ class InLine {
   }
 }
 
+/// Deshace lo que se acaba de guardar. Lo devuelve quien lo guardó, que sabe
+/// con qué se deshace.
+typedef Undo = Future<void> Function();
+
 /// Lo que la app tiene a la vista de un repositorio, o `null` si no ha llegado
 /// o no se pudo actualizar. Evita volver a pedir lo que ya se sabe.
 typedef Seen<T> = List<T>? Function();

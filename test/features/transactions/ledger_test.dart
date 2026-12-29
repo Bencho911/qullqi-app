@@ -53,7 +53,7 @@ class _Transactions extends MockTransactionsRepository {
 class _World {
   final accounts = _Accounts();
   final transactions = _Transactions();
-  late final ledger = Ledger(
+  late final ledger = LocalLedger(
     transactions: transactions,
     accounts: accounts,
     now: _now,

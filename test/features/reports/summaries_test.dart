@@ -12,6 +12,7 @@ import 'package:inti/core/scope/scope.dart';
 import 'package:inti/core/share/share_service.dart';
 import 'package:inti/core/widgets/widgets.dart';
 import 'package:inti/features/reports/domain/summaries.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/data/transactions_repository.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 import 'package:inti/features/transactions/presentation/transaction_tile.dart';
@@ -339,7 +340,7 @@ void main() {
       final container = await open(tester);
       await tapNamed(tester, RegExp('^Mercado, 85'));
       expect(find.byType(TransactionTile), findsOneWidget);
-      final repo = container.read(transactionsRepositoryProvider);
+      final repo = container.read(localLedgerProvider).transactions;
       final all = container.read(transactionsProvider).requireValue;
       final expense = all.firstWhere(
         (t) => t.categoryId == 'mercado' && t.amount == 85400,

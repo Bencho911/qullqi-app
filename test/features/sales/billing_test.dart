@@ -147,7 +147,7 @@ class _World {
   final _FlakyQuotes quotes;
   final _FlakyTemplates templates;
 
-  late final billing = Billing(
+  late final billing = LocalBilling(
     invoices: invoices,
     quotes: quotes,
     templates: templates,
@@ -432,7 +432,7 @@ void main() {
           termDays: 30,
         );
         await act(
-          Billing(
+          LocalBilling(
             invoices: invoices,
             quotes: quotes,
             templates: templates,

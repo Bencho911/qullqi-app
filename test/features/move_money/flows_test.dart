@@ -16,6 +16,7 @@ import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/move_money/data/money_mover.dart';
 import 'package:inti/features/move_money/domain/move.dart';
 import 'package:inti/features/move_money/domain/move_preset.dart';
+import 'package:inti/features/transactions/data/ledger.dart';
 
 import '../../helpers/actions.dart';
 import '../../helpers/money_flows.dart';
@@ -456,7 +457,8 @@ void main() {
       // Ya bajó: esa salió, y la que pide ahora es otra.
       unawaited(
         container
-            .read(accountsRepositoryProvider)
+            .read(localLedgerProvider)
+            .accounts
             .applyDelta('bancolombia', -300000),
       );
       await tester.pumpAndSettle();

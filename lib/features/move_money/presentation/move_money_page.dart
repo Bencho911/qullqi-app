@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:inti/app/routes.dart';
 import 'package:inti/core/async/combine.dart';
 import 'package:inti/core/clock/clock.dart';
+import 'package:inti/core/data/request_key.dart';
 import 'package:inti/core/feel/haptics.dart';
 import 'package:inti/core/money/money.dart';
 import 'package:inti/core/net/connection.dart';
@@ -21,7 +22,6 @@ import 'package:inti/features/move_money/domain/move_preset.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_form.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_result_view.dart';
 import 'package:inti/features/move_money/presentation/widgets/move_review.dart';
-import 'package:inti/features/transactions/data/ledger.dart';
 
 enum _Step { form, review, sending, result }
 
@@ -185,7 +185,7 @@ class _MoveMoneyPageState extends ConsumerState<MoveMoneyPage> {
         amount: amount,
         requestId:
             same.firstOrNull?.requestId ??
-            ref.read(ledgerProvider).newId('orden'),
+            RequestKey().of((from.id, to.id, amount)),
       );
       _fromId = from.id;
       _toId = to.id;

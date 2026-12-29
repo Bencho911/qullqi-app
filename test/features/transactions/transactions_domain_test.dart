@@ -457,7 +457,7 @@ void main() {
 
   group('Guardar sin dejar nada a medias', () {
     test('si no se ajusta el saldo, el movimiento tampoco queda', () async {
-      final ledger = Ledger(
+      final ledger = LocalLedger(
         transactions: repo,
         accounts: _BrokenBalances(now: () => now),
         now: () => now,
@@ -477,7 +477,7 @@ void main() {
     });
 
     test('deshacer un borrado devuelve el movimiento y el saldo', () async {
-      final ledger = Ledger(
+      final ledger = LocalLedger(
         transactions: repo,
         accounts: accounts,
         now: () => now,

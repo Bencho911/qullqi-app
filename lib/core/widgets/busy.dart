@@ -24,7 +24,7 @@ const Duration busyLimit = Duration(seconds: 45);
 ///
 /// Future<void> _save() async {
 ///   final ok = await runBusy(
-///     () => ref.read(ledgerProvider).post(draft),
+///     () => ref.read(ledgerProvider).record(kind: _kind, amount: _amount, …),
 ///     failed: 'No pudimos guardar el gasto. Intenta de nuevo.',
 ///   );
 ///   if (ok && mounted) context.finish();

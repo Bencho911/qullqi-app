@@ -12,22 +12,16 @@ import 'package:inti/core/session/session.dart';
 import 'package:inti/features/accounts/domain/account.dart';
 import 'package:inti/features/accounts/domain/institution.dart';
 
-/// Fuente de las cuentas de la persona. La implementación real hablará con
-/// el agregador Open Finance; la app solo depende de esta interfaz.
+/// Fuente de las cuentas de la persona. La app solo depende de esta interfaz.
+///
+/// Su saldo cambia con los movimientos (ver `Ledger`): aquí no hay cómo sumarle
+/// ni restarle.
 abstract interface class AccountsRepository {
   /// Emite la lista actual y cada cambio.
   Stream<List<Account>> watch();
 
   /// Pide al banco los saldos de hoy.
   Future<void> sync();
-
-  /// Refleja en el saldo un movimiento (registrado a mano o un traslado).
-  /// `delta` negativo es plata que sale de la cuenta.
-  Future<void> applyDelta(String accountId, int delta);
-
-  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
-  /// movimiento nunca se hubiera anotado.
-  Future<void> revertDelta(String accountId, int delta);
 
   /// Conecta una entidad por Open Finance. Devuelve la cuenta creada.
   /// Lanza [ConnectionFailure] si el banco no responde o la rechaza.
@@ -67,6 +61,22 @@ abstract interface class AccountsRepository {
   /// Pasa la cuenta a Personal o a Negocio. Los movimientos que ya tiene
   /// conservan la suya.
   Future<void> setOwnership(String accountId, Ownership ownership);
+}
+
+/// Lo que además necesitan las versiones locales: mover un saldo por
+/// diferencia.
+///
+/// Un servidor no lo ofrece. Cambia el saldo en el mismo paso en que guarda el
+/// movimiento: si la app lo pidiera aparte, una respuesta perdida lo dejaría
+/// mal para siempre.
+abstract interface class LocalAccounts implements AccountsRepository {
+  /// Refleja en el saldo un movimiento (registrado a mano o un traslado).
+  /// `delta` negativo es plata que sale de la cuenta.
+  Future<void> applyDelta(String accountId, int delta);
+
+  /// Deshace [applyDelta] con el mismo `delta`: la cuenta queda como si ese
+  /// movimiento nunca se hubiera anotado.
+  Future<void> revertDelta(String accountId, int delta);
 }
 
 /// El banco no completó la conexión.
@@ -113,7 +123,7 @@ final visibleAccountsProvider = Provider<AsyncValue<List<Account>>>((ref) {
 });
 
 /// Datos de prueba en memoria, coherentes con el resto de la app.
-class MockAccountsRepository implements AccountsRepository {
+class MockAccountsRepository implements LocalAccounts {
   MockAccountsRepository({
     required this.now,
     required this.latency,

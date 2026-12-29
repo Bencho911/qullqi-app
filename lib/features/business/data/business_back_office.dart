@@ -17,6 +17,8 @@ import 'package:inti/features/transactions/domain/transaction.dart';
 // Pagos a proveedores
 // ---------------------------------------------------------------------------
 
+/// Lo que el negocio les debe a sus proveedores. Se paga y se elimina con
+/// `BusinessLedger`.
 abstract interface class BillsRepository {
   Stream<List<Bill>> watch();
 
@@ -31,7 +33,10 @@ abstract interface class BillsRepository {
     DateTime? boughtOn,
     String? requestId,
   });
+}
 
+/// Lo que además necesitan las versiones locales (ver [LocalInvoices]).
+abstract interface class LocalBills implements BillsRepository {
   /// Lo deja pagado (hoy, o el día [on]). Si ya lo estaba, no cambia nada.
   Future<void> markPaid(String id, {DateTime? on});
 
@@ -58,7 +63,7 @@ final billsProvider = StreamProvider<List<Bill>>(
   (ref) => ref.watch(billsRepositoryProvider).watch(),
 );
 
-class MockBillsRepository implements BillsRepository {
+class MockBillsRepository implements LocalBills {
   MockBillsRepository({
     required this.now,
     required this.latency,

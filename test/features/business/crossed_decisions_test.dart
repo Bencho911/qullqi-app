@@ -87,19 +87,19 @@ class _World {
   final accounts = MockAccountsRepository(now: _now, latency: Duration.zero);
   final quotes = MockQuotesRepository(now: _now, latency: Duration.zero);
   final _line = InLine();
-  late final ledger = Ledger(
+  late final ledger = LocalLedger(
     transactions: transactions,
     accounts: accounts,
     now: _now,
     line: _line,
   );
-  late final business = BusinessLedger(
+  late final business = LocalBusinessLedger(
     invoices: invoices,
     bills: bills,
     ledger: ledger,
     now: _now,
   );
-  late final billing = Billing(
+  late final billing = LocalBilling(
     invoices: invoices,
     quotes: quotes,
     templates: MockInvoiceTemplatesRepository(

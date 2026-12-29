@@ -12,23 +12,76 @@ import 'package:inti/features/transactions/data/ledger.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
 /// Lo que vuelve a deberse, y cómo dejarlo pagado otra vez.
-typedef Reopened = ({
-  List<Invoice> invoices,
-  Bill? bill,
-  Future<void> Function() undo,
-});
+typedef Reopened = ({List<Invoice> invoices, Bill? bill, Undo undo});
 
 /// Lo que pasa cuando entra o sale plata del negocio: la factura o el pago
 /// pendiente queda pagado, se anota el movimiento y cambia el saldo.
 ///
-/// Para la pantalla es un solo paso y se puede repetir sin miedo: antes de
-/// actuar mira cómo está todo, y el movimiento lleva un id que sale del
-/// documento. Ni un doble toque ni un reintento lo cuentan dos veces.
+/// Cada operación queda completa o no queda, y se puede repetir sin miedo: ni
+/// un doble toque ni un reintento cuentan la plata dos veces.
+abstract interface class BusinessLedger {
+  /// El cliente pagó: la plata entró a [accountId].
+  Future<void> collect(String invoiceId, {required String accountId});
+
+  /// Deshace [collect]: quita el ingreso y la factura vuelve a deberse.
+  Future<void> undoCollect(String invoiceId);
+
+  /// El depósito de [s] pagó su factura. La plata ya estaba en los
+  /// movimientos: no se crea otro ingreso.
+  Future<void> confirm(ReconcileSuggestion s);
+
+  /// Deshace [confirm]: el depósito queda como estaba. Si mientras tanto se le
+  /// escribió una nota, esa se queda.
+  Future<void> undoConfirm(ReconcileSuggestion s);
+
+  /// Le pagaste al proveedor desde [accountId].
+  Future<void> pay(String billId, {required String accountId});
+
+  /// Deshace [pay]: quita el gasto y el pago vuelve a quedar pendiente.
+  Future<void> undoPay(String billId);
+
+  /// Quita [b] de lo que se debe. Si ya se pagó, su movimiento se queda.
+  /// Devuelve cómo estaba, para poder devolverlo igual.
+  Future<Bill> removeBill(Bill b);
+
+  /// Deshace [removeBill].
+  Future<void> restoreBill(Bill b);
+
+  /// Borra [tx]. Lo que se pagó con él vuelve a deberse: si no, borrar un pago
+  /// que se marcó por error borraría también la deuda.
+  Future<Reopened> removeMovement(Transaction tx);
+
+  /// Borra muchos de una sola vez (lo que trajo un extracto) y devuelve las
+  /// facturas que vuelven a deberse, para poder decirlo: las que se confirmaron
+  /// con uno de esos depósitos. Si no, quedarían pagadas con una plata que ya
+  /// no está.
+  Future<List<Invoice>> removeMovements(Iterable<String> ids);
+
+  /// Guarda en [tx] la nota que escribió la persona, sin soltar las facturas
+  /// que pagó. Sin saber cuáles son no se guarda nada.
+  Future<void> writeNote(Transaction tx, String written);
+
+  /// [before] no era el pago de un cliente sino un traslado: queda como
+  /// [after], y las facturas que pagó vuelven a deberse. Si no, seguirían
+  /// pagadas con una plata que ya no cuenta como ingreso.
+  Future<Reopened> becameTransfer(Transaction before, Transaction after);
+
+  /// La factura [shown] se dio por pagada y no lo estaba. Sale el ingreso que
+  /// se anotó; un depósito que ya estaba se queda, y solo deja de pagarla.
+  Future<Reopened> stillOwed(Invoice shown);
+
+  /// La compra [shown] se dio por pagada y no lo estaba.
+  Future<Reopened> stillOwedTo(Bill shown);
+}
+
+/// Sin servidor son varios pasos: antes de actuar mira cómo está todo, y si uno
+/// falla deshace los otros. El movimiento lleva un id que sale del documento, y
+/// un depósito nombra en su nota la factura que pagó.
 ///
-/// Va en la fila del [Ledger]: mientras se confirma que un depósito pagó una
-/// factura, nadie más cambia ese depósito ni esa factura.
-class BusinessLedger {
-  BusinessLedger({
+/// Va en la fila del [LocalLedger]: mientras se confirma que un depósito pagó
+/// una factura, nadie más cambia ese depósito ni esa factura.
+class LocalBusinessLedger implements BusinessLedger {
+  LocalBusinessLedger({
     required this.invoices,
     required this.bills,
     required this.ledger,
@@ -37,9 +90,9 @@ class BusinessLedger {
     this.seenBills,
   });
 
-  final InvoicesRepository invoices;
-  final BillsRepository bills;
-  final Ledger ledger;
+  final LocalInvoices invoices;
+  final LocalBills bills;
+  final LocalLedger ledger;
   final DateTime Function() now;
   final Seen<Invoice>? seenInvoices;
   final Seen<Bill>? seenBills;
@@ -51,7 +104,7 @@ class BusinessLedger {
     Future<T> Function(LedgerSteps now) steps,
   ) => ledger.inOneStep(steps, request: (document, action));
 
-  /// El cliente pagó: la plata entró a [accountId].
+  @override
   Future<void> collect(String invoiceId, {required String accountId}) =>
       _run('factura:$invoiceId', 'cobrar en $accountId', (step) async {
         final i = await _invoice(step, invoiceId);
@@ -77,7 +130,7 @@ class BusinessLedger {
         await _orUndo(() => _markPaid(i.id), undo: () => step.remove(payment));
       });
 
-  /// Deshace [collect]: quita el ingreso y la factura vuelve a deberse.
+  @override
   Future<void> undoCollect(String invoiceId) =>
       _run('factura:$invoiceId', 'deshacer cobro', (step) async {
         final gone = await step.remove(invoicePaymentId(invoiceId));
@@ -88,8 +141,7 @@ class BusinessLedger {
         );
       });
 
-  /// El depósito de [s] pagó su factura. La plata ya estaba en los
-  /// movimientos: no se crea otro ingreso.
+  @override
   Future<void> confirm(ReconcileSuggestion s) =>
       _run('factura:${s.invoice.id}', 'confirmar', (step) async {
         final all = await _invoices(step);
@@ -120,8 +172,7 @@ class BusinessLedger {
         );
       });
 
-  /// Deshace [confirm]: el depósito queda como estaba. Si mientras tanto se le
-  /// escribió una nota, solo pierde la frase de la factura.
+  @override
   Future<void> undoConfirm(ReconcileSuggestion s) =>
       _run('factura:${s.invoice.id}', 'deshacer confirmación', (step) async {
         final deposit = await step.find(s.deposit.id);
@@ -129,6 +180,7 @@ class BusinessLedger {
           throw StateError('Ese depósito ya no la paga');
         }
         final before = s.deposit.note ?? '';
+        // Si se le escribió una nota, solo pierde la frase de la factura.
         final free = deposit.copyWith(
           note: deposit.note == withPaymentNote(before, s.invoice)
               ? before
@@ -141,7 +193,7 @@ class BusinessLedger {
         );
       });
 
-  /// Le pagaste al proveedor desde [accountId].
+  @override
   Future<void> pay(String billId, {required String accountId}) =>
       _run('proveedor:$billId', 'pagar desde $accountId', (step) async {
         final b = await _bill(step, billId);
@@ -169,7 +221,7 @@ class BusinessLedger {
         );
       });
 
-  /// Deshace [pay]: quita el gasto y el pago vuelve a quedar pendiente.
+  @override
   Future<void> undoPay(String billId) => _run(
     'proveedor:$billId',
     'deshacer pago',
@@ -180,8 +232,7 @@ class BusinessLedger {
     },
   );
 
-  /// Quita [b] de lo que se debe. Si ya se pagó, su movimiento se queda.
-  /// Devuelve cómo estaba, para poder devolverlo igual.
+  @override
   Future<Bill> removeBill(Bill b) =>
       _run('proveedor:${b.id}', 'eliminar', (step) async {
         final gone = await _bill(step, b.id);
@@ -189,12 +240,11 @@ class BusinessLedger {
         return gone;
       });
 
-  /// Deshace [removeBill].
+  @override
   Future<void> restoreBill(Bill b) =>
       _run('proveedor:${b.id}', 'devolver', (_) => bills.restore(b));
 
-  /// Borra [tx]. Lo que se pagó con él vuelve a deberse: si no, borrar un pago
-  /// que se marcó por error borraría también la deuda.
+  @override
   Future<Reopened> removeMovement(Transaction tx) =>
       _run('movimiento:${tx.id}', 'eliminar', (step) async {
         final t = await step.find(tx.id);
@@ -214,12 +264,7 @@ class BusinessLedger {
         );
       });
 
-  /// Borra muchos de una sola vez (lo que trajo un extracto) y devuelve las
-  /// facturas que vuelven a deberse, para poder decirlo: las que se confirmaron
-  /// con uno de esos depósitos. Si no, quedarían pagadas con una plata que ya
-  /// no está.
-  ///
-  /// Queda todo o no queda nada.
+  @override
   Future<List<Invoice>> removeMovements(Iterable<String> ids) {
     final wanted = ids.toSet();
     // Dos listas distintas no son el mismo pedido: la segunda espera.
@@ -248,8 +293,7 @@ class BusinessLedger {
     });
   }
 
-  /// Guarda en [tx] la nota que escribió la persona, sin soltar las facturas
-  /// que pagó. Sin saber cuáles son no se guarda nada.
+  @override
   Future<void> writeNote(Transaction tx, String written) =>
       ledger.inOneStep((step) async {
         final t = await step.find(tx.id);
@@ -265,15 +309,14 @@ class BusinessLedger {
         );
       });
 
-  /// [before] no era el pago de un cliente sino un traslado: queda como
-  /// [after], sin nombrar las facturas que pagó, y ellas vuelven a deberse. Si
-  /// no, seguirían pagadas con una plata que ya no cuenta como ingreso.
+  @override
   Future<Reopened> becameTransfer(Transaction before, Transaction after) =>
       ledger.inOneStep((step) async {
         final t = await step.find(before.id);
         if (t == null) throw StateError('Ese movimiento ya no está');
         final paid = invoicesPaidBy(t, await _paidInvoices(step));
         final own = LedgerSteps.merged(t, before, after);
+        // Sin nombrar las facturas que pagó.
         final transfer = own.copyWith(
           note: paid.fold<String>(own.note ?? '', withoutPaymentNote),
         );
@@ -286,9 +329,7 @@ class BusinessLedger {
         );
       });
 
-  /// La factura [shown] se dio por pagada y no lo estaba. Sale el ingreso que
-  /// se anotó; a un depósito del banco, que no se borra, solo se le quita la
-  /// nota que la nombra.
+  @override
   Future<Reopened> stillOwed(Invoice shown) =>
       _run('factura:${shown.id}', 'todavía sin pagar', (step) async {
         final i = await _invoice(step, shown.id);
@@ -298,6 +339,7 @@ class BusinessLedger {
             if (invoicesPaidBy(t, [i]).isNotEmpty) t,
         ];
         bool noted(Transaction t) => t.id == invoicePaymentId(i.id);
+        // A un depósito del banco solo se le quita la nota que la nombra.
         Transaction free(Transaction t) =>
             t.copyWith(note: withoutPaymentNote(t.note ?? '', i));
         return await _reopen(
@@ -317,7 +359,7 @@ class BusinessLedger {
         );
       });
 
-  /// La compra [shown] se dio por pagada y no lo estaba.
+  @override
   Future<Reopened> stillOwedTo(Bill shown) =>
       _run('proveedor:${shown.id}', 'todavía sin pagar', (step) async {
         final b = await _bill(step, shown.id);
@@ -445,10 +487,10 @@ class BusinessLedger {
 }
 
 final businessLedgerProvider = Provider<BusinessLedger>(
-  (ref) => BusinessLedger(
-    invoices: ref.watch(invoicesRepositoryProvider),
-    bills: ref.watch(billsRepositoryProvider),
-    ledger: ref.watch(ledgerProvider),
+  (ref) => LocalBusinessLedger(
+    invoices: ref.watch(invoicesRepositoryProvider) as LocalInvoices,
+    bills: ref.watch(billsRepositoryProvider) as LocalBills,
+    ledger: ref.watch(localLedgerProvider),
     now: ref.watch(clockProvider),
     seenInvoices: () => ref.read(invoicesProvider).upToDate,
     seenBills: () => ref.read(billsProvider).upToDate,

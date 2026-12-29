@@ -10,10 +10,18 @@ import 'package:inti/core/format/dates.dart';
 import 'package:inti/core/scope/scope.dart';
 import 'package:inti/features/transactions/domain/transaction.dart';
 
-/// Movimientos de todas las cuentas, del más reciente al más antiguo.
+/// Movimientos de todas las cuentas, del más reciente al más antiguo. Se anotan
+/// y se corrigen con `Ledger`.
 abstract interface class TransactionsRepository {
   Stream<List<Transaction>> watch();
+}
 
+/// Lo que además necesitan las versiones locales: guardar el movimiento solo,
+/// sin su saldo ni lo que se pagó con él.
+///
+/// Un servidor no lo ofrece: cada operación de `Ledger` es un solo pedido, que
+/// cambia todo junto.
+abstract interface class LocalTransactions implements TransactionsRepository {
   /// Guarda cambios de clasificación (categoría, ámbito, nota, tipo).
   Future<void> update(Transaction transaction);
 
@@ -55,7 +63,7 @@ final transactionsProvider = StreamProvider<List<Transaction>>(
   (ref) => ref.watch(transactionsRepositoryProvider).watch(),
 );
 
-class MockTransactionsRepository implements TransactionsRepository {
+class MockTransactionsRepository implements LocalTransactions {
   MockTransactionsRepository({
     required this.now,
     required this.latency,

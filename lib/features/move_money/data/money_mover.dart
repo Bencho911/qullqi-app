@@ -28,15 +28,16 @@ abstract interface class MoneyMover {
   });
 }
 
-final moneyMoverProvider = Provider<MoneyMover>(
-  (ref) => MockMoneyMover(
-    accounts: ref.watch(accountsRepositoryProvider),
-    transactions: ref.watch(transactionsRepositoryProvider),
-    ledger: ref.watch(ledgerProvider),
+final moneyMoverProvider = Provider<MoneyMover>((ref) {
+  final ledger = ref.watch(localLedgerProvider);
+  return MockMoneyMover(
+    accounts: ledger.accounts,
+    transactions: ledger.transactions,
+    ledger: ledger,
     now: ref.watch(clockProvider),
     latency: ref.watch(mockLatencyProvider),
-  ),
-);
+  );
+});
 
 /// Simulación con las reglas del producto:
 /// - Nequi y Daviplata confirman al instante.
@@ -52,9 +53,9 @@ class MockMoneyMover implements MoneyMover {
     required this.latency,
   });
 
-  final AccountsRepository accounts;
-  final TransactionsRepository transactions;
-  final Ledger ledger;
+  final LocalAccounts accounts;
+  final LocalTransactions transactions;
+  final LocalLedger ledger;
   final DateTime Function() now;
   final Duration latency;
 
