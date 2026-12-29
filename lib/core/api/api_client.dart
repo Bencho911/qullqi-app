@@ -362,15 +362,17 @@ class ApiClient {
     await _keep(session);
   }
 
-  Future<void> _keep(_Session session) async {
+  /// La guarda. Si el teléfono no deja, sirve mientras la app esté abierta.
+  Future<bool> _keep(_Session session) async {
     try {
       await _storage.write(
         key: _sessionKey,
         value: jsonEncode(session.toJson()),
       );
+      return true;
     } on Object catch (e) {
-      // Sirve mientras la app esté abierta. Después, hay que entrar otra vez.
       debugPrint('No se pudo guardar la sesión: ${e.runtimeType}');
+      return false;
     }
   }
 
@@ -401,22 +403,25 @@ class ApiClient {
   }
 
   Future<void> _exchange(_Session session) async {
-    final Json fresh;
+    final _Session renewed;
     try {
       final answer = await unsigned('/auth/refresh', {
         'refreshToken': session.refresh,
       });
-      fresh = answer! as Json;
+      renewed = _Session.fromJson(answer! as Json);
     } on ApiException catch (e) {
       // Es el único motivo para olvidarla: con el servidor caído o sin red,
       // sacar a la persona sería peor.
       if (e.sessionIsClosed) await _close(session);
       rethrow;
     }
-    session
-      ..access = fresh['accessToken']! as String
-      ..refresh = fresh['refreshToken']! as String;
-    if (identical(await _saved, session)) await _keep(session);
+    session.access = renewed.access;
+    // El largo no se usa hasta que quede guardado: si la app se cerrara, la
+    // próxima vez volvería al anterior, y el servidor creería que alguien lo
+    // copió. Mientras tanto, el anterior todavía sirve para renovar.
+    if (identical(await _saved, session) && await _keep(renewed)) {
+      session.refresh = renewed.refresh;
+    }
   }
 
   /// Renueva ya los permisos. Va antes de lo que no se puede repetir con otra

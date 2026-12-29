@@ -87,6 +87,14 @@ void main() {
     expect(await store.read(), isNull);
   });
 
+  test('si el almacén no responde, no la bota', () async {
+    await store.write(copy);
+    vault.broken = true;
+    await expectLater(store.read(), throwsException);
+    vault.broken = false;
+    expect(await store.read(), copy);
+  });
+
   test('borrarla se lleva también la llave', () async {
     await store.write(copy);
     await store.delete();

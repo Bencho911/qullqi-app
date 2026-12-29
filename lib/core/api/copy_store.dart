@@ -45,8 +45,9 @@ class EncryptedCopyStore implements CopyStore {
   Future<Json?> read() async {
     final file = await _file();
     if (!file.existsSync()) return null;
+    // Si el almacén no responde, la copia puede estar bien: falla sin botarla.
+    final key = await storage.read(key: _key);
     try {
-      final key = await storage.read(key: _key);
       final sealed = await file.readAsBytes();
       // En otro hilo: con años de movimientos, la pantalla se quedaría quieta.
       return await Isolate.run(

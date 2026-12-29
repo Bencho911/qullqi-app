@@ -158,12 +158,14 @@ class FakePhone {
   }
 }
 
-/// El almacén seguro, en memoria. Con [broken] no deja leer ni guardar.
+/// El almacén seguro, en memoria. Con [broken] no deja leer ni guardar; con
+/// [full], solo leer.
 class MemoryVault extends FlutterSecureStorage {
   MemoryVault();
 
   final values = <String, String>{};
   bool broken = false;
+  bool full = false;
 
   void _check() {
     if (broken) throw Exception('almacén dañado');
@@ -195,6 +197,7 @@ class MemoryVault extends FlutterSecureStorage {
     WindowsOptions? wOptions,
   }) async {
     _check();
+    if (full) throw Exception('almacén lleno');
     value == null ? values.remove(key) : values[key] = value;
   }
 

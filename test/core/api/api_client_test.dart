@@ -339,6 +339,25 @@ void main() {
       expect((await finish(t, spend())).$1, isA<Json>());
     });
 
+    check('si el teléfono no deja guardar, no gasta el permiso nuevo', (
+      t,
+    ) async {
+      vault.full = true;
+      for (var i = 0; i < 3; i++) {
+        server.expireAccess();
+        expect(
+          (await finish(t, api.get('/me/devices'))).$1,
+          isA<List<Object?>>(),
+        );
+      }
+      // Se cierra la app: vuelve con el que alcanzó a quedar, y sirve.
+      vault.full = false;
+      server.expireAccess();
+      api = client();
+      expect((await finish(t, spend())).$1, isA<Json>());
+      expect(closed, 0);
+    });
+
     check('una sesión dañada es como no tenerla', (t) async {
       vault.values['api_session'] = '{"accessToken": ';
       api = client();

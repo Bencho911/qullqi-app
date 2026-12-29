@@ -244,6 +244,13 @@ class FakeServer {
   void _authRoutes() {
     _route('POST', '/auth/sign-up', (call) {
       final email = call.text('email').toLowerCase();
+      if (!RegExp(r'^[\x21-\x7e]+@[^@\s]+\.[a-z]{2,}$').hasMatch(email)) {
+        throw const FakeError(
+          400,
+          'bad_email',
+          'Revisa el correo: no lleva tildes ni espacios.',
+        );
+      }
       if (people.any((p) => p.email == email)) {
         throw const FakeError(
           409,
@@ -285,6 +292,7 @@ class FakeServer {
 
     _route('POST', '/auth/sign-up/:id/code', (call) {
       final s = _signUp(call);
+      if (s.done != null) throw _alreadyCreated;
       final phone = call.text('phone');
       if (!RegExp(r'^3\d{9}$').hasMatch(phone)) throw invalid('phone');
       final last = s.sentAt;
@@ -314,11 +322,15 @@ class FakeServer {
       final s = _signUp(call);
       final device = _device(call);
       final done = s.done;
-      if (done != null && call.text('code') == s.code) {
+      if (done != null) {
         // Se había perdido la respuesta: otra sesión de la misma cuenta.
-        return FakeReply(201, done._signIn(device));
+        final repeats =
+            call.text('code') == s.code &&
+            now.difference(s.doneAt!).inMinutes < 15;
+        if (repeats) return FakeReply(201, done._signIn(device));
+        throw _alreadyCreated;
       }
-      if (s.code == null || now.difference(s.sentAt!).inMinutes >= 15) {
+      if (s.code == null || now.difference(s.sentAt!).inMinutes >= 10) {
         throw const FakeError(
           410,
           'code_expired',
@@ -340,6 +352,7 @@ class FakeServer {
           'El código no coincide. Revísalo en tu correo.',
         );
       }
+      s.doneAt = now;
       final who = s.done = person(
         fullName: s.fullName,
         email: s.email,
@@ -390,6 +403,7 @@ class FakeServer {
       final token = call.text('refreshToken');
       for (final p in people) {
         for (final s in p.sessions) {
+          // Si ya volvió a entrar en ese teléfono, la nueva sigue.
           if (s._refresh.containsKey(token)) s.closed = true;
         }
       }
@@ -404,6 +418,12 @@ class FakeServer {
       return const FakeReply(202);
     });
   }
+
+  static const _alreadyCreated = FakeError(
+    409,
+    'email_taken',
+    'Tu cuenta ya quedó creada. Entra con tu correo y tu contraseña.',
+  );
 
   _SignUp _signUp(FakeCall call) {
     final s = _signUps[call.params['id']];
@@ -1350,6 +1370,7 @@ class _SignUp {
   DateTime? sentAt;
   int wrong = 0;
   FakePerson? done;
+  DateTime? doneAt;
 }
 
 class _Account {
